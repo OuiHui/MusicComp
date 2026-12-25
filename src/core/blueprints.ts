@@ -41,15 +41,15 @@ const mkDrum = (bar: number, step: number, midi: number, vel = 0.85, ghost = fal
 
 export const BLUEPRINT_DESCRIPTIONS: Record<BlueprintName, string> = {
   bright:
-    'Classic I–V–vi–IV cadence in C Major. Notice how G/B (1st inversion drop-2) creates smooth stepwise bass motion down from C to A, while the melody leaps to chord tones on beats 1 and 3.',
+    'The classic happy pop progression (C → G → Am → F). Listen to how the bass steps smoothly downward from C to A, while the melody lands on steady chord notes on the main beats.',
   bach:
-    'Baroque-inspired broken-chord arpeggiation (I–ii7–V7–I). Each 8th note outlines the active harmony cleanly, showing how contrapuntal motion can imply full chords without dense pads.',
+    'Broken-chord patterns inspired by classical music. Instead of holding big chords at once, the melody plays one note at a time to spell out each chord cleanly.',
   melancholic:
-    'Natural minor i–VI–III–VIIsus2 progression in A Minor. Open voicings, slower tempo (90 BPM), and longer melody phrases highlight suspended tensions (Bsus2 over G).',
+    'A slower, emotional minor-key loop. Wide chords and long, singing melody notes give it a reflective, bittersweet feeling.',
   dorian:
-    'Modal i7–IV7–i7–VII groove in D Dorian. The raised 6th (B natural) inside G7 gives Dorian its signature uplifting edge over a steady four-on-the-floor kick pattern.',
+    'An upbeat, groovy loop with a steady kick drum on every beat. One lifted note in the chord gives it that soulful, funky flavor.',
   lydian:
-    'Floating I–II–vi–V progression in F Lydian. Spread maj7 voicings and the bright #4 (B natural over F) remove traditional dominant pull for an airy, cinematic texture.',
+    'An airy, dreamlike movie-score progression. Spacious chords and a bright, floating melody remove the usual sense of urgency so the music feels like it hovers.',
 };
 
 export function buildBlueprint(name: BlueprintName): BlueprintData {

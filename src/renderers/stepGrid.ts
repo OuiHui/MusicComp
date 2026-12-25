@@ -2,6 +2,14 @@ import { audioEngine } from '../audio/engine';
 import { BAR_TICKS, DRUM_ROWS, STEP_TICKS } from '../core/constants';
 import { saveSnapshot, state } from '../core/state';
 import { uid } from '../core/theory';
+import { markGuideStep } from '../ui/guide';
+
+const DRUM_HINTS: Record<string, string> = {
+  hat: 'tick',
+  perc: 'wood',
+  snare: 'hit',
+  kick: 'boom',
+};
 
 let lastDrawnStep = -1;
 
@@ -20,21 +28,27 @@ export function renderStepGrid(onChange: () => void): void {
   const displayBar = state.activeBar >= 0 ? state.activeBar : 0;
   const barStart = displayBar * BAR_TICKS;
 
-  let html = `<div class="grid grid-cols-[72px_repeat(4,1fr)] gap-2 items-center text-[9px] font-mono-tech text-[#8C8880]">
-    <div>${isAllMode ? 'ALL BARS' : `BAR ${displayBar + 1}`}</div>
+  let html = `<div class="grid grid-cols-[88px_repeat(4,1fr)] gap-2 items-center text-[9.5px] font-mono-tech text-[#9A958B]">
+    <div>${isAllMode ? 'ALL 4 BARS' : `BAR ${displayBar + 1}`}</div>
     ${[0, 1, 2, 3]
       .map(
         (g) => `
       <div class="grid grid-cols-4 gap-1 text-center">
-        ${[1, 2, 3, 4].map((n) => `<span class="${n === 1 ? 'text-[#E59B38]' : ''}">${g * 4 + n}</span>`).join('')}
+        ${[1, 2, 3, 4]
+          .map((n) => `<span class="${n === 1 ? 'text-[#E59B38] font-semibold' : ''}">${g * 4 + n}</span>`)
+          .join('')}
       </div>`
       )
       .join('')}
   </div>`;
 
   DRUM_ROWS.forEach((row) => {
-    html += `<div class="grid grid-cols-[72px_repeat(4,1fr)] gap-2 items-center">
-      <div class="font-mono-tech text-[10px] font-semibold tracking-wider text-[#E8E4DA]">${row.label}</div>
+    const hint = DRUM_HINTS[row.id] ?? '';
+    html += `<div class="grid grid-cols-[88px_repeat(4,1fr)] gap-2 items-center">
+      <button type="button" data-preview-drum="${row.midi}" class="text-left px-1.5 py-0.5 rounded-[3px] hover:bg-[#1B1E24] transition cursor-pointer flex items-baseline justify-between gap-1" title="Click to hear ${row.label.toLowerCase()} sound">
+        <span class="font-mono-tech text-[10px] font-semibold tracking-wider text-[#E8E4DA]">${row.label}</span>
+        <span class="text-[9px] text-[#8C8880]">${hint}</span>
+      </button>
       ${[0, 1, 2, 3]
         .map(
           (g) => `
@@ -71,11 +85,18 @@ export function renderStepGrid(onChange: () => void): void {
                 }
               }
 
+              const tip =
+                isAllMode && cls === 'is-mixed'
+                  ? 'Different across bars — click to match all 4 bars'
+                  : cls
+                    ? `Click to remove · Drag up/down for volume (${velPct}%) · Right-click for quiet hit`
+                    : `Click to add ${row.label.toLowerCase()} on step ${s + 1}`;
+
               return `
-                <div data-dmidi="${row.midi}" data-dstep="${s}" class="step-pad ${cls}" title="${isAllMode && cls === 'is-mixed' ? 'Mixed across bars (click to sync)' : ''}">
+                <div data-dmidi="${row.midi}" data-dstep="${s}" class="step-pad ${cls}" title="${tip}">
                   <div class="led-pip"></div>
                   <div class="vel-bar" style="height:${velPct}%"></div>
-                  ${showGhost ? '<div class="ghost-mark">(g)</div>' : ''}
+                  ${showGhost ? '<div class="ghost-mark">(soft)</div>' : ''}
                 </div>
               `;
             })
@@ -88,7 +109,16 @@ export function renderStepGrid(onChange: () => void): void {
 
   container.innerHTML = html;
 
-  // Bind click, fixed vertical-drag velocity, and right-click ghost notes
+  // Click drum label to preview sound
+  container.querySelectorAll<HTMLButtonElement>('[data-preview-drum]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      audioEngine.ensureInit();
+      const midi = Number(btn.dataset.previewDrum);
+      audioEngine.triggerTrackNote(state.tracks.rhythm, midi, audioEngine.audioContext!.currentTime, 0.2, 0.88);
+    });
+  });
+
+  // Bind click, non-compounding vertical-drag velocity, and right-click ghost notes
   container.querySelectorAll<HTMLDivElement>('.step-pad').forEach((pad) => {
     const midi = Number(pad.dataset.dmidi);
     const step = Number(pad.dataset.dstep);
@@ -117,6 +147,7 @@ export function renderStepGrid(onChange: () => void): void {
         }
       });
       audioEngine.triggerTrackNote(state.tracks.rhythm, midi, audioEngine.audioContext!.currentTime, 0.15, 0.28);
+      markGuideStep('edit');
       onChange();
     });
 
@@ -143,7 +174,6 @@ export function renderStepGrid(onChange: () => void): void {
           }
         }
         if (dragged) {
-          // Non-compounding velocity delta relative to mousedown startVel
           const newVel = Math.max(0.15, Math.min(1.0, startVel + dy * 0.008));
           targetBars.forEach((b) => {
             const n = state.tracks.rhythm.notes.find(
@@ -191,6 +221,7 @@ export function renderStepGrid(onChange: () => void): void {
             audioEngine.triggerTrackNote(state.tracks.rhythm, midi, audioEngine.audioContext!.currentTime, 0.18, 0.86);
           }
         }
+        markGuideStep('edit');
         onChange();
       };
 

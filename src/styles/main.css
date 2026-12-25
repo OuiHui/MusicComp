@@ -6,7 +6,7 @@
   --panel: #1B1D20;
   --paper: #17191C;
   --ink: #E8E4DA;
-  --ink-muted: #9A958B;
+  --ink-muted: #A6A196;
   --border: #2C2F35;
   --border-strong: #3B3F47;
   --vermilion: #E05A3A;
@@ -19,154 +19,519 @@
   --ivory-trace: #E8E4DA;
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    color-scheme: dark;
+    background-color: var(--chassis);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
-html,
-body {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  color-scheme: dark;
-  background-color: var(--chassis);
-  color: var(--ink);
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 12px;
-  line-height: 1.35;
-  overflow: hidden;
-  -webkit-font-smoothing: antialiased;
-}
+@layer components {
+  .font-mono-tech {
+    font-family: 'IBM Plex Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
 
-.font-mono-tech {
-  font-family: 'IBM Plex Mono', monospace;
-  font-variant-numeric: tabular-nums;
-}
+  .font-editorial {
+    font-family: 'Newsreader', Georgia, serif;
+  }
 
-.font-editorial {
-  font-family: 'Newsreader', Georgia, serif;
-}
+  .micro-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--ink-muted);
+  }
 
-.micro-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
-}
+  /* Recessed Hardware Wells */
+  .hw-well {
+    background-color: var(--well);
+    border: 1px solid var(--well-border);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+    border-radius: 3px;
+    color: var(--ivory-trace);
+  }
 
-/* Recessed Hardware Wells */
-.hw-well {
-  background-color: var(--well);
-  border: 1px solid var(--well-border);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
-  border-radius: 2px;
-  color: var(--ivory-trace);
-}
+  /* Tactile Hairline Buttons */
+  .hw-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 8px;
+    cursor: pointer;
+    transition: background-color 0.1s ease, border-color 0.1s ease, transform 0.06s ease;
+  }
+  .hw-btn:hover:not(:disabled) {
+    background: #262930;
+    border-color: #545A66;
+  }
+  .hw-btn:active:not(:disabled) {
+    background: var(--chassis-deep);
+  }
+  .hw-btn:focus-visible,
+  .hw-select:focus-visible,
+  .mode-tab:focus-visible,
+  .bar-tab:focus-visible,
+  .pr-lane-btn:focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 1px;
+  }
+  .hw-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .hw-btn.active {
+    background: var(--ink);
+    color: #141517;
+    border-color: var(--ink);
+  }
+  .hw-btn.primary-active {
+    background: var(--vermilion);
+    color: #FCFBF7;
+    border-color: #B44126;
+  }
+  .hw-btn.primary-active:hover:not(:disabled) {
+    background: #EC6645;
+    border-color: #C74A2C;
+  }
+  .hw-btn.play-ready {
+    background: #2B5E4E;
+    color: #F4F9F6;
+    border-color: #4FA88B;
+  }
+  .hw-btn.play-ready:hover:not(:disabled) {
+    background: #35725E;
+    border-color: #63BE9F;
+  }
 
-/* Tactile Hairline Buttons */
-.hw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  background: var(--panel);
-  border: 1px solid var(--border-strong);
-  border-radius: 2px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 8px;
-  cursor: pointer;
-  transition: background-color 0.08s ease, border-color 0.08s ease;
-}
-.hw-btn:hover {
-  background: #25282D;
-  border-color: #505560;
-}
-.hw-btn:active {
-  background: var(--chassis-deep);
-}
-.hw-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-.hw-btn.active {
-  background: var(--ink);
-  color: #141517;
-  border-color: var(--ink);
-}
-.hw-btn.primary-active {
-  background: var(--vermilion);
-  color: #FCFBF7;
-  border-color: #B44126;
-}
+  /* Hairline Select */
+  .hw-select {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 7px;
+    outline: none;
+    cursor: pointer;
+  }
+  .hw-select:focus {
+    border-color: var(--ink);
+  }
 
-/* Hairline Select */
-.hw-select {
-  background: var(--panel);
-  border: 1px solid var(--border-strong);
-  border-radius: 2px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 3px 6px;
-  outline: none;
-  cursor: pointer;
-}
-.hw-select:focus {
-  border-color: var(--ink);
-}
+  /* Precision Hardware Sliders */
+  input[type="range"].hw-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    height: 16px;
+    margin: 0;
+  }
+  input[type="range"].hw-slider::-webkit-slider-runnable-track {
+    height: 3px;
+    background: #3B3F47;
+    border-radius: 2px;
+  }
+  input[type="range"].hw-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 14px;
+    margin-top: -5.5px;
+    background: var(--ivory-trace);
+    border: 1px solid #070809;
+    border-radius: 2px;
+  }
+  input[type="range"].hw-slider::-moz-range-track {
+    height: 3px;
+    background: #3B3F47;
+    border-radius: 2px;
+  }
+  input[type="range"].hw-slider::-moz-range-thumb {
+    width: 11px;
+    height: 14px;
+    background: var(--ivory-trace);
+    border: 1px solid #070809;
+    border-radius: 2px;
+  }
+  input[type="range"].hw-slider.vermilion::-webkit-slider-thumb {
+    background: var(--vermilion);
+    border-color: #962E16;
+  }
+  input[type="range"].hw-slider.vermilion::-moz-range-thumb {
+    background: var(--vermilion);
+    border-color: #962E16;
+  }
 
-/* Precision Hardware Sliders */
-input[type="range"].hw-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-  height: 16px;
-  margin: 0;
-}
-input[type="range"].hw-slider::-webkit-slider-runnable-track {
-  height: 2px;
-  background: #3B3F47;
-  border-radius: 1px;
-}
-input[type="range"].hw-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 10px;
-  height: 14px;
-  margin-top: -6px;
-  background: var(--ivory-trace);
-  border: 1px solid #070809;
-  border-radius: 1px;
-}
-input[type="range"].hw-slider::-moz-range-track {
-  height: 2px;
-  background: #3B3F47;
-  border-radius: 1px;
-}
-input[type="range"].hw-slider::-moz-range-thumb {
-  width: 10px;
-  height: 14px;
-  background: var(--ivory-trace);
-  border: 1px solid #070809;
-  border-radius: 1px;
-}
-input[type="range"].hw-slider.vermilion::-webkit-slider-thumb {
-  background: var(--vermilion);
-  border-color: #962E16;
-}
-input[type="range"].hw-slider.vermilion::-moz-range-thumb {
-  background: var(--vermilion);
-  border-color: #962E16;
+  /* Hardware Step Sequencer Pad */
+  .step-pad {
+    position: relative;
+    background: #22252A;
+    border: 1px solid #121315;
+    border-radius: 3px;
+    height: 32px;
+    cursor: pointer;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    user-select: none;
+    transition: border-color 0.08s ease, background-color 0.08s ease;
+  }
+  .step-pad:hover {
+    border-color: #555B66;
+    background: #292D34;
+  }
+  .step-pad.is-active,
+  .step-pad.is-ghost {
+    cursor: ns-resize;
+  }
+  .step-pad .led-pip {
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 12px;
+    height: 2.5px;
+    background: #383B40;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .step-pad.is-active .led-pip {
+    background: var(--vermilion);
+  }
+  .step-pad.is-ghost .led-pip {
+    background: var(--phosphor);
+  }
+  .step-pad.is-mixed .led-pip {
+    background: #6F7680;
+  }
+  .step-pad.is-playing {
+    border-color: var(--ivory-trace);
+    box-shadow: 0 0 0 1px rgba(232, 228, 218, 0.42);
+  }
+  .step-pad .vel-bar {
+    width: 100%;
+    background: rgba(232, 228, 218, 0.22);
+    pointer-events: none;
+    transition: height 0.04s linear;
+  }
+  .step-pad.is-active .vel-bar {
+    background: rgba(224, 90, 58, 0.78);
+  }
+  .step-pad.is-ghost .vel-bar {
+    background: rgba(229, 155, 56, 0.48);
+  }
+  .step-pad.is-mixed::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    right: 3px;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #E8E4DA;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .step-pad .ghost-mark {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    color: var(--ivory-trace);
+    pointer-events: none;
+  }
+
+  /* XY Pad Grid */
+  .xy-well {
+    background-color: var(--well);
+    background-image:
+      linear-gradient(to right, rgba(232, 228, 218, 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(232, 228, 218, 0.08) 1px, transparent 1px);
+    background-size: 25% 25%;
+    border: 1px solid var(--well-border);
+    border-radius: 3px;
+  }
+
+  /* Piano Roll Note Block */
+  .pr-note {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    border-radius: 2px;
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+    z-index: 3;
+    transition: box-shadow 0.08s ease;
+  }
+  .pr-note:active {
+    cursor: grabbing;
+  }
+  .pr-note.is-selected {
+    box-shadow: 0 0 0 2px #FCFBF7, 0 0 8px rgba(90, 155, 212, 0.65);
+    z-index: 5;
+  }
+  .pr-marquee {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(90, 155, 212, 0.18);
+    border: 1.5px solid #5A9BD4;
+    border-radius: 2px;
+    z-index: 12;
+  }
+  .svg-note-hit {
+    cursor: grab;
+  }
+  .svg-note-hit:active {
+    cursor: grabbing;
+  }
+  .pr-note-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: #101113;
+    padding-left: 3px;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .pr-note-resize {
+    width: 6px;
+    height: 100%;
+    cursor: ew-resize;
+    background: rgba(255, 255, 255, 0.28);
+    flex-shrink: 0;
+  }
+  .pr-note-resize:hover {
+    background: rgba(255, 255, 255, 0.72);
+  }
+
+  /* Remove native spinner arrows on BPM input so digits never clip */
+  input[type="number"].bpm-input {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type="number"].bpm-input::-webkit-inner-spin-button,
+  input[type="number"].bpm-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Sound Lab Interactive Mini Piano */
+  .mini-piano {
+    position: relative;
+    display: flex;
+    height: 46px;
+    user-select: none;
+    border-radius: 3px;
+    overflow: hidden;
+    border: 1px solid #0B0C0E;
+    background: #0D0E10;
+  }
+  .mini-key-white {
+    position: relative;
+    flex: 1;
+    background: #E8E4DA;
+    color: #2A2D33;
+    border-right: 1px solid #9A958B;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 4px;
+    cursor: pointer;
+    transition: background-color 0.06s ease;
+  }
+  .mini-key-white:last-child {
+    border-right: none;
+  }
+  .mini-key-white:hover {
+    background: #F4F1E8;
+  }
+  .mini-key-white.is-down {
+    background: #5A9BD4;
+    color: #FCFBF7;
+  }
+  .mini-key-black {
+    position: absolute;
+    top: 0;
+    width: 7.4%;
+    height: 60%;
+    margin-left: -3.7%;
+    z-index: 2;
+    background: #1B1D21;
+    color: #F4F1E8;
+    font-weight: 600;
+    border: 1px solid #0A0B0D;
+    border-top: none;
+    border-radius: 0 0 3px 3px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 3px;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+    transition: background-color 0.06s ease;
+  }
+  .mini-key-black span {
+    color: #F4F1E8;
+  }
+  .mini-key-black:hover {
+    background: #2C3038;
+  }
+  .mini-key-black.is-down {
+    background: #E05A3A;
+    color: #FCFBF7;
+  }
+
+  /* First-Visit Quick Start Steps */
+  .qs-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    border: 1px solid var(--border-strong);
+    background: #1B1D20;
+    color: var(--ink);
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+  }
+  .qs-step:hover {
+    border-color: var(--cobalt);
+    background: #22262D;
+  }
+  .qs-step.is-done {
+    border-color: rgba(79, 168, 139, 0.55);
+    background: rgba(79, 168, 139, 0.12);
+    color: #BFE6D7;
+  }
+  .qs-num {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    background: #2B2F37;
+    color: var(--ink);
+  }
+  .qs-step.is-done .qs-num {
+    background: var(--pine);
+    color: #0D1412;
+  }
+
+  /* Dropdown Menu */
+  .dropdown-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 5px);
+    min-width: 224px;
+    background: #1B1D20;
+    border: 1px solid #444954;
+    border-radius: 4px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    padding: 4px;
+    z-index: 60;
+  }
+  .dropdown-item {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 7px 9px;
+    border-radius: 3px;
+    background: transparent;
+    border: none;
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+  }
+  .dropdown-item:hover {
+    background: #262A31;
+  }
+  .dropdown-item small {
+    font-size: 10px;
+    color: var(--ink-muted);
+    font-weight: 400;
+  }
+
+  /* Help Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 9, 11, 0.72);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 80;
+  }
+  .modal-card {
+    width: 100%;
+    max-width: 640px;
+    max-height: 88vh;
+    overflow-y: auto;
+    background: #1A1C20;
+    border: 1px solid #3E434D;
+    border-radius: 6px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Collapsible Chord Options chevron */
+  .collapsible-chevron {
+    transition: transform 0.14s ease;
+  }
+  button[aria-expanded="true"] .collapsible-chevron {
+    transform: rotate(90deg);
+  }
 }
 
 /* Subtle Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: var(--chassis-deep);
@@ -179,113 +544,11 @@ input[type="range"].hw-slider.vermilion::-moz-range-thumb {
   background: #555B66;
 }
 
-/* Hardware Step Sequencer Pad */
-.step-pad {
-  position: relative;
-  background: #232528;
-  border: 1px solid #121315;
-  border-radius: 2px;
-  height: 30px;
-  cursor: ns-resize;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  user-select: none;
+/* Gentle guidance spotlight */
+@keyframes guide-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(90, 155, 212, 0.0); }
+  50% { box-shadow: 0 0 0 3px rgba(90, 155, 212, 0.55); }
 }
-.step-pad:hover {
-  border-color: #464A50;
-}
-.step-pad .led-pip {
-  position: absolute;
-  top: 3px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 10px;
-  height: 2px;
-  background: #383B40;
-  border-radius: 1px;
-  pointer-events: none;
-}
-.step-pad.is-active .led-pip {
-  background: var(--vermilion);
-}
-.step-pad.is-ghost .led-pip {
-  background: var(--phosphor);
-}
-.step-pad.is-mixed .led-pip {
-  background: #6F7680;
-}
-.step-pad.is-playing {
-  border-color: var(--ivory-trace);
-  box-shadow: 0 0 0 1px rgba(232, 228, 218, 0.35);
-}
-.step-pad .vel-bar {
-  width: 100%;
-  background: rgba(232, 228, 218, 0.22);
-  pointer-events: none;
-  transition: height 0.04s linear;
-}
-.step-pad.is-active .vel-bar {
-  background: rgba(207, 70, 39, 0.72);
-}
-.step-pad.is-ghost .vel-bar {
-  background: rgba(229, 155, 56, 0.45);
-}
-.step-pad.is-mixed::after {
-  content: '';
-  position: absolute;
-  bottom: 3px;
-  right: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 9999px;
-  background: #E8E4DA;
-  opacity: 0.55;
-  pointer-events: none;
-}
-.step-pad .ghost-mark {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
-  color: var(--ivory-trace);
-  pointer-events: none;
-}
-
-/* XY Pad Grid */
-.xy-well {
-  background-color: var(--well);
-  background-image:
-    linear-gradient(to right, rgba(232, 228, 218, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(232, 228, 218, 0.08) 1px, transparent 1px);
-  background-size: 25% 25%;
-  border: 1px solid var(--well-border);
-  border-radius: 2px;
-}
-
-/* Piano Roll Note Block */
-.pr-note {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  border-radius: 1px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  overflow: hidden;
-}
-.pr-note-resize {
-  width: 5px;
-  height: 100%;
-  cursor: ew-resize;
-  background: rgba(255, 255, 255, 0.25);
-  flex-shrink: 0;
-}
-.pr-note-resize:hover {
-  background: rgba(255, 255, 255, 0.65);
+.guide-spotlight {
+  animation: guide-pulse 0.85s ease-in-out 2;
 }

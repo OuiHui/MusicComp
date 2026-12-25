@@ -22,9 +22,9 @@ export function runLinter(s: AppState): LinterIssue[] {
           type: 'mud',
           severity: 'warn',
           bar: b,
-          title: `Bar ${b + 1}: Low-Interval Mud`,
-          desc: 'Tight interval (<5th) below C3.',
-          action: 'Lift 8ve',
+          title: `Bar ${b + 1}: Low notes sound muddy`,
+          desc: 'Bass and chord notes are packed too low together.',
+          action: 'Move Up',
         });
         break;
       }
@@ -41,9 +41,9 @@ export function runLinter(s: AppState): LinterIssue[] {
           type: 'clash',
           severity: 'warn',
           bar: b,
-          title: `Bar ${b + 1}: Register Collision`,
-          desc: 'Harmony crosses Melody range.',
-          action: 'Separate',
+          title: `Bar ${b + 1}: Chords crowd the melody`,
+          desc: 'Chord notes overlap the melody’s pitch range.',
+          action: 'Make Room',
         });
       }
     }
@@ -55,9 +55,9 @@ export function runLinter(s: AppState): LinterIssue[] {
         type: 'tension',
         severity: 'info',
         bar: b,
-        title: `Bar ${b + 1}: Outside-Key Downbeat`,
-        desc: `Melody hits a chromatic pitch outside ${s.keyMode}.`,
-        action: 'Snap Key',
+        title: `Bar ${b + 1}: Note outside the key`,
+        desc: `A main beat note doesn't belong to ${s.keyMode}.`,
+        action: 'Fix Note',
         noteId: nonScaleStrong.id,
       });
     }
@@ -73,9 +73,9 @@ export function runLinter(s: AppState): LinterIssue[] {
         type: 'flat',
         severity: 'info',
         bar: -1,
-        title: 'Flat Drum Velocity',
-        desc: 'All hits share nearly identical dynamics.',
-        action: 'Humanize',
+        title: 'Drums sound robotic',
+        desc: 'Every hit has the same loudness. Add natural variety.',
+        action: 'Add Feel',
       });
     }
   }
@@ -91,9 +91,9 @@ export function runLinter(s: AppState): LinterIssue[] {
         type: 'leap',
         severity: 'info',
         bar: b,
-        title: `Bar ${b + 1}: Large Melodic Leap`,
-        desc: 'Jump wider than an octave may sound disjointed.',
-        action: 'Fold 8ve',
+        title: `Bar ${b + 1}: Big melody jump`,
+        desc: 'A wide leap may feel sudden to sing or follow.',
+        action: 'Smooth It',
         noteId: curr.id,
       });
       break;
@@ -115,9 +115,9 @@ export function runLinter(s: AppState): LinterIssue[] {
           type: 'parallel',
           severity: 'info',
           bar: b + 1,
-          title: `Bars ${b + 1}→${b + 2}: Parallel ${ivNow === 0 ? '8ve' : '5th'}`,
-          desc: 'Outer voices move in parallel perfect interval.',
-          action: 'Revoice',
+          title: `Bars ${b + 1}→${b + 2}: Voices move in lockstep`,
+          desc: 'Bass and melody jump together the same way.',
+          action: 'Adjust',
         });
         break;
       }

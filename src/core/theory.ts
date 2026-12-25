@@ -91,7 +91,8 @@ export function getKeySigMap(keyMode: string): Partial<Record<number, '#' | 'b'>
 export function spellMidiForKey(midi: number, keyMode: string): SpelledPitch {
   const scale = SCALES[keyMode] ?? SCALES['C Major'];
   const pc = ((midi % 12) + 12) % 12;
-  const oct = Math.floor(midi / 12);
+  // Use standard scientific pitch octave (C4 = MIDI 60 -> oct 4, E4 -> 4*7+2 = 30)
+  const oct = Math.floor(midi / 12) - 1;
   const table = scale.preferFlats ? DIATONIC_FLAT : DIATONIC_SHARP;
   const entry = table[pc];
   const sigMap = getKeySigMap(keyMode);
@@ -207,4 +208,76 @@ export function classifyMelodyNote(
 export function transposeRootName(root: string, semitones: number): string {
   const pc = rootToPc(root);
   return NOTE_NAMES[((pc + semitones) % 12 + 12) % 12];
+}
+
+/**
+ * Convert a diatonic staff step (C4=28, E4=30, G2=18, ...) to a MIDI pitch that actually
+ * belongs to the given key/mode (e.g. F -> F# in G Major, B -> Bb in F Major).
+ */
+export function diatonicStepToMidiInKey(step: number, keyMode: string): number {
+  const scale = SCALES[keyMode] ?? SCALES['C Major'];
+  const deg = ((step % 7) + 7) % 7;
+  const oct = Math.floor(step / 7);
+  const scalePcs = scale.intervals.map((iv) => (scale.root + iv) % 12);
+  const diatonicLetters = [0, 2, 4, 5, 7, 9, 11]; // C D E F G A B
+  const basePc = diatonicLetters[deg];
+
+  // Prefer natural letter if in scale; otherwise use key signature alteration or non-natural scale pitch
+  let diff = 0;
+  if (!scalePcs.includes(basePc)) {
+    const sigAcc = getKeySigMap(keyMode)[deg];
+    if (sigAcc === '#') {
+      diff = 1;
+    } else if (sigAcc === 'b') {
+      diff = -1;
+    } else {
+      const naturalSet = new Set(diatonicLetters);
+      const match = scalePcs.find(
+        (pc) => !naturalSet.has(pc) && Math.abs(((pc - basePc + 18) % 12) - 6) === 1
+      );
+      if (match !== undefined) {
+        diff = ((match - basePc + 18) % 12) - 6;
+      }
+    }
+  }
+  return (oct + 1) * 12 + basePc + diff;
+}
+
+/**
+ * Move a MIDI pitch up or down by `steps` notes inside the active key/mode scale.
+ * If the starting note is outside the scale, snaps to the nearest scale degree in the requested direction.
+ */
+export function moveMidiByScaleSteps(midi: number, steps: number, keyMode: string): number {
+  if (steps === 0) return midi;
+  const scale = SCALES[keyMode] ?? SCALES['C Major'];
+  const scalePcs = scale.intervals.map((iv) => (scale.root + iv) % 12);
+
+  // Build ordered list of all in-key MIDI notes across playable range
+  const inKey: number[] = [];
+  for (let m = 24; m <= 96; m++) {
+    if (scalePcs.includes(m % 12)) inKey.push(m);
+  }
+  if (!inKey.length) return midi;
+
+  const exactIdx = inKey.indexOf(midi);
+  if (exactIdx >= 0) {
+    const nextIdx = Math.max(0, Math.min(inKey.length - 1, exactIdx + steps));
+    return inKey[nextIdx];
+  }
+
+  // Starting note is chromatic (outside scale): pick nearest note in movement direction
+  if (steps > 0) {
+    const nextAbove = inKey.findIndex((m) => m > midi);
+    if (nextAbove < 0) return inKey[inKey.length - 1];
+    return inKey[Math.min(inKey.length - 1, nextAbove + steps - 1)];
+  }
+  let nextBelow = -1;
+  for (let i = inKey.length - 1; i >= 0; i--) {
+    if (inKey[i] < midi) {
+      nextBelow = i;
+      break;
+    }
+  }
+  if (nextBelow < 0) return inKey[0];
+  return inKey[Math.max(0, nextBelow + steps + 1)];
 }

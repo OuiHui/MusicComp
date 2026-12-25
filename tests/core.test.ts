@@ -5,8 +5,10 @@ import { runLinter } from '../src/core/linter';
 import {
   applyLinterFix,
   createInitialState,
+  deleteNotesByIds,
   invertMelody,
   loadBlueprintIntoState,
+  moveSelectedNotes,
   redo,
   retrogradeMelody,
   saveSnapshot,
@@ -18,8 +20,10 @@ import {
   buildChordPitches,
   classifyMelodyNote,
   computeRoman,
+  diatonicStepToMidiInKey,
   formatChordSymbol,
   isPitchInKey,
+  moveMidiByScaleSteps,
   spellMidiForKey,
 } from '../src/core/theory';
 import type { ChordEvent } from '../src/core/types';
@@ -158,5 +162,49 @@ describe('MIDI & JSON Serialization', () => {
     expect(validated.tracks.melody.length).toBe(32);
 
     expect(() => validateProjectJSON('{"chords":[]}')).toThrow();
+  });
+});
+
+describe('Scale-Step Movement & Multi-Select Operations', () => {
+  it('maps staff diatonic steps accurately to the active key signature', () => {
+    // F4 (step = 4*7 + 3 = 31) is F#4 (66) in G Major and F4 (65) in C Major
+    expect(diatonicStepToMidiInKey(4 * 7 + 3, 'C Major')).toBe(65);
+    expect(diatonicStepToMidiInKey(4 * 7 + 3, 'G Major')).toBe(66);
+    // B4 (step = 4*7 + 6 = 34) is Bb4 (70) in F Major
+    expect(diatonicStepToMidiInKey(4 * 7 + 6, 'F Major')).toBe(70);
+  });
+
+  it('moves notes up and down cleanly inside the active scale', () => {
+    // In C Major: E4 (64) -> F4 (65) -> G4 (67)
+    expect(moveMidiByScaleSteps(64, 1, 'C Major')).toBe(65);
+    expect(moveMidiByScaleSteps(64, 2, 'C Major')).toBe(67);
+    // In G Major: E4 (64) -> F#4 (66) -> G4 (67)
+    expect(moveMidiByScaleSteps(64, 1, 'G Major')).toBe(66);
+    expect(moveMidiByScaleSteps(66, -1, 'G Major')).toBe(64);
+    // Chromatic note C#4 (61) in C Major moves up to D4 (62) or down to C4 (60)
+    expect(moveMidiByScaleSteps(61, 1, 'C Major')).toBe(62);
+    expect(moveMidiByScaleSteps(61, -1, 'C Major')).toBe(60);
+  });
+
+  it('batch-moves and deletes multiple selected notes with undo support', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    const ids = new Set(s.tracks.melody.notes.slice(0, 2).map((n) => n.id));
+    const orig0 = s.tracks.melody.notes[0].pitchMidi;
+    const origStart0 = s.tracks.melody.notes[0].startTick;
+
+    expect(moveSelectedNotes(ids, { deltaScaleSteps: 1, deltaTicks: 240 }, s)).toBe(2);
+    expect(s.tracks.melody.notes[0].pitchMidi).toBe(moveMidiByScaleSteps(orig0, 1, s.keyMode));
+    expect(s.tracks.melody.notes[0].startTick).toBe(origStart0 + 240);
+
+    expect(undo(s)).toBe(true);
+    expect(s.tracks.melody.notes[0].pitchMidi).toBe(orig0);
+    expect(s.tracks.melody.notes[0].startTick).toBe(origStart0);
+
+    const beforeCount = s.tracks.melody.notes.length;
+    expect(deleteNotesByIds(ids, s)).toBe(2);
+    expect(s.tracks.melody.notes.length).toBe(beforeCount - 2);
+    expect(undo(s)).toBe(true);
+    expect(s.tracks.melody.notes.length).toBe(beforeCount);
   });
 });

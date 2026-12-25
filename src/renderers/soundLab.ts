@@ -1,14 +1,83 @@
 import { audioEngine } from '../audio/engine';
 import { SYNTH_PRESETS, makeSynthPatch } from '../core/constants';
 import { clonePatch, state } from '../core/state';
+import { midiToName } from '../core/theory';
 import type { LfoTarget, PitchedRole, SynthPatch, WaveformType } from '../core/types';
 import { showToast } from '../ui/toast';
+
+const WHITE_KEYS = [
+  { semi: 0, key: 'A' },
+  { semi: 2, key: 'S' },
+  { semi: 4, key: 'D' },
+  { semi: 5, key: 'F' },
+  { semi: 7, key: 'G' },
+  { semi: 9, key: 'H' },
+  { semi: 11, key: 'J' },
+  { semi: 12, key: 'K' },
+];
+
+const BLACK_KEYS = [
+  { semi: 1, key: 'W', leftPct: 12.5 },
+  { semi: 3, key: 'E', leftPct: 25 },
+  { semi: 6, key: 'T', leftPct: 50 },
+  { semi: 8, key: 'Y', leftPct: 62.5 },
+  { semi: 10, key: 'U', leftPct: 75 },
+];
+
+function getMiniPianoBaseMidi(): number {
+  return state.soundLabLane === 'bass' ? 36 : 60;
+}
+
+function renderMiniPiano(): void {
+  const el = document.getElementById('soundlab-piano');
+  const rangeEl = document.getElementById('sl-piano-range');
+  if (!el) return;
+
+  const base = getMiniPianoBaseMidi();
+  const roleName = state.soundLabLane === 'bass' ? 'Bass' : state.soundLabLane === 'harmony' ? 'Harmony' : 'Melody';
+  if (rangeEl) rangeEl.textContent = `${roleName} Keys (${midiToName(base, true)}–${midiToName(base + 12, true)})`;
+
+  const whites = WHITE_KEYS.map((k) => {
+    const midi = base + k.semi;
+    const label = midiToName(midi, true).replace(/\d+$/, '');
+    return `<button type="button" data-piano-midi="${midi}" class="mini-key-white" title="Play ${midiToName(midi, true)} (or press ${k.key})">
+      <span class="font-mono-tech text-[9.5px] font-semibold">${label}</span>
+      <span class="text-[8px] opacity-55">${k.key}</span>
+    </button>`;
+  }).join('');
+
+  const blacks = BLACK_KEYS.map((k) => {
+    const midi = base + k.semi;
+    return `<button type="button" data-piano-midi="${midi}" class="mini-key-black" style="left:${k.leftPct}%" title="Play ${midiToName(midi, true)} (or press ${k.key})">
+      <span class="font-mono-tech text-[8.5px]">${k.key}</span>
+    </button>`;
+  }).join('');
+
+  el.innerHTML = whites + blacks;
+
+  el.querySelectorAll<HTMLButtonElement>('[data-piano-midi]').forEach((btn) => {
+    const midi = Number(btn.dataset.pianoMidi);
+    const play = (e: Event) => {
+      e.preventDefault();
+      btn.classList.add('is-down');
+      audioEngine.auditionNote(state.soundLabLane, midi, 0.55, 0.85);
+      window.setTimeout(() => btn.classList.remove('is-down'), 260);
+    };
+    btn.addEventListener('mousedown', play);
+    btn.addEventListener('touchstart', play, { passive: false });
+  });
+}
+
+export function highlightMiniPianoKey(midi: number, isDown: boolean): void {
+  const el = document.querySelector<HTMLElement>(`#soundlab-piano [data-piano-midi="${midi}"]`);
+  if (!el) return;
+  el.classList.toggle('is-down', isDown);
+}
 
 function renderADSR(p: SynthPatch): void {
   const svg = document.getElementById('adsr-svg');
   if (!svg) return;
 
-  // Normalized coordinates safely bounded within [4..176]
   const ax = 4 + (p.att / 0.45) * 40;
   const dx = ax + (p.dec / 1.0) * 46;
   const sy = 32 - p.sus * 26;
@@ -95,6 +164,7 @@ export function syncSoundLabUI(): void {
   const lfoTarget = document.getElementById('synth-lfo-target') as HTMLSelectElement | null;
   if (lfoTarget) lfoTarget.value = p.lfoTarget;
 
+  renderMiniPiano();
   renderADSR(p);
 }
 
@@ -111,11 +181,10 @@ function applyXY(xPct: number, yPct: number): void {
 }
 
 export function bindSoundLabEvents(onPersist: () => void): void {
-  // Populate presets dropdown
   const presetSelect = document.getElementById('synth-preset') as HTMLSelectElement | null;
   if (presetSelect) {
     presetSelect.innerHTML =
-      `<option value="">Load Preset…</option>` +
+      `<option value="">Try a sound preset…</option>` +
       SYNTH_PRESETS.map((pr) => `<option value="${pr.id}">${pr.label}</option>`).join('');
     presetSelect.addEventListener('change', () => {
       const found = SYNTH_PRESETS.find((pr) => pr.id === presetSelect.value);
@@ -124,7 +193,9 @@ export function bindSoundLabEvents(onPersist: () => void): void {
       audioEngine.updateLaneReverb(state.soundLabLane, found.patch.macros.space);
       syncSoundLabUI();
       onPersist();
-      showToast(`Loaded "${found.label}" on ${state.soundLabLane.toUpperCase()}`);
+      const role = state.soundLabLane;
+      audioEngine.auditionNote(role, role === 'bass' ? 40 : 64, 0.55, 0.8);
+      showToast(`Switched ${role} sound to "${found.label}".`);
       presetSelect.value = '';
     });
   }
@@ -135,7 +206,7 @@ export function bindSoundLabEvents(onPersist: () => void): void {
     audioEngine.updateLaneReverb(role, state.tracks[role].synth.macros.space);
     syncSoundLabUI();
     onPersist();
-    showToast(`Reset ${role.toUpperCase()} synth patch.`);
+    showToast(`Reset ${role} back to its default sound.`);
   });
 
   document.querySelectorAll<HTMLButtonElement>('.sl-lane-btn').forEach((b) =>
@@ -150,6 +221,8 @@ export function bindSoundLabEvents(onPersist: () => void): void {
       state.tracks[state.soundLabLane].synth.wave = b.dataset.wave as WaveformType;
       syncSoundLabUI();
       onPersist();
+      const role = state.soundLabLane;
+      audioEngine.auditionNote(role, role === 'bass' ? 40 : 64, 0.4, 0.78);
     })
   );
 
@@ -240,7 +313,6 @@ export function bindSoundLabEvents(onPersist: () => void): void {
     onPersist();
   });
 
-  // Raw Synth Controls with bidirectional macro sync
   const bindSynth = (id: string, key: keyof SynthPatch, isFloat = false) => {
     document.getElementById(id)?.addEventListener('input', (e) => {
       const val = isFloat

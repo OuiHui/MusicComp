@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CadenceLab — Notation-First Music Studio</title>
+  <title>CadenceLab — Easy Music Composition Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -19,12 +19,102 @@
   <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
 
   <!-- =========================================================================
-       TOP 44PX PRECISION TRANSPORT BAR
+       BEGINNER GUIDE / HELP MODAL
        ========================================================================= -->
-  <header class="h-[44px] shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-2.5">
-    <!-- Left: Brand + Transport + LCD -->
+  <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-3">
+        <div>
+          <h2 id="help-modal-title" class="font-editorial font-semibold text-[21px] text-[#E8E4DA] leading-tight">Welcome to CadenceLab</h2>
+          <p class="text-[12px] text-[#A6A196] mt-0.5">No music theory needed — everything here is playable, editable, and safe to undo.</p>
+        </div>
+        <button id="btn-close-help" class="hw-btn px-2.5 py-1 text-[12px]" aria-label="Close guide">✕</button>
+      </div>
+
+      <!-- 3-Step Quick Start -->
+      <div class="flex flex-col gap-2">
+        <span class="micro-label">3 Steps to Make Your First Loop</span>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+            <div class="text-[11px] font-semibold text-[#4FA88B]">1. Press Play</div>
+            <p class="text-[11px] text-[#A6A196] mt-0.5">Hit the green <strong class="text-[#E8E4DA]">Play</strong> button (or press <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA]">Space</kbd>) to listen to the starter 4-bar loop.</p>
+          </div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+            <div class="text-[11px] font-semibold text-[#5A9BD4]">2. Pick a Mood</div>
+            <p class="text-[11px] text-[#A6A196] mt-0.5">Use <strong class="text-[#E8E4DA]">Start with a Mood</strong> on the right to switch the whole song from happy to sad, groovy, or dreamy.</p>
+          </div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+            <div class="text-[11px] font-semibold text-[#E05A3A]">3. Click to Edit</div>
+            <p class="text-[11px] text-[#A6A196] mt-0.5">Click any note in the sheet music, any pad in <strong class="text-[#E8E4DA]">Drum Beats</strong>, or any bar in the <strong class="text-[#E8E4DA]">Piano Roll</strong>.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Track Color Guide -->
+      <div class="flex flex-col gap-2">
+        <span class="micro-label">What the 4 Tracks Do</span>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div class="bg-[#141517] border border-[#2C2F35] border-l-[3px] border-l-[#5A9BD4] rounded-[3px] p-2">
+            <div class="font-semibold text-[#E8E4DA]">Melody</div>
+            <div class="text-[10.5px] text-[#A6A196]">The main tune you hum</div>
+          </div>
+          <div class="bg-[#141517] border border-[#2C2F35] border-l-[3px] border-l-[#E5A23A] rounded-[3px] p-2">
+            <div class="font-semibold text-[#E8E4DA]">Harmony</div>
+            <div class="text-[10.5px] text-[#A6A196]">Background chords</div>
+          </div>
+          <div class="bg-[#141517] border border-[#2C2F35] border-l-[3px] border-l-[#4FA88B] rounded-[3px] p-2">
+            <div class="font-semibold text-[#E8E4DA]">Bass</div>
+            <div class="text-[10.5px] text-[#A6A196]">Deep low-end groove</div>
+          </div>
+          <div class="bg-[#141517] border border-[#2C2F35] border-l-[3px] border-l-[#E8E4DA] rounded-[3px] p-2">
+            <div class="font-semibold text-[#E8E4DA]">Drums</div>
+            <div class="text-[10.5px] text-[#A6A196]">Beat &amp; rhythm kit</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Note Colors -->
+      <div class="flex flex-col gap-1.5">
+        <span class="micro-label">Melody Color Hints</span>
+        <div class="flex flex-wrap gap-3 text-[11px] bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span><strong class="text-[#E8E4DA]">Blue:</strong> Matches the chord (always sounds stable)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#E8E4DA]"></span><strong class="text-[#E8E4DA]">White:</strong> Fits the key (smooth connecting note)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border border-[#E5A23A] bg-[#17191C]"></span><strong class="text-[#E8E4DA]">Amber:</strong> Extra tension / bold flavor</span>
+        </div>
+      </div>
+
+      <!-- Shortcuts & Controls -->
+      <div class="flex flex-col gap-1.5">
+        <span class="micro-label">Handy Controls &amp; Shortcuts</span>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-[#C8C3B8]">
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">Drag any note</strong> — Move up/down (in scale) or left/right</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">Drag empty space / Shift-click</strong> — Select multiple notes</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">↑ ↓ ← →</kbd> — Nudge selected notes (<kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Shift</kbd> = fine step)</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Del</kbd> / double-click — Delete selected note(s)</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Space</kbd> — Play or stop playback</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+Z</kbd> — Undo any change · <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">Drum pad drag</strong> — Slide up/down to change loudness</div>
+          <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">A–K</kbd> — Play live notes on your keyboard</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
+        <div class="flex items-center gap-2">
+          <button id="btn-show-quickstart" class="hw-btn">Show Quick Start Bar</button>
+          <button id="btn-help-reset-song" class="hw-btn">Load Starter Song</button>
+        </div>
+        <button id="btn-help-done" class="hw-btn primary-active px-4 py-1.5">Start Making Music</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       TOP 48PX TRANSPORT BAR
+       ========================================================================= -->
+  <header class="h-[48px] shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-2.5">
+    <!-- Left: Brand + Play + Tempo + Volume -->
     <div class="flex items-center gap-2 min-w-0">
-      <div class="flex items-center gap-2 pr-2 border-r border-[#2C2F35] shrink-0">
+      <div class="flex items-center gap-2 pr-2.5 border-r border-[#2C2F35] shrink-0">
         <svg class="w-4 h-4 text-[#E05A3A]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
           <rect x="2" y="2" width="16" height="16" rx="1" />
           <line x1="2" y1="7" x2="18" y2="7" />
@@ -32,93 +122,144 @@
           <circle cx="7" cy="10" r="2" fill="currentColor" />
           <circle cx="13" cy="7" r="1.5" fill="currentColor" />
         </svg>
-        <span class="font-editorial font-semibold text-[15px] tracking-tight text-[#E8E4DA]">CadenceLab</span>
-        <span class="micro-label hidden xl:inline text-[9px] px-1 py-0.5 bg-[#1B1D20] border border-[#2C2F35] rounded-[2px]">480 PPQ</span>
+        <span class="font-editorial font-semibold text-[16px] tracking-tight text-[#E8E4DA]">CadenceLab</span>
       </div>
 
-      <!-- Play / Stop -->
-      <button id="btn-play" class="hw-btn min-w-[70px] shrink-0" title="Play / Stop (Space)">
+      <!-- Primary Play / Stop Button -->
+      <button id="btn-play" class="hw-btn play-ready min-w-[78px] h-[30px] shrink-0 font-semibold" title="Play or stop the loop (Spacebar)">
         <svg id="icon-play" class="w-3 h-3 fill-current" viewBox="0 0 16 16"><path d="M4 2.5L13 8L4 13.5V2.5Z" /></svg>
         <svg id="icon-stop" class="w-3 h-3 fill-current hidden" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" /></svg>
-        <span id="label-play" class="font-semibold">PLAY</span>
+        <span id="label-play">Play</span>
       </button>
 
       <!-- Metronome Toggle -->
-      <button id="btn-metro" class="hw-btn shrink-0" title="Toggle Metronome Click">
+      <button id="btn-metro" class="hw-btn h-[30px] shrink-0" title="Metronome: plays a steady tick on each beat to help you keep time">
         <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M4 14L7 2H9L12 14H4Z" />
           <line x1="8" y1="11" x2="12.5" y2="4.5" />
         </svg>
-        <span class="hidden sm:inline">CLICK</span>
+        <span class="hidden md:inline">Metronome</span>
       </button>
 
-      <!-- Recessed Graphite Transport LCD -->
-      <div class="hw-well px-2.5 py-1 flex items-center gap-2.5 h-[28px] shrink-0">
-        <div class="flex items-baseline gap-1">
-          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">BAR</span>
+      <!-- Compact Transport Readout -->
+      <div class="hw-well px-2.5 py-1 flex items-center gap-2 h-[30px] shrink-0">
+        <div class="flex items-baseline gap-1" title="Current Bar, Beat, and Subdivision">
+          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">Bar</span>
           <span id="lcd-pos" class="font-mono-tech text-[12px] font-semibold text-[#E59B38] w-[38px]">1:1.1</span>
         </div>
         <div class="w-[1px] h-3.5 bg-[#2D3035]"></div>
-        <div class="flex items-center gap-1">
-          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">BPM</span>
-          <input id="input-bpm" type="number" min="60" max="180" value="108" class="bg-transparent text-[#E8E4DA] font-mono-tech text-[12px] font-semibold w-[36px] outline-none text-right" />
+        <div class="flex items-center gap-1" title="Speed in beats per minute (BPM). Higher = faster.">
+          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">Speed</span>
+          <button id="btn-bpm-down" class="w-4 h-4 inline-flex items-center justify-center rounded bg-[#1B1D20] hover:bg-[#2A2D34] text-[#E8E4DA] text-[11px] leading-none cursor-pointer" title="Slow down (-2 BPM)">−</button>
+          <input id="input-bpm" type="number" min="60" max="180" value="108" class="bpm-input bg-transparent text-[#E8E4DA] font-mono-tech text-[12px] font-semibold w-[36px] outline-none text-center" />
+          <button id="btn-bpm-up" class="w-4 h-4 inline-flex items-center justify-center rounded bg-[#1B1D20] hover:bg-[#2A2D34] text-[#E8E4DA] text-[11px] leading-none cursor-pointer" title="Speed up (+2 BPM)">+</button>
+          <span id="lcd-tempo-feel" class="hidden xl:inline text-[9.5px] text-[#A6A196] w-[42px]">Upbeat</span>
         </div>
-        <div class="w-[1px] h-3.5 bg-[#2D3035] hidden md:block"></div>
-        <div class="hidden md:flex items-center gap-1">
-          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">SWG</span>
+        <div class="w-[1px] h-3.5 bg-[#2D3035] hidden 2xl:block"></div>
+        <div class="hidden 2xl:flex items-center gap-1" title="Swing / bounce amount (adjust in Drum Beats below)">
+          <span class="text-[9px] uppercase tracking-wider text-[#8C8880]">Bounce</span>
           <span id="lcd-swing" class="font-mono-tech text-[11px] text-[#E8E4DA] w-[26px] text-right">12%</span>
         </div>
         <div class="w-[1px] h-3.5 bg-[#2D3035] hidden lg:block"></div>
-        <div class="hidden lg:flex items-center gap-1.5" title="Master Output Level">
+        <div class="hidden lg:flex items-center gap-1.5" title="Live output volume meter">
           <canvas id="canvas-peak" width="38" height="10" class="block"></canvas>
         </div>
       </div>
 
       <!-- Master Volume -->
-      <div class="hidden xl:flex items-center gap-1.5 px-1.5" title="Master Volume">
-        <span class="micro-label text-[9px]">OUT</span>
-        <input id="input-master-vol" type="range" min="0" max="1" step="0.02" value="0.84" class="hw-slider w-[56px]" />
+      <div class="hidden xl:flex items-center gap-1.5 px-1" title="Overall speaker volume">
+        <svg class="w-3.5 h-3.5 text-[#A6A196]" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M2.5 6H5.5L9 3V13L5.5 10H2.5V6Z" />
+          <path d="M11.5 5.5C12.5 6.8 12.5 9.2 11.5 10.5" />
+        </svg>
+        <input id="input-master-vol" type="range" min="0" max="1" step="0.02" value="0.84" class="hw-slider w-[58px]" aria-label="Master Volume" />
       </div>
 
       <!-- Dual Timing Mode -->
-      <button id="btn-timing" class="hw-btn hidden lg:inline-flex shrink-0" title="Toggle Zero-Delay quantized vs Expressive strum & humanization">
+      <button id="btn-timing" class="hw-btn h-[30px] hidden 2xl:inline-flex shrink-0" title="Human Feel adds tiny natural timing & strum warmth; Exact Grid locks notes strictly to the beat">
         <span id="dot-timing" class="w-1.5 h-1.5 rounded-full bg-[#4FA88B]"></span>
-        <span id="label-timing">EXPRESSIVE</span>
+        <span id="label-timing">Human Feel</span>
       </button>
     </div>
 
-    <!-- Center: 3 Workspace Mode Segmented Switch -->
-    <div class="flex items-center bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[2px] shrink-0">
-      <button data-mode="sketch" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] bg-[#E8E4DA] text-[#141517] cursor-pointer">SKETCH</button>
-      <button data-mode="soundlab" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">SOUND LAB</button>
-      <button data-mode="decompose" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">DECOMPOSE</button>
-    </div>
+    <!-- Center: 3 Friendly Workspace Tabs -->
+    <nav class="flex items-center bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[3px] shrink-0" aria-label="Workspace view">
+      <button data-mode="sketch" class="mode-tab px-3 py-1 text-[11px] font-semibold rounded-[2px] bg-[#E8E4DA] text-[#141517] cursor-pointer" title="Write melodies, chords, and beats">Compose</button>
+      <button data-mode="soundlab" class="mode-tab px-3 py-1 text-[11px] font-semibold rounded-[2px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer" title="Change how your instruments sound">Sounds</button>
+      <button data-mode="decompose" class="mode-tab px-3 py-1 text-[11px] font-semibold rounded-[2px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer" title="Study example songs and experiment freely">Learn</button>
+    </nav>
 
-    <!-- Right: Undo / Redo + Import / Export -->
-    <div class="flex items-center gap-1 shrink-0">
-      <button id="btn-undo" class="hw-btn px-2" title="Undo (Ctrl+Z)">
+    <!-- Right: Undo / Redo + Help + Save/Load Menu -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-undo" class="hw-btn h-[30px] px-2" title="Undo last edit (Ctrl+Z)" aria-label="Undo">
         <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M3.5 6.5H10A3.5 3.5 0 0 1 13.5 10V11" />
           <path d="M6 4L3.5 6.5L6 9" />
         </svg>
+        <span class="hidden lg:inline">Undo</span>
       </button>
-      <button id="btn-redo" class="hw-btn px-2" title="Redo (Ctrl+Y / Ctrl+Shift+Z)">
+      <button id="btn-redo" class="hw-btn h-[30px] px-2" title="Redo edit (Ctrl+Y or Ctrl+Shift+Z)" aria-label="Redo">
         <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M12.5 6.5H6A3.5 3.5 0 0 0 2.5 10V11" />
           <path d="M10 4L12.5 6.5L10 9" />
         </svg>
+        <span class="hidden lg:inline">Redo</span>
       </button>
-      <div class="w-[1px] h-5 bg-[#2C2F35] mx-0.5"></div>
-      <button id="btn-import-json" class="hw-btn" title="Load Saved Project JSON">LOAD</button>
-      <button id="btn-export-midi" class="hw-btn" title="Download 4-Track Standard MIDI File">
-        <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M8 2.5V10.5M5 7.5L8 10.5L11 7.5M3 13H13" />
-        </svg>
-        <span>MIDI</span>
+      <div class="w-[1px] h-5 bg-[#2C2F35]"></div>
+      <button id="btn-help" class="hw-btn h-[30px] px-2.5 border-[#5A9BD4]/50 text-[#C8E1F8]" title="Open Beginner Guide &amp; Keyboard Shortcuts">
+        <span class="w-3.5 h-3.5 rounded-full border border-current inline-flex items-center justify-center text-[9.5px] font-bold">?</span>
+        <span class="hidden sm:inline">Help</span>
       </button>
-      <button id="btn-export-json" class="hw-btn" title="Download Canonical 480 PPQ JSON">JSON</button>
+
+      <div class="relative">
+        <button id="btn-file-menu" class="hw-btn h-[30px] px-2.5" aria-haspopup="menu" aria-expanded="false" title="Open, save, or download your song">
+          <span>Save / Load</span>
+          <svg class="w-3 h-3 opacity-75" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" /></svg>
+        </button>
+        <div id="file-menu" class="dropdown-menu hidden" role="menu">
+          <button id="btn-export-midi" class="dropdown-item" role="menuitem">
+            <span>Download MIDI File</span>
+            <small>Open in GarageBand, Logic, FL Studio, etc.</small>
+          </button>
+          <button id="btn-export-json" class="dropdown-item" role="menuitem">
+            <span>Save Project Backup (.json)</span>
+            <small>Includes your notes, chords, and synth sounds</small>
+          </button>
+          <button id="btn-import-json" class="dropdown-item" role="menuitem">
+            <span>Open Saved Project…</span>
+            <small>Load a previously saved .json backup</small>
+          </button>
+          <div class="h-[1px] bg-[#2C2F35] my-1"></div>
+          <button id="btn-menu-reset" class="dropdown-item" role="menuitem">
+            <span>Reset to Starter Song</span>
+            <small>Fresh 4-bar upbeat pop loop (undoable)</small>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
+
+  <!-- =========================================================================
+       FIRST-TIME INTERACTIVE QUICK START BAR (Dismissible, reopen via Help)
+       ========================================================================= -->
+  <div id="welcome-banner" class="hidden shrink-0 bg-[#161B22] border-b border-[#2D394A] px-3 py-1.5 flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      <span class="text-[11px] font-semibold text-[#5A9BD4] shrink-0">Quick Start:</span>
+      <button id="qs-play" class="qs-step" data-qs="play">
+        <span class="qs-num">1</span>
+        <span>Press Play to hear the song</span>
+      </button>
+      <button id="qs-mood" class="qs-step" data-qs="mood">
+        <span class="qs-num">2</span>
+        <span>Pick a mood on the right</span>
+      </button>
+      <button id="qs-edit" class="qs-step" data-qs="edit">
+        <span class="qs-num">3</span>
+        <span>Click notes or drum pads to edit</span>
+      </button>
+    </div>
+    <button id="btn-dismiss-welcome" class="text-[11px] text-[#A6A196] hover:text-[#E8E4DA] px-2 py-0.5 rounded hover:bg-white/5 shrink-0 cursor-pointer" title="Hide this bar (reopen anytime in Help)">Got it ✕</button>
+  </div>
 
   <!-- =========================================================================
        MIDDLE SPLIT WORKSPACE (FLEX-1)
@@ -127,81 +268,113 @@
     <!-- LEFT PRIMARY STAGE -->
     <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#141517]">
 
-      <!-- VIEW 1: SKETCH & DECOMPOSE SCORE STAGE -->
+      <!-- VIEW 1: COMPOSE & LEARN SCORE STAGE -->
       <section id="stage-score" class="flex-1 flex flex-col min-h-0 overflow-hidden">
-        <!-- Decompose Study Banner (Visible only in DECOMPOSE mode) -->
+        <!-- Learn / Example Songs Banner (Visible only in Learn mode) -->
         <div id="decompose-bar" class="hidden shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 py-2 flex flex-col gap-1.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="micro-label text-[#E8E4DA] mr-1">STUDY SANDBOX:</span>
-              <button data-study="bright" class="study-btn hw-btn">Bright Pop I-V-vi-IV</button>
-              <button data-study="bach" class="study-btn hw-btn">Bach-Style Arpeggio</button>
-              <button data-study="melancholic" class="study-btn hw-btn">Melancholic Minor</button>
-              <button data-study="dorian" class="study-btn hw-btn">Driving Dorian</button>
-              <button data-study="lydian" class="study-btn hw-btn">Floating Lydian</button>
+              <span class="micro-label text-[#E8E4DA] mr-1">Example Songs:</span>
+              <button data-study="bright" class="study-btn hw-btn">Happy Pop</button>
+              <button data-study="bach" class="study-btn hw-btn">Classical Arpeggio</button>
+              <button data-study="melancholic" class="study-btn hw-btn">Sad Minor</button>
+              <button data-study="dorian" class="study-btn hw-btn">Groovy Dorian</button>
+              <button data-study="lydian" class="study-btn hw-btn">Dreamy Lydian</button>
             </div>
             <div class="flex items-center gap-1.5">
-              <button id="btn-clear-melody" class="hw-btn text-[#E5A23A]">Clear Melody</button>
-              <button id="btn-clear-harmony" class="hw-btn text-[#E5A23A]">Clear Harmony</button>
-              <button id="btn-clear-rhythm" class="hw-btn text-[#E5A23A]">Clear Rhythm</button>
+              <button id="btn-clear-melody" class="hw-btn text-[#E5A23A]" title="Erase the melody so you can write your own">Clear Melody</button>
+              <button id="btn-clear-harmony" class="hw-btn text-[#E5A23A]" title="Erase the chords so you can build your own">Clear Chords</button>
+              <button id="btn-clear-rhythm" class="hw-btn text-[#E5A23A]" title="Erase the drums so you can tap in your own beat">Clear Drums</button>
             </div>
           </div>
-          <p id="study-description" class="text-[11px] text-[#9A958B] leading-snug"></p>
+          <p id="study-description" class="text-[11.5px] text-[#B8B3A8] leading-snug"></p>
         </div>
 
-        <!-- Score Sub-Toolbar (Key, Draw Tool, Mentor Overlay Toggle) -->
-        <div class="shrink-0 h-[34px] bg-[#1B1D20] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
+        <!-- Score Toolbar (Key, Note Length, Labels & Hints) -->
+        <div class="shrink-0 min-h-[38px] bg-[#1B1D20] border-b border-[#2C2F35] px-3 py-1 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2.5">
             <div class="flex items-center gap-1.5">
-              <span class="micro-label">KEY</span>
-              <select id="select-key" class="hw-select">
-                <option value="C Major">C Major</option>
-                <option value="G Major">G Major</option>
-                <option value="F Major">F Major</option>
-                <option value="A Minor">A Minor</option>
-                <option value="D Minor">D Minor</option>
-                <option value="E Minor">E Minor</option>
-                <option value="D Dorian">D Dorian</option>
-                <option value="F Lydian">F Lydian</option>
-                <option value="G Mixolydian">G Mixolydian</option>
+              <label for="select-key" class="micro-label">Key</label>
+              <select id="select-key" class="hw-select" title="The musical scale (set of notes that sound good together)">
+                <option value="C Major">C Major · Happy (white keys)</option>
+                <option value="G Major">G Major · Bright</option>
+                <option value="F Major">F Major · Warm</option>
+                <option value="A Minor">A Minor · Sad</option>
+                <option value="D Minor">D Minor · Dramatic</option>
+                <option value="E Minor">E Minor · Moody</option>
+                <option value="D Dorian">D Dorian · Groovy</option>
+                <option value="F Lydian">F Lydian · Dreamy</option>
+                <option value="G Mixolydian">G Mixolydian · Upbeat</option>
               </select>
-              <button id="btn-transpose-up" class="hw-btn py-0.5 px-1.5 font-mono-tech" title="Transpose All Pitched Notes +1 Semitone">↑</button>
-              <button id="btn-transpose-down" class="hw-btn py-0.5 px-1.5 font-mono-tech" title="Transpose All Pitched Notes -1 Semitone">↓</button>
+              <button id="btn-transpose-down" class="hw-btn py-0.5 px-1.5 text-[10.5px]" title="Shift all pitched notes lower by 1 semitone">Pitch ↓</button>
+              <button id="btn-transpose-up" class="hw-btn py-0.5 px-1.5 text-[10.5px]" title="Shift all pitched notes higher by 1 semitone">Pitch ↑</button>
             </div>
             <div class="w-[1px] h-4 bg-[#2C2F35]"></div>
-            <div class="flex items-center gap-1">
-              <span class="micro-label mr-1">DRAW DUR</span>
-              <button data-dur="1920" class="dur-btn hw-btn font-mono-tech py-0.5 px-1.5">1/1</button>
-              <button data-dur="960" class="dur-btn hw-btn font-mono-tech py-0.5 px-1.5">1/2</button>
-              <button data-dur="480" class="dur-btn hw-btn active font-mono-tech py-0.5 px-1.5">1/4</button>
-              <button data-dur="240" class="dur-btn hw-btn font-mono-tech py-0.5 px-1.5">1/8</button>
+            <div class="flex items-center gap-1" title="Choose how clicking empty space works (you can always drag existing notes in either mode)">
+              <span class="micro-label mr-0.5">Tool</span>
+              <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[3px]">
+                <button data-tool="draw" class="tool-btn px-2 py-0.5 text-[10.5px] font-semibold rounded-[2px] bg-[#E8E4DA] text-[#141517] cursor-pointer" title="Click empty space to add a note · Drag any note to move it · Drag empty space to box-select">Draw</button>
+                <button data-tool="select" class="tool-btn px-2 py-0.5 text-[10.5px] font-semibold rounded-[2px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer" title="Drag across notes to select multiple · Never adds stray notes on click">Select</button>
+              </div>
+              <button id="btn-select-all" class="hw-btn py-0.5 px-1.5 text-[10px]" title="Select all notes in the Melody track (or active Piano Roll track) — shortcut Ctrl+A">Select All</button>
+            </div>
+            <div class="w-[1px] h-4 bg-[#2C2F35]"></div>
+            <div class="flex items-center gap-1" title="Choose how long newly clicked notes last">
+              <span class="micro-label mr-0.5">Length</span>
+              <button data-dur="1920" class="dur-btn hw-btn py-0.5 px-1.5 text-[10.5px]" title="Whole note — lasts all 4 beats in a bar">Whole</button>
+              <button data-dur="960" class="dur-btn hw-btn py-0.5 px-1.5 text-[10.5px]" title="Half note — lasts 2 beats">Half</button>
+              <button data-dur="480" class="dur-btn hw-btn active py-0.5 px-1.5 text-[10.5px]" title="Quarter note — lasts 1 beat">Quarter</button>
+              <button data-dur="240" class="dur-btn hw-btn py-0.5 px-1.5 text-[10.5px]" title="Eighth note — lasts half a beat">Eighth</button>
             </div>
           </div>
 
-          <div class="flex items-center gap-3">
-            <span id="score-hover-readout" class="hidden xl:inline font-mono-tech text-[10px] text-[#9A958B] min-w-[116px] text-right"></span>
-            <div class="hidden md:flex items-center gap-2.5 text-[10px] text-[#9A958B]">
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#5A9BD4]"></span>Chord Tone</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#E8E4DA]"></span>Passing</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full border border-[#E5A23A] bg-[#17191C]"></span>Tension</span>
-            </div>
-            <button id="btn-mentor-overlay" class="hw-btn active py-0.5" title="Toggle Mentor Notehead Color-Coding">MENTOR OVERLAY: ON</button>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-note-names" class="hw-btn active py-0.5 text-[10.5px]" title="Show note letter names (C, D, E...) right next to notes so you don't need to read sheet music">Labels: ON</button>
+            <button id="btn-mentor-overlay" class="hw-btn active py-0.5 text-[10.5px]" title="Color melody notes to show how they fit with the current chord">Color Hints: ON</button>
+          </div>
+        </div>
+
+        <!-- Always-Visible Live Guidance Strip (Swaps cleanly to Selection Action Bar when notes are selected) -->
+        <div id="score-info-strip" class="shrink-0 min-h-[28px] bg-[#131417] border-b border-[#25282F] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] truncate">
+            Click empty: add · Drag note: move on scale · Drag empty / Shift-click: select many · Double-click: delete
+          </div>
+          <div id="score-legend" class="hidden sm:flex items-center gap-3 text-[#A6A196] shrink-0">
+            <span class="flex items-center gap-1" title="Fits the chord underneath — always sounds stable"><span class="w-2 h-2 rounded-full bg-[#5A9BD4]"></span>Chord match</span>
+            <span class="flex items-center gap-1" title="In the selected key — smooth connecting note"><span class="w-2 h-2 rounded-full bg-[#E8E4DA]"></span>In key</span>
+            <span class="flex items-center gap-1" title="Outside the chord or key — adds bold tension"><span class="w-2 h-2 rounded-full border border-[#E5A23A] bg-[#17191C]"></span>Bold note</span>
+          </div>
+        </div>
+        <div id="selection-bar" class="hidden shrink-0 min-h-[28px] bg-[#172330] border-b border-[#2D4A66] px-3 py-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[#5A9BD4]"></span>
+            <span id="selection-count-label" class="font-semibold text-[#D6EAFF]">0 notes selected</span>
+            <span class="hidden md:inline text-[10px] text-[#9BB6D1]">Drag any selected note, or nudge below:</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button data-sel-act="up" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px]" title="Move selected notes up 1 step in the current key (ArrowUp; Shift+ArrowUp for half-step)">↑ Up in key</button>
+            <button data-sel-act="down" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px]" title="Move selected notes down 1 step in the current key (ArrowDown; Shift+ArrowDown for half-step)">↓ Down in key</button>
+            <button data-sel-act="left" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px]" title="Shift selected notes earlier by 1/8 note (ArrowLeft; Shift+ArrowLeft for 1/16)">← Earlier</button>
+            <button data-sel-act="right" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px]" title="Shift selected notes later by 1/8 note (ArrowRight; Shift+ArrowRight for 1/16)">→ Later</button>
+            <div class="w-[1px] h-4 bg-[#2D4A66] mx-0.5"></div>
+            <button data-sel-act="delete" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px] text-[#FFB4A2] border-[#E05A3A]/60" title="Delete selected notes (Delete / Backspace)">Delete</button>
+            <button data-sel-act="clear" class="sel-act-btn hw-btn py-0.5 px-2 text-[10.5px]" title="Clear selection (Escape)">Done</button>
           </div>
         </div>
 
         <!-- Dark Slate Manuscript Score Container -->
         <div class="flex-1 overflow-auto p-3 flex flex-col gap-2">
           <!-- Aligned 4-Bar Chord Track -->
-          <div class="grid grid-cols-[120px_1fr] gap-0 border border-[#3B3F47] bg-[#1B1D20] rounded-[2px] min-w-[820px]">
+          <div class="grid grid-cols-[138px_1fr] gap-0 border border-[#3B3F47] bg-[#1B1D20] rounded-[3px] min-w-[820px]">
             <div class="px-2.5 py-1.5 border-r border-[#2C2F35] flex flex-col justify-center">
-              <span class="micro-label">CHORD TRACK</span>
-              <span class="text-[10px] text-[#9A958B]">Click bar to voice</span>
+              <span class="micro-label text-[#E8E4DA]">Chords (4 Bars)</span>
+              <span class="text-[10px] text-[#A6A196]">Click a bar to change it</span>
             </div>
             <div id="chord-track" class="grid grid-cols-4 divide-x divide-[#2C2F35]"></div>
           </div>
 
           <!-- Dark Slate Score + Left Lane Controls -->
-          <div class="grid grid-cols-[120px_1fr] border border-[#3B3F47] bg-[#17191C] rounded-[2px] min-w-[820px]">
+          <div class="grid grid-cols-[138px_1fr] border border-[#3B3F47] bg-[#17191C] rounded-[3px] min-w-[820px]">
             <div id="lane-headers" class="bg-[#1B1D20] border-r border-[#2C2F35] flex flex-col divide-y divide-[#2C2F35]"></div>
             <div class="relative bg-[#17191C]">
               <svg id="score-svg" viewBox="0 0 920 400" class="w-full h-auto block cursor-crosshair"></svg>
@@ -210,178 +383,206 @@
         </div>
       </section>
 
-      <!-- VIEW 2: SOUND LAB STAGE -->
-      <section id="stage-soundlab" class="hidden flex-1 flex-col min-h-0 overflow-auto p-3 gap-3 bg-[#141517]">
+      <!-- VIEW 2: SOUNDS (SOUND LAB) STAGE -->
+      <section id="stage-soundlab" class="hidden flex-1 flex-col min-h-0 overflow-auto p-2 gap-2 bg-[#141517]">
         <!-- Target Lane Selector & Patch Presets -->
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] px-3 py-2">
-          <div class="flex items-center gap-2">
-            <span class="micro-label">SYNTH TARGET</span>
-            <button data-sl-lane="melody" class="sl-lane-btn hw-btn active">MELODY</button>
-            <button data-sl-lane="harmony" class="sl-lane-btn hw-btn">HARMONY</button>
-            <button data-sl-lane="bass" class="sl-lane-btn hw-btn">BASS</button>
-            <div class="w-[1px] h-4 bg-[#2C2F35] mx-1"></div>
-            <span class="micro-label">PRESET</span>
-            <select id="synth-preset" class="hw-select">
-              <option value="">Load Preset…</option>
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] px-3 py-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="micro-label">Instrument</span>
+            <button data-sl-lane="melody" class="sl-lane-btn hw-btn active">Melody</button>
+            <button data-sl-lane="harmony" class="sl-lane-btn hw-btn">Harmony</button>
+            <button data-sl-lane="bass" class="sl-lane-btn hw-btn">Bass</button>
+            <div class="w-[1px] h-4 bg-[#2C2F35] mx-0.5"></div>
+            <label for="synth-preset" class="micro-label">Preset</label>
+            <select id="synth-preset" class="hw-select" title="Choose a ready-made sound to start from">
+              <option value="">Try a sound preset…</option>
             </select>
-            <button id="btn-reset-patch" class="hw-btn py-0.5 text-[10px]" title="Reset current lane synth patch to default">Reset</button>
+            <button id="btn-reset-patch" class="hw-btn py-1 text-[10.5px]" title="Go back to this instrument's default sound">Reset</button>
           </div>
           <div class="flex items-center gap-2">
-            <span class="hidden lg:inline font-mono-tech text-[10px] text-[#9A958B]">Keys A–K to audition</span>
-            <button id="btn-audition-synth" class="hw-btn primary-active">AUDITION NOTE</button>
+            <button id="btn-audition-synth" class="hw-btn primary-active">Play Test Note</button>
           </div>
         </div>
 
-        <!-- Top: Recessed Matte Graphite Visualizers -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <div class="hw-well p-2.5 flex flex-col gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-[10px] font-mono-tech uppercase tracking-wider text-[#9E9A90]">OSCILLOSCOPE · TRIGGER LOCKED</span>
-              <span class="text-[10px] font-mono-tech text-[#E59B38]">60 FPS</span>
-            </div>
-            <canvas id="canvas-scope" class="w-full h-[132px] block"></canvas>
+        <!-- Interactive On-Screen Mini Piano -->
+        <div class="bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] px-2.5 py-1.5 flex flex-col gap-1">
+          <div class="flex items-center justify-between">
+            <span class="micro-label text-[#E8E4DA]">Try It Out · <span id="sl-piano-range">Melody Piano (C4–C5)</span></span>
+            <span class="text-[10.5px] text-[#A6A196]">Click any key — or press <kbd class="px-1 bg-[#282B32] rounded text-[#E8E4DA] font-mono-tech text-[10px]">A–K</kbd> on your keyboard</span>
           </div>
-          <div class="hw-well p-2.5 flex flex-col gap-1.5">
+          <div id="soundlab-piano" class="mini-piano"></div>
+        </div>
+
+        <!-- Top: Recessed Visualizers -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2">
+          <div class="hw-well px-2 py-1.5 flex flex-col gap-1">
             <div class="flex items-center justify-between">
-              <span class="text-[10px] font-mono-tech uppercase tracking-wider text-[#9E9A90]">FFT SPECTRUM ANALYZER</span>
-              <span class="text-[10px] font-mono-tech text-[#E8E4DA]">60 Hz — 12 kHz</span>
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-[#B2ADA2]">Sound Wave</span>
+              <span class="text-[10px] text-[#8C8880]">Smooth wave = soft · Jagged = buzzy</span>
             </div>
-            <canvas id="canvas-spectrum" class="w-full h-[132px] block"></canvas>
+            <canvas id="canvas-scope" class="w-full h-[64px] block"></canvas>
+          </div>
+          <div class="hw-well px-2 py-1.5 flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-[#B2ADA2]">Tone Balance</span>
+              <span class="text-[10px] text-[#8C8880]">Deep bass (left) → Crisp sparkle (right)</span>
+            </div>
+            <canvas id="canvas-spectrum" class="w-full h-[64px] block"></canvas>
           </div>
         </div>
 
-        <!-- Bottom: Perceptual XY Pad + Macros | 4-Block Learning Synth -->
-        <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 flex-1 min-h-0">
-          <!-- Perceptual Abstraction Layer -->
-          <div class="xl:col-span-5 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] p-3 flex flex-col gap-3">
-            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1.5">
-              <span class="micro-label text-[#E8E4DA]">PERCEPTUAL CONTROL LAYER</span>
-              <span class="font-mono-tech text-[10px] text-[#9A958B]">ONE-TO-MANY</span>
+        <!-- Bottom: Easy Sound Shaper | Custom Synth Controls -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-2 flex-1 min-h-0">
+          <!-- Easy Sound Shaper (Perceptual Abstraction Layer) -->
+          <div class="xl:col-span-5 bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] p-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1">
+              <span class="micro-label text-[#E8E4DA]">Easy Sound Shaper</span>
+              <span class="text-[10px] text-[#A6A196]">Drag the dot to sculpt</span>
             </div>
 
-            <div id="xy-pad" class="xy-well relative w-full h-[155px] cursor-crosshair touch-none">
-              <span class="absolute top-1.5 left-2 font-mono-tech text-[9px] uppercase text-[#9E9A90] pointer-events-none">TIGHT / PUNCHY ↑</span>
-              <span class="absolute bottom-1.5 left-2 font-mono-tech text-[9px] uppercase text-[#9E9A90] pointer-events-none">LUSH / SOFT ↓</span>
-              <span class="absolute bottom-1.5 right-2 font-mono-tech text-[9px] uppercase text-[#F0A943] pointer-events-none">BRIGHT →</span>
+            <div id="xy-pad" class="xy-well relative w-full h-[112px] cursor-crosshair touch-none">
+              <span class="absolute top-1.5 left-2 font-mono-tech text-[9.5px] uppercase text-[#B5B0A4] pointer-events-none">Punchy / Short ↑</span>
+              <span class="absolute bottom-1.5 left-2 font-mono-tech text-[9.5px] uppercase text-[#9E9A90] pointer-events-none">← Darker · Soft ↓</span>
+              <span class="absolute top-1.5 right-2 font-mono-tech text-[9.5px] uppercase text-[#F0A943] pointer-events-none">Brighter →</span>
               <div id="xy-cross-v" class="absolute top-0 bottom-0 w-[1px] bg-[#F0A943]/35 pointer-events-none" style="left:60%"></div>
               <div id="xy-cross-h" class="absolute left-0 right-0 h-[1px] bg-[#F0A943]/35 pointer-events-none" style="top:45%"></div>
-              <div id="xy-cursor" class="absolute w-3.5 h-3.5 -ml-[7px] -mt-[7px] rounded-[2px] bg-[#E05A3A] border border-[#FCFBF7] pointer-events-none" style="left:60%; top:45%;"></div>
+              <div id="xy-cursor" class="absolute w-4 h-4 -ml-[8px] -mt-[8px] rounded-[3px] bg-[#E05A3A] border-2 border-[#FCFBF7] shadow pointer-events-none" style="left:60%; top:45%;"></div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2.5">
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
-                <div class="flex justify-between mb-1"><span class="micro-label">WARMTH</span><span id="val-warmth" class="font-mono-tech text-[11px]">35%</span></div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2" title="Adds gentle thickness like multiple instruments playing together">
+                <div class="flex justify-between mb-0.5"><span class="micro-label text-[#D8D4CA]">Warmth</span><span id="val-warmth" class="font-mono-tech text-[10.5px]">35%</span></div>
+                <div class="text-[9.5px] text-[#8C8880] mb-1">Rich thickness</div>
                 <input id="macro-warmth" type="range" min="0" max="100" value="35" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
-                <div class="flex justify-between mb-1"><span class="micro-label">MOTION</span><span id="val-motion" class="font-mono-tech text-[11px]">20%</span></div>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2" title="Adds gentle pulsing or shimmer over time">
+                <div class="flex justify-between mb-0.5"><span class="micro-label text-[#D8D4CA]">Movement</span><span id="val-motion" class="font-mono-tech text-[10.5px]">20%</span></div>
+                <div class="text-[9.5px] text-[#8C8880] mb-1">Gentle wobble</div>
                 <input id="macro-motion" type="range" min="0" max="100" value="20" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
-                <div class="flex justify-between mb-1"><span class="micro-label">SPACE (LANE)</span><span id="val-space" class="font-mono-tech text-[11px]">28%</span></div>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2" title="Adds room echo (reverb) to this instrument only">
+                <div class="flex justify-between mb-0.5"><span class="micro-label text-[#D8D4CA]">Room Echo</span><span id="val-space" class="font-mono-tech text-[10.5px]">28%</span></div>
+                <div class="text-[9.5px] text-[#8C8880] mb-1">Space &amp; reverb</div>
                 <input id="macro-space" type="range" min="0" max="100" value="28" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
-                <div class="flex justify-between mb-1"><span class="micro-label">SIDECHAIN</span><span id="val-sidechain" class="font-mono-tech text-[11px] text-[#E05A3A]">35%</span></div>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2" title="Briefly lowers music volume on each kick drum hit for a modern pumping bounce">
+                <div class="flex justify-between mb-0.5"><span class="micro-label text-[#D8D4CA]">Beat Pump</span><span id="val-sidechain" class="font-mono-tech text-[10.5px] text-[#E05A3A]">35%</span></div>
+                <div class="text-[9.5px] text-[#8C8880] mb-1">Ducks on kick drum</div>
                 <input id="macro-sidechain" type="range" min="0" max="100" value="35" class="hw-slider vermilion w-full" />
               </div>
             </div>
           </div>
 
           <!-- 4-Block Learning Synth -->
-          <div class="xl:col-span-7 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] p-3 flex flex-col gap-3">
-            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1.5">
-              <span class="micro-label text-[#E8E4DA]">4-BLOCK LEARNING SYNTHESIZER</span>
-              <span class="font-mono-tech text-[10px] text-[#9A958B]">OSC → FILTER → AMP ENV → LFO</span>
+          <div class="xl:col-span-7 bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] p-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1">
+              <span class="micro-label text-[#E8E4DA]">Step-by-Step Sound Controls</span>
+              <span class="text-[10px] text-[#A6A196]">Tone → Filter → Volume Shape → Wobble</span>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
-              <!-- Block 1: Oscillator -->
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2.5">
-                <span class="micro-label text-[#E8E4DA]">01 · OSCILLATOR</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+              <!-- Block 1: Basic Tone -->
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2.5 flex flex-col gap-2">
+                <div>
+                  <span class="micro-label text-[#E8E4DA]">1 · Basic Tone</span>
+                  <div class="text-[10px] text-[#8C8880]">Pick the core wave shape</div>
+                </div>
                 <div class="grid grid-cols-4 gap-1" id="wave-selector">
-                  <button data-wave="sine" class="wave-btn hw-btn py-1.5" title="Sine">
+                  <button data-wave="sine" class="wave-btn hw-btn py-1.5 flex-col gap-0.5" title="Sine wave: pure and smooth (like a flute)">
                     <svg class="w-4 h-3" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6C4 0 7 0 10 6C13 12 16 12 19 6" /></svg>
+                    <span class="text-[8.5px]">Smooth</span>
                   </button>
-                  <button data-wave="triangle" class="wave-btn hw-btn py-1.5" title="Triangle">
+                  <button data-wave="triangle" class="wave-btn hw-btn py-1.5 flex-col gap-0.5" title="Triangle wave: warm and gentle (like keys)">
                     <svg class="w-4 h-3" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6L5.5 1L14.5 11L19 6" /></svg>
+                    <span class="text-[8.5px]">Soft</span>
                   </button>
-                  <button data-wave="sawtooth" class="wave-btn hw-btn py-1.5" title="Sawtooth">
+                  <button data-wave="sawtooth" class="wave-btn hw-btn py-1.5 flex-col gap-0.5" title="Sawtooth wave: bright and buzzy (like strings/synth)">
                     <svg class="w-4 h-3" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 10L10 2V10L19 2V10" /></svg>
+                    <span class="text-[8.5px]">Buzzy</span>
                   </button>
-                  <button data-wave="square" class="wave-btn hw-btn py-1.5" title="Square">
+                  <button data-wave="square" class="wave-btn hw-btn py-1.5 flex-col gap-0.5" title="Square wave: hollow and retro (like old video games)">
                     <svg class="w-4 h-3" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 10V2H10V10H19V2" /></svg>
+                    <span class="text-[8.5px]">Retro</span>
                   </button>
                 </div>
-                <div>
-                  <div class="flex justify-between mb-1"><span class="micro-label">DETUNE</span><span id="val-detune" class="font-mono-tech text-[11px]">8 ct</span></div>
+                <div title="Slightly detunes a second copy for a richer chorus feel">
+                  <div class="flex justify-between mb-1"><span class="text-[10px] text-[#C8C3B8]">Thickness (Detune)</span><span id="val-detune" class="font-mono-tech text-[10.5px]">8 ct</span></div>
                   <input id="synth-detune" type="range" min="0" max="30" value="8" class="hw-slider w-full" />
                 </div>
               </div>
 
               <!-- Block 2: Filter -->
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2.5">
-                <span class="micro-label text-[#E8E4DA]">02 · LOW-PASS FILTER</span>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2.5 flex flex-col gap-2">
                 <div>
-                  <div class="flex justify-between mb-1"><span class="micro-label">CUTOFF</span><span id="val-cutoff" class="font-mono-tech text-[11px]">2800 Hz</span></div>
+                  <span class="micro-label text-[#E8E4DA]">2 · Tone Filter</span>
+                  <div class="text-[10px] text-[#8C8880]">Make it muffled or crisp &amp; bright</div>
+                </div>
+                <div title="Lower values remove harsh high frequencies (like closing a door)">
+                  <div class="flex justify-between mb-1"><span class="text-[10px] text-[#C8C3B8]">Brightness (Cutoff)</span><span id="val-cutoff" class="font-mono-tech text-[10.5px]">2800 Hz</span></div>
                   <input id="synth-cutoff" type="range" min="180" max="12000" value="2800" class="hw-slider w-full" />
                 </div>
-                <div>
-                  <div class="flex justify-between mb-1"><span class="micro-label">RESONANCE (Q)</span><span id="val-res" class="font-mono-tech text-[11px]">1.8</span></div>
+                <div title="Adds a sharp whistle-like emphasis near the cutoff point">
+                  <div class="flex justify-between mb-1"><span class="text-[10px] text-[#C8C3B8]">Ring / Edge (Q)</span><span id="val-res" class="font-mono-tech text-[10.5px]">1.8</span></div>
                   <input id="synth-res" type="range" min="0.5" max="12" step="0.1" value="1.8" class="hw-slider w-full" />
                 </div>
               </div>
 
-              <!-- Block 3: ADSR Envelope + Live SVG Curve -->
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2">
-                <span class="micro-label text-[#E8E4DA]">03 · AMP ENVELOPE (ADSR)</span>
-                <div class="hw-well h-[44px] px-1 py-1">
+              <!-- Block 3: Volume Shape (ADSR) -->
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2.5 flex flex-col gap-1.5">
+                <div>
+                  <span class="micro-label text-[#E8E4DA]">3 · Volume Shape</span>
+                  <div class="text-[10px] text-[#8C8880]">How each note starts and fades away</div>
+                </div>
+                <div class="hw-well h-[30px] px-1 py-0.5">
                   <svg id="adsr-svg" viewBox="0 0 180 36" class="w-full h-full"></svg>
                 </div>
                 <div class="grid grid-cols-2 gap-x-2.5 gap-y-1">
-                  <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">ATT</span><span id="val-att" class="font-mono-tech text-[10px]">0.02s</span></div>
+                  <div title="Attack: how fast the note fades in">
+                    <div class="flex justify-between"><span class="text-[9.5px] text-[#C8C3B8]">Fade In</span><span id="val-att" class="font-mono-tech text-[10px]">0.02s</span></div>
                     <input id="synth-att" type="range" min="0.005" max="0.45" step="0.005" value="0.02" class="hw-slider w-full" />
                   </div>
-                  <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">DEC</span><span id="val-dec" class="font-mono-tech text-[10px]">0.25s</span></div>
+                  <div title="Decay: how quickly it settles down">
+                    <div class="flex justify-between"><span class="text-[9.5px] text-[#C8C3B8]">Drop</span><span id="val-dec" class="font-mono-tech text-[10px]">0.25s</span></div>
                     <input id="synth-dec" type="range" min="0.05" max="1.0" step="0.01" value="0.25" class="hw-slider w-full" />
                   </div>
-                  <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">SUS</span><span id="val-sus" class="font-mono-tech text-[10px]">0.50</span></div>
+                  <div title="Sustain: volume while the note is held">
+                    <div class="flex justify-between"><span class="text-[9.5px] text-[#C8C3B8]">Hold</span><span id="val-sus" class="font-mono-tech text-[10px]">0.50</span></div>
                     <input id="synth-sus" type="range" min="0.05" max="1.0" step="0.01" value="0.50" class="hw-slider w-full" />
                   </div>
-                  <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">REL</span><span id="val-rel" class="font-mono-tech text-[10px]">0.35s</span></div>
+                  <div title="Release: tail after the note ends">
+                    <div class="flex justify-between"><span class="text-[9.5px] text-[#C8C3B8]">Fade Out</span><span id="val-rel" class="font-mono-tech text-[10px]">0.35s</span></div>
                     <input id="synth-rel" type="range" min="0.05" max="1.2" step="0.01" value="0.35" class="hw-slider w-full" />
                   </div>
                 </div>
               </div>
 
-              <!-- Block 4: LFO -->
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="micro-label text-[#E8E4DA]">04 · LFO MOD</span>
+              <!-- Block 4: Auto-Wobble (LFO) -->
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2.5 flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-1">
+                  <div>
+                    <span class="micro-label text-[#E8E4DA]">4 · Auto-Wobble (LFO)</span>
+                    <div class="text-[10px] text-[#8C8880]">Repeats a gentle motion</div>
+                  </div>
                   <div class="flex items-center gap-1">
-                    <select id="synth-lfo-wave" class="hw-select text-[10px] py-0.5" title="LFO Waveform">
-                      <option value="sine">Sine</option>
+                    <select id="synth-lfo-wave" class="hw-select text-[10px] py-0.5 px-1" title="Wobble wave shape">
+                      <option value="sine">Smooth</option>
                       <option value="triangle">Tri</option>
-                      <option value="sawtooth">Saw</option>
-                      <option value="square">Sqr</option>
+                      <option value="sawtooth">Ramp</option>
+                      <option value="square">Step</option>
                     </select>
-                    <select id="synth-lfo-target" class="hw-select text-[10px] py-0.5" title="LFO Target">
-                      <option value="filter">→ Filter</option>
+                    <select id="synth-lfo-target" class="hw-select text-[10px] py-0.5 px-1" title="What should wobble?">
+                      <option value="filter">→ Tone</option>
                       <option value="pitch">→ Pitch</option>
-                      <option value="amp">→ Amp</option>
+                      <option value="amp">→ Vol</option>
                     </select>
                   </div>
                 </div>
-                <div>
-                  <div class="flex justify-between mb-1"><span class="micro-label">RATE</span><span id="val-lfo-rate" class="font-mono-tech text-[11px]">3.2 Hz</span></div>
+                <div title="How fast the wobble cycles each second">
+                  <div class="flex justify-between mb-1"><span class="text-[10px] text-[#C8C3B8]">Speed</span><span id="val-lfo-rate" class="font-mono-tech text-[10.5px]">3.2 Hz</span></div>
                   <input id="synth-lfo-rate" type="range" min="0.5" max="12" step="0.1" value="3.2" class="hw-slider w-full" />
                 </div>
-                <div>
-                  <div class="flex justify-between mb-1"><span class="micro-label">DEPTH</span><span id="val-lfo-depth" class="font-mono-tech text-[11px]">20%</span></div>
+                <div title="How strong the wobble effect is">
+                  <div class="flex justify-between mb-1"><span class="text-[10px] text-[#C8C3B8]">Strength</span><span id="val-lfo-depth" class="font-mono-tech text-[10.5px]">20%</span></div>
                   <input id="synth-lfo-depth" type="range" min="0" max="100" value="20" class="hw-slider w-full" />
                 </div>
               </div>
@@ -392,30 +593,45 @@
     </main>
 
     <!-- =========================================================================
-         RIGHT 300PX CONTEXT INSPECTOR
+         RIGHT 312PX FRIENDLY SIDEBAR
          ========================================================================= -->
-    <aside class="w-[300px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col overflow-y-auto divide-y divide-[#2C2F35]">
-      <!-- Section 1: Mood Blueprints -->
-      <div class="p-3 flex flex-col gap-2">
-        <span class="micro-label">MOOD BLUEPRINTS</span>
+    <aside id="right-sidebar" class="w-[312px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col overflow-y-auto divide-y divide-[#2C2F35]">
+      <!-- Section 1: Start with a Mood -->
+      <div id="mood-section" class="p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="micro-label text-[#E8E4DA]">Start with a Mood</span>
+          <span class="text-[9.5px] text-[#8C8880]">Replaces all 4 bars</span>
+        </div>
         <div class="grid grid-cols-2 gap-1.5">
-          <button data-bp="bright" class="bp-btn hw-btn justify-start">Bright / Heroic</button>
-          <button data-bp="melancholic" class="bp-btn hw-btn justify-start">Melancholic</button>
-          <button data-bp="dorian" class="bp-btn hw-btn justify-start">Driving Dorian</button>
-          <button data-bp="lydian" class="bp-btn hw-btn justify-start">Floating Lydian</button>
+          <button data-bp="bright" class="bp-btn hw-btn flex-col items-start py-1.5 px-2.5 gap-0.5 text-left">
+            <span class="font-semibold text-[11px]">Bright &amp; Happy</span>
+            <span class="text-[9.5px] opacity-75">Upbeat pop feel</span>
+          </button>
+          <button data-bp="melancholic" class="bp-btn hw-btn flex-col items-start py-1.5 px-2.5 gap-0.5 text-left">
+            <span class="font-semibold text-[11px]">Sad &amp; Soft</span>
+            <span class="text-[9.5px] opacity-75">Slow minor chords</span>
+          </button>
+          <button data-bp="dorian" class="bp-btn hw-btn flex-col items-start py-1.5 px-2.5 gap-0.5 text-left">
+            <span class="font-semibold text-[11px]">Cool &amp; Groovy</span>
+            <span class="text-[9.5px] opacity-75">Upbeat funk pulse</span>
+          </button>
+          <button data-bp="lydian" class="bp-btn hw-btn flex-col items-start py-1.5 px-2.5 gap-0.5 text-left">
+            <span class="font-semibold text-[11px]">Dreamy</span>
+            <span class="text-[9.5px] opacity-75">Floating &amp; airy</span>
+          </button>
         </div>
       </div>
 
-      <!-- Section 2: Selected Chord & Voicing -->
+      <!-- Section 2: Selected Bar Chord -->
       <div class="p-3 flex flex-col gap-2.5">
         <div class="flex items-center justify-between">
-          <span class="micro-label">CHORD INSPECTOR · BAR <span id="insp-bar-num">1</span></span>
-          <span id="insp-roman" class="font-editorial font-semibold text-[13px] text-[#5A9BD4]">I</span>
+          <span class="micro-label text-[#E8E4DA]">Bar <span id="insp-bar-num">1</span> Chord</span>
+          <span id="insp-roman" class="font-editorial font-semibold text-[13.5px] text-[#5A9BD4]" title="Shows this chord's role in the key">I</span>
         </div>
 
         <div class="grid grid-cols-2 gap-1.5">
           <div>
-            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">ROOT</label>
+            <label for="insp-root" class="block text-[9.5px] font-medium text-[#A6A196] mb-1">Main Note</label>
             <select id="insp-root" class="hw-select w-full">
               <option value="C">C</option><option value="C#">C#</option><option value="D">D</option>
               <option value="Eb">Eb</option><option value="E">E</option><option value="F">F</option>
@@ -424,66 +640,90 @@
             </select>
           </div>
           <div>
-            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">QUALITY</label>
+            <label for="insp-quality" class="block text-[9.5px] font-medium text-[#A6A196] mb-1">Chord Flavor</label>
             <select id="insp-quality" class="hw-select w-full">
-              <option value="maj">Major</option>
-              <option value="min">Minor</option>
-              <option value="maj7">Maj7</option>
-              <option value="min7">Min7</option>
-              <option value="dom7">Dom7</option>
-              <option value="sus2">Sus2</option>
-              <option value="sus4">Sus4</option>
-              <option value="dim">Dim</option>
+              <option value="maj">Major · Happy</option>
+              <option value="min">Minor · Sad</option>
+              <option value="maj7">Maj7 · Dreamy</option>
+              <option value="min7">Min7 · Chill</option>
+              <option value="dom7">7 · Bluesy</option>
+              <option value="sus2">Sus2 · Open</option>
+              <option value="sus4">Sus4 · Building</option>
+              <option value="dim">Dim · Tense</option>
             </select>
           </div>
         </div>
 
-        <div>
-          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">VOICING LAYOUT</label>
-          <div class="grid grid-cols-4 gap-1" id="insp-voicing">
-            <button data-voicing="close" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Close</button>
-            <button data-voicing="open" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Open</button>
-            <button data-voicing="spread" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Spread</button>
-            <button data-voicing="drop2" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Drop-2</button>
+        <button id="btn-audition-chord" class="hw-btn w-full">
+          <svg class="w-3 h-3 fill-current" viewBox="0 0 16 16"><path d="M4 2.5L13 8L4 13.5V2.5Z" /></svg>
+          <span>Play This Chord</span>
+        </button>
+
+        <!-- Collapsible Advanced Chord Options -->
+        <div class="bg-[#15171A] border border-[#2C2F35] rounded-[3px] overflow-hidden">
+          <button id="btn-toggle-chord-adv" type="button" aria-expanded="false" aria-controls="chord-adv-panel" class="w-full px-2.5 py-1.5 flex items-center justify-between text-[10.5px] text-[#C8C3B8] hover:bg-[#1E2126] cursor-pointer">
+            <span class="flex items-center gap-1.5 font-medium">
+              <svg class="collapsible-chevron w-3 h-3 opacity-80" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 4l4 4-4 4" /></svg>
+              More chord options
+            </span>
+            <span id="chord-adv-summary" class="font-mono-tech text-[9.5px] text-[#8C8880]">Close · Normal · 18ms</span>
+          </button>
+          <div id="chord-adv-panel" class="hidden px-2.5 pb-2.5 pt-2 border-t border-[#262930] flex flex-col gap-2.5">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-[9.5px] font-medium text-[#A6A196]">Note Spread</span>
+                <span class="text-[9px] text-[#7D7870]">How wide it sounds</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1" id="insp-voicing">
+                <button data-voicing="close" class="voicing-btn hw-btn px-1 py-1 text-[10px]" title="Notes packed tightly together">Close</button>
+                <button data-voicing="open" class="voicing-btn hw-btn px-1 py-1 text-[10px]" title="Airier spacing between notes">Open</button>
+                <button data-voicing="spread" class="voicing-btn hw-btn px-1 py-1 text-[10px]" title="Wide cinematic stretch">Wide</button>
+                <button data-voicing="drop2" class="voicing-btn hw-btn px-1 py-1 text-[10px]" title="Smooth jazz-style voicing">Drop-2</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-[9.5px] font-medium text-[#A6A196]">Lowest Note</span>
+                <span class="text-[9px] text-[#7D7870]">Flip chord order</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1" id="insp-inversion">
+                <button data-inv="0" class="inv-btn hw-btn px-1 py-1 text-[10px]" title="Root note on the bottom">Root</button>
+                <button data-inv="1" class="inv-btn hw-btn px-1 py-1 text-[10px]" title="1st inversion: 2nd note on bottom">1st</button>
+                <button data-inv="2" class="inv-btn hw-btn px-1 py-1 text-[10px]" title="2nd inversion: 3rd note on bottom">2nd</button>
+                <button data-inv="3" class="inv-btn hw-btn px-1 py-1 text-[10px]" title="3rd inversion: top note on bottom">3rd</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-[9.5px] font-medium text-[#A6A196]">Strum Roll</span>
+                <span id="val-strum" class="font-mono-tech text-[10px]">18 ms</span>
+              </div>
+              <input id="insp-strum" type="range" min="0" max="40" value="18" class="hw-slider w-full" title="Adds a gentle guitar-like roll between chord notes" />
+            </div>
           </div>
         </div>
-
-        <div>
-          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">INVERSION</label>
-          <div class="grid grid-cols-4 gap-1" id="insp-inversion">
-            <button data-inv="0" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">0</button>
-            <button data-inv="1" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">1st</button>
-            <button data-inv="2" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">2nd</button>
-            <button data-inv="3" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">3rd</button>
-          </div>
-        </div>
-
-        <div>
-          <div class="flex justify-between mb-1">
-            <span class="text-[9px] font-semibold uppercase tracking-wider text-[#9A958B]">STRUM OFFSET</span>
-            <span id="val-strum" class="font-mono-tech text-[10px]">18 ms</span>
-          </div>
-          <input id="insp-strum" type="range" min="0" max="40" value="18" class="hw-slider w-full" />
-        </div>
-
-        <button id="btn-audition-chord" class="hw-btn w-full">AUDITION VOICING</button>
       </div>
 
-      <!-- Section 3: Motif Mutator -->
+      <!-- Section 3: Remix the Melody -->
       <div class="p-3 flex flex-col gap-2">
-        <span class="micro-label">MOTIF MUTATOR (MELODY)</span>
-        <div class="grid grid-cols-2 gap-1">
-          <button id="btn-mut-invert" class="hw-btn px-1.5 text-[10px]">Invert</button>
-          <button id="btn-mut-retrograde" class="hw-btn px-1.5 text-[10px]">Retrograde</button>
-          <button id="btn-mut-shift" class="hw-btn px-1.5 text-[10px]">Shift Rhy</button>
-          <button id="btn-mut-embellish" class="hw-btn px-1.5 text-[10px]">Embellish</button>
+        <div class="flex items-center justify-between">
+          <span class="micro-label text-[#E8E4DA]">Remix Melody</span>
+          <span class="text-[9.5px] text-[#8C8880]">One-click ideas</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btn-mut-invert" class="hw-btn py-1.5 text-[10.5px]" title="Flip the melody upside down around its starting note">Flip Upside Down</button>
+          <button id="btn-mut-retrograde" class="hw-btn py-1.5 text-[10.5px]" title="Play the melody backwards from end to start">Play Backwards</button>
+          <button id="btn-mut-shift" class="hw-btn py-1.5 text-[10.5px]" title="Slide all melody notes slightly later for a new groove">Shift Groove</button>
+          <button id="btn-mut-embellish" class="hw-btn py-1.5 text-[10.5px]" title="Gently change a few notes while staying in the same key">Spice Up</button>
         </div>
       </div>
 
-      <!-- Section 4: Real-Time Compositional Mentor Linter -->
+      <!-- Section 4: Helpful Tips (Mentor Linter) -->
       <div class="p-3 flex flex-col gap-2 flex-1">
         <div class="flex items-center justify-between">
-          <span class="micro-label text-[#E8E4DA]">SCORE LINTER</span>
+          <span class="micro-label text-[#E8E4DA]">Helpful Tips</span>
           <span id="linter-count" class="font-mono-tech text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[#141517] border border-[#2C2F35]">0</span>
         </div>
         <div id="linter-list" class="flex flex-col gap-1.5"></div>
@@ -492,59 +732,80 @@
   </div>
 
   <!-- =========================================================================
-       BOTTOM 228PX DOCKED HARDWARE DRAWER (16-STEP GRID | PIANO ROLL)
+       BOTTOM 242PX DOCKED DRAWER (DRUM BEATS | PIANO ROLL)
        ========================================================================= -->
-  <footer class="h-[228px] shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
+  <footer class="h-[242px] shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
     <!-- Drawer Header Bar -->
-    <div class="h-[34px] shrink-0 bg-[#141517] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-3">
+    <div class="h-[36px] shrink-0 bg-[#141517] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-2.5">
       <div class="flex items-center gap-2.5">
-        <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[2px]">
-          <button id="drawer-tab-grid" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] bg-[#E8E4DA] text-[#141517] cursor-pointer">16-STEP GRID</button>
-          <button id="drawer-tab-pr" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">PIANO ROLL</button>
+        <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[3px]">
+          <button id="drawer-tab-grid" class="px-2.5 py-0.5 text-[10.5px] font-semibold rounded-[2px] bg-[#E8E4DA] text-[#141517] cursor-pointer" title="Tap out drum patterns across 16 steps">Drum Beats</button>
+          <button id="drawer-tab-pr" class="px-2.5 py-0.5 text-[10.5px] font-semibold rounded-[2px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer" title="Draw melody, chords, or bass notes on a piano grid">Piano Roll</button>
         </div>
 
-        <!-- Bar Scope Selector (Step Grid) -->
+        <!-- Bar Scope Selector (Drum Beats) -->
         <div class="flex items-center gap-1" id="bar-tabs">
-          <button data-bar="0" class="bar-tab hw-btn active py-0.5 px-2 text-[10px] font-mono-tech">BAR 1</button>
-          <button data-bar="1" class="bar-tab hw-btn py-0.5 px-2 text-[10px] font-mono-tech">BAR 2</button>
-          <button data-bar="2" class="bar-tab hw-btn py-0.5 px-2 text-[10px] font-mono-tech">BAR 3</button>
-          <button data-bar="3" class="bar-tab hw-btn py-0.5 px-2 text-[10px] font-mono-tech">BAR 4</button>
-          <button data-bar="-1" class="bar-tab hw-btn py-0.5 px-2 text-[10px] font-mono-tech" title="Apply step edits across all 4 bars">ALL</button>
+          <button data-bar="0" class="bar-tab hw-btn active py-0.5 px-2 text-[10px]">Bar 1</button>
+          <button data-bar="1" class="bar-tab hw-btn py-0.5 px-2 text-[10px]">Bar 2</button>
+          <button data-bar="2" class="bar-tab hw-btn py-0.5 px-2 text-[10px]">Bar 3</button>
+          <button data-bar="3" class="bar-tab hw-btn py-0.5 px-2 text-[10px]">Bar 4</button>
+          <button data-bar="-1" class="bar-tab hw-btn py-0.5 px-2 text-[10px]" title="Edit all 4 bars at once">All 4</button>
         </div>
 
-        <!-- Lane Scope Selector (Piano Roll) -->
+        <!-- Track Selector (Piano Roll) -->
         <div class="hidden items-center gap-1" id="pr-lane-tabs">
-          <span class="micro-label mr-1">EDIT</span>
-          <button data-pr-lane="melody" class="pr-lane-btn hw-btn active py-0.5 px-2 text-[10px]">MELODY</button>
-          <button data-pr-lane="harmony" class="pr-lane-btn hw-btn py-0.5 px-2 text-[10px]">HARMONY</button>
-          <button data-pr-lane="bass" class="pr-lane-btn hw-btn py-0.5 px-2 text-[10px]">BASS</button>
+          <span class="micro-label mr-1">Edit Track</span>
+          <button data-pr-lane="melody" class="pr-lane-btn hw-btn active py-0.5 px-2 text-[10px]">
+            <span class="w-2 h-2 rounded-full bg-[#5A9BD4]"></span>Melody
+          </button>
+          <button data-pr-lane="harmony" class="pr-lane-btn hw-btn py-0.5 px-2 text-[10px]">
+            <span class="w-2 h-2 rounded-full bg-[#E5A23A]"></span>Harmony
+          </button>
+          <button data-pr-lane="bass" class="pr-lane-btn hw-btn py-0.5 px-2 text-[10px]">
+            <span class="w-2 h-2 rounded-full bg-[#4FA88B]"></span>Bass
+          </button>
         </div>
       </div>
 
-      <!-- Right Controls: Step Grid -->
-      <div id="grid-extra-controls" class="flex items-center gap-3">
-        <div class="flex items-center gap-2">
-          <span class="micro-label">SWING</span>
-          <input id="input-swing" type="range" min="0" max="60" value="12" class="hw-slider w-[76px]" />
-          <span id="val-swing-drawer" class="font-mono-tech text-[11px] w-[28px] text-right">12%</span>
+      <!-- Right Controls: Drum Beats -->
+      <div id="grid-extra-controls" class="flex items-center gap-2.5">
+        <div class="flex items-center gap-1.5" title="Adds a bouncy shuffle feel instead of a straight robotic beat">
+          <span class="micro-label">Bounce</span>
+          <input id="input-swing" type="range" min="0" max="60" value="12" class="hw-slider w-[72px]" />
+          <span id="val-swing-drawer" class="font-mono-tech text-[10.5px] w-[28px] text-right">12%</span>
         </div>
         <div class="w-[1px] h-4 bg-[#2C2F35]"></div>
-        <button id="btn-gen-fill" class="hw-btn py-0.5 text-[#E05A3A] border-[#E05A3A]/55">GEN BAR-4 FILL</button>
-        <span class="hidden xl:inline text-[10px] text-[#9A958B]">Click: Toggle · Drag Vert: Velocity · Right-Click: Ghost (g)</span>
+        <button id="btn-gen-fill" class="hw-btn py-0.5 text-[10.5px] text-[#E05A3A] border-[#E05A3A]/55" title="Adds an exciting drum roll at the end of Bar 4 to loop back smoothly">Add Drum Fill</button>
+        <button id="btn-clear-drum-bar" class="hw-btn py-0.5 text-[10.5px]" title="Clear the drums in the currently selected bar">Clear</button>
       </div>
 
       <!-- Right Controls: Piano Roll -->
-      <div id="pr-extra-controls" class="hidden items-center gap-3">
-        <span class="text-[10px] text-[#9A958B]">Click: Add/Remove · Drag Right Edge: Resize Duration · Shaded Rows: In Key</span>
+      <div id="pr-extra-controls" class="hidden items-center gap-2">
+        <span id="pr-hint-text" class="text-[10.5px] text-[#A6A196]">Drag note: move · Shift-click or drag box: select many · Drag edge: stretch · Double-click: delete</span>
+        <div id="pr-selection-controls" class="hidden items-center gap-1">
+          <span id="pr-selection-count" class="font-mono-tech text-[10px] text-[#7CC4FA] font-semibold mr-1">0 selected</span>
+          <button data-sel-act="up" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px]" title="Move up 1 step in key (↑)">↑</button>
+          <button data-sel-act="down" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px]" title="Move down 1 step in key (↓)">↓</button>
+          <button data-sel-act="left" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px]" title="Shift earlier (←)">←</button>
+          <button data-sel-act="right" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px]" title="Shift later (→)">→</button>
+          <button data-sel-act="delete" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px] text-[#FFB4A2] border-[#E05A3A]/60" title="Delete selected (Del)">Del</button>
+          <button data-sel-act="clear" class="sel-act-btn hw-btn py-0.5 px-1.5 text-[10px]" title="Done selecting (Esc)">Done</button>
+        </div>
       </div>
     </div>
 
-    <!-- Drawer Body: 16-Step Hardware Sequencer Deck -->
-    <div id="panel-grid" class="flex-1 p-2.5 bg-[#0D0E10] overflow-x-auto flex flex-col justify-center">
+    <!-- Drawer Body: Drum Beat Maker -->
+    <div id="panel-grid" class="flex-1 px-3 py-2 bg-[#0D0E10] overflow-x-auto flex flex-col justify-center gap-1.5">
       <div id="step-sequencer" class="min-w-[780px] flex flex-col gap-1.5"></div>
+      <div class="text-[10px] text-[#8C8880] flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[88px]">
+        <span>Click pad: add/remove hit</span>
+        <span>Drag lit pad up/down: louder/softer</span>
+        <span>Right-click: quiet ghost tap</span>
+        <span>Click drum name: preview sound</span>
+      </div>
     </div>
 
-    <!-- Drawer Body: Architectural 4-Bar Piano Roll (16th-Note Resolution) -->
+    <!-- Drawer Body: Piano Roll -->
     <div id="panel-pr" class="hidden flex-1 bg-[#17191C] overflow-auto relative">
       <div id="pianoroll-container" class="relative min-w-[960px]"></div>
     </div>

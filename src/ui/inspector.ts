@@ -14,7 +14,56 @@ import {
 } from '../core/state';
 import { buildChordPitches, computeRoman, formatChordSymbol } from '../core/theory';
 import type { BlueprintName, ChordQuality, TrackRole, VoicingLayout } from '../core/types';
+import { markGuideStep } from './guide';
 import { showToast } from './toast';
+
+const LANE_ACCENT: Record<TrackRole, string> = {
+  melody: '#5A9BD4',
+  harmony: '#E5A23A',
+  bass: '#4FA88B',
+  rhythm: '#E8E4DA',
+};
+
+const BP_LABELS: Record<BlueprintName, string> = {
+  bright: 'Bright & Happy',
+  melancholic: 'Sad & Soft',
+  dorian: 'Cool & Groovy',
+  lydian: 'Dreamy',
+  bach: 'Classical Arpeggio',
+};
+
+const VOICING_LABELS: Record<VoicingLayout, string> = {
+  close: 'Close',
+  open: 'Open',
+  spread: 'Wide',
+  drop2: 'Drop-2',
+};
+
+const INV_LABELS = ['Root', '1st', '2nd', '3rd'];
+
+function auditionTrackSample(role: TrackRole): void {
+  audioEngine.ensureInit();
+  const ctx = audioEngine.audioContext;
+  if (!ctx) return;
+
+  if (role === 'rhythm') {
+    audioEngine.triggerTrackNote(state.tracks.rhythm, 36, ctx.currentTime, 0.2, 0.88);
+    audioEngine.triggerTrackNote(state.tracks.rhythm, 38, ctx.currentTime + 0.16, 0.18, 0.78);
+    return;
+  }
+
+  const chord = state.chords[state.selectedChordBar] ?? state.chords[0];
+  if (role === 'harmony' && chord) {
+    buildChordPitches(chord, 3).forEach((p, idx) =>
+      audioEngine.triggerTrackNote(state.tracks.harmony, p, ctx.currentTime + idx * 0.02, 0.7, 0.72)
+    );
+    return;
+  }
+
+  const sample = state.tracks[role].notes[0];
+  const pitch = sample ? sample.pitchMidi : role === 'bass' ? 36 : 64;
+  audioEngine.auditionNote(role, pitch, 0.45, 0.84);
+}
 
 export function renderChordTrack(onChange: () => void): void {
   const el = document.getElementById('chord-track');
@@ -28,12 +77,12 @@ export function renderChordTrack(onChange: () => void): void {
           sel
             ? 'bg-[#25282E] shadow-[inset_0_-2px_0_#E05A3A]'
             : 'bg-[#1B1D20] hover:bg-[#22252A]'
-        }">
-          <div class="flex items-baseline justify-between">
+        }" title="Click to edit Bar ${i + 1}'s chord">
+          <div class="flex items-baseline justify-between gap-1">
             <span class="font-editorial font-semibold text-[15px] text-[#E8E4DA]">${formatChordSymbol(c)}</span>
-            <span class="font-mono-tech text-[10px] font-semibold text-[#5A9BD4]">${computeRoman(c, state.keyMode)}</span>
+            <span class="font-mono-tech text-[10px] font-semibold text-[#5A9BD4]" title="Role in the key">${computeRoman(c, state.keyMode)}</span>
           </div>
-          <div class="font-mono-tech text-[9px] uppercase text-[#9A958B]">${c.voicing} · INV ${c.inversion}</div>
+          <div class="text-[9.5px] text-[#A6A196]">${sel ? 'Editing this bar' : `Bar ${i + 1} · Click to edit`}</div>
         </button>
       `;
     })
@@ -55,34 +104,42 @@ export function renderLaneHeaders(): void {
   el.innerHTML = Object.values(state.tracks)
     .map(
       (t) => `
-      <div class="h-[100px] px-2.5 py-2 flex flex-col justify-between">
+      <div class="h-[100px] px-2.5 py-2 flex flex-col justify-between border-l-[3px]" style="border-left-color:${LANE_ACCENT[t.role as TrackRole]}">
         <div>
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold tracking-wider text-[#E8E4DA]">${t.name}</span>
+          <div class="flex items-center justify-between gap-1">
+            <button data-preview-lane="${t.role}" class="text-left text-[10.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1" title="Click to hear a sample of ${t.name.toLowerCase()}">
+              <span>${t.name}</span>
+              <span class="text-[9px] opacity-60">♪</span>
+            </button>
             <div class="flex gap-1">
-              <button data-m="${t.role}" title="Mute ${t.name}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[1px] cursor-pointer ${
+              <button data-m="${t.role}" title="Mute: silence ${t.name.toLowerCase()}" aria-label="Mute ${t.name}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[2px] cursor-pointer ${
                 t.muted
                   ? 'bg-[#E05A3A] text-white border-[#B44126]'
-                  : 'bg-[#141517] text-[#9A958B] border-[#3B3F47]'
+                  : 'bg-[#141517] text-[#A6A196] border-[#3B3F47] hover:text-[#E8E4DA]'
               }">M</button>
-              <button data-s="${t.role}" title="Solo ${t.name}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[1px] cursor-pointer ${
+              <button data-s="${t.role}" title="Solo: hear only ${t.name.toLowerCase()}" aria-label="Solo ${t.name}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[2px] cursor-pointer ${
                 t.solo
                   ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]'
-                  : 'bg-[#141517] text-[#9A958B] border-[#3B3F47]'
+                  : 'bg-[#141517] text-[#A6A196] border-[#3B3F47] hover:text-[#E8E4DA]'
               }">S</button>
             </div>
           </div>
-          <div class="text-[9px] text-[#9A958B]">${t.sub}</div>
+          <div class="text-[9.5px] text-[#A6A196] mt-0.5">${t.sub}</div>
         </div>
-        <div class="flex items-center gap-1.5">
-          <input data-v="${t.role}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
-          <span class="font-mono-tech text-[9px] text-[#9A958B] w-[24px] text-right">${Math.round(t.volume * 100)}</span>
+        <div class="flex items-center gap-1.5" title="Volume for ${t.name.toLowerCase()}">
+          <input data-v="${t.role}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" aria-label="${t.name} volume" />
+          <span class="font-mono-tech text-[9.5px] text-[#A6A196] w-[24px] text-right">${Math.round(t.volume * 100)}</span>
         </div>
       </div>
     `
     )
     .join('');
 
+  el.querySelectorAll<HTMLButtonElement>('[data-preview-lane]').forEach((b) =>
+    b.addEventListener('click', () => {
+      auditionTrackSample(b.dataset.previewLane as TrackRole);
+    })
+  );
   el.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) =>
     b.addEventListener('click', () => {
       const role = b.dataset.m as TrackRole;
@@ -119,6 +176,15 @@ export function renderStudyButtons(): void {
   if (desc) desc.textContent = BLUEPRINT_DESCRIPTIONS[state.activeBlueprint] ?? '';
 }
 
+function updateChordAdvSummary(): void {
+  const c = state.chords[state.selectedChordBar];
+  const summary = document.getElementById('chord-adv-summary');
+  if (!c || !summary) return;
+  const v = VOICING_LABELS[c.voicing] ?? c.voicing;
+  const inv = INV_LABELS[c.inversion] ?? String(c.inversion);
+  summary.textContent = `${v} · ${inv} · ${c.strum}ms`;
+}
+
 export function renderInspector(onChange: () => void): void {
   const c = state.chords[state.selectedChordBar];
   if (!c) return;
@@ -126,7 +192,7 @@ export function renderInspector(onChange: () => void): void {
   const barNum = document.getElementById('insp-bar-num');
   if (barNum) barNum.textContent = String(state.selectedChordBar + 1);
   const roman = document.getElementById('insp-roman');
-  if (roman) roman.textContent = `${computeRoman(c, state.keyMode)} · ${formatChordSymbol(c)}`;
+  if (roman) roman.textContent = `${formatChordSymbol(c)} · ${computeRoman(c, state.keyMode)}`;
 
   const rootSel = document.getElementById('insp-root') as HTMLSelectElement | null;
   if (rootSel) rootSel.value = c.root;
@@ -143,8 +209,9 @@ export function renderInspector(onChange: () => void): void {
   document.querySelectorAll<HTMLButtonElement>('.inv-btn').forEach((b) =>
     b.classList.toggle('active', Number(b.dataset.inv) === c.inversion)
   );
+  updateChordAdvSummary();
 
-  // Mentor Linter panel
+  // Helpful Tips (Mentor Linter)
   const issues = runLinter(state);
   const countEl = document.getElementById('linter-count');
   if (countEl) countEl.textContent = String(issues.length);
@@ -153,7 +220,7 @@ export function renderInspector(onChange: () => void): void {
   if (!list) return;
 
   if (!issues.length) {
-    list.innerHTML = `<div class="p-2 bg-[#141517] border border-[#2C2F35] rounded-[2px] text-[11px] text-[#4FA88B] font-medium">No arrangement issues detected.</div>`;
+    list.innerHTML = `<div class="p-2.5 bg-[#141517] border border-[#2C2F35] rounded-[3px] text-[11px] text-[#4FA88B] font-medium">Everything sounds balanced and clean!</div>`;
     return;
   }
 
@@ -162,13 +229,13 @@ export function renderInspector(onChange: () => void): void {
       const borderCls = iss.severity === 'warn' ? 'border-[#E5A23A]/55' : 'border-[#5A9BD4]/45';
       const titleCls = iss.severity === 'warn' ? 'text-[#E5A23A]' : 'text-[#5A9BD4]';
       return `
-        <div class="p-2 bg-[#141517] border ${borderCls} rounded-[2px] flex flex-col gap-1.5">
+        <div class="p-2 bg-[#141517] border ${borderCls} rounded-[3px] flex flex-col gap-1.5">
           <div class="flex items-center justify-between">
             <span class="text-[11px] font-semibold ${titleCls}">${iss.title}</span>
           </div>
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] text-[#9A958B]">${iss.desc}</span>
-            <button data-issue-idx="${idx}" class="lint-fix hw-btn py-0.5 px-1.5 text-[10px] shrink-0">${iss.action}</button>
+            <span class="text-[10.5px] text-[#A6A196] leading-snug">${iss.desc}</span>
+            <button data-issue-idx="${idx}" class="lint-fix hw-btn py-0.5 px-2 text-[10px] shrink-0">${iss.action}</button>
           </div>
         </div>
       `;
@@ -181,17 +248,18 @@ export function renderInspector(onChange: () => void): void {
       if (!issue) return;
       applyLinterFix(issue);
       onChange();
-      showToast(`Applied Mentor fix: ${issue.action}`);
+      showToast(`Applied fix: ${issue.action}`);
     })
   );
 }
 
 export function bindInspectorEvents(onChange: () => void): void {
-  // Blueprints & Decompose Studies
+  // Moods & Learn Example Songs
   const loadBp = (name: BlueprintName) => {
     loadBlueprintIntoState(name, true);
+    markGuideStep('mood');
     onChange();
-    showToast(`Loaded arrangement: ${name.toUpperCase()}`);
+    showToast(`Loaded "${BP_LABELS[name] ?? name}" — press Play to hear it!`);
   };
   document.querySelectorAll<HTMLButtonElement>('.bp-btn').forEach((b) =>
     b.addEventListener('click', () => loadBp(b.dataset.bp as BlueprintName))
@@ -200,24 +268,34 @@ export function bindInspectorEvents(onChange: () => void): void {
     b.addEventListener('click', () => loadBp(b.dataset.study as BlueprintName))
   );
 
-  // Decompose clear buttons
+  // Learn mode clear buttons
   document.getElementById('btn-clear-melody')?.addEventListener('click', () => {
     saveSnapshot();
     state.tracks.melody.notes = [];
     onChange();
-    showToast('Cleared melody lane.');
+    showToast('Cleared melody — click the top row to draw your own!');
   });
   document.getElementById('btn-clear-harmony')?.addEventListener('click', () => {
     saveSnapshot();
     state.tracks.harmony.notes = [];
     onChange();
-    showToast('Cleared harmony lane.');
+    showToast('Cleared chords — click the Harmony row or edit a bar!');
   });
   document.getElementById('btn-clear-rhythm')?.addEventListener('click', () => {
     saveSnapshot();
     state.tracks.rhythm.notes = [];
     onChange();
-    showToast('Cleared rhythm lane.');
+    showToast('Cleared drums — click pads below to tap a beat!');
+  });
+
+  // Collapsible Advanced Chord Options
+  const advBtn = document.getElementById('btn-toggle-chord-adv');
+  const advPanel = document.getElementById('chord-adv-panel');
+  advBtn?.addEventListener('click', () => {
+    if (!advPanel) return;
+    const isOpen = advBtn.getAttribute('aria-expanded') === 'true';
+    advBtn.setAttribute('aria-expanded', String(!isOpen));
+    advPanel.classList.toggle('hidden', isOpen);
   });
 
   // Chord inspector controls
@@ -225,12 +303,14 @@ export function bindInspectorEvents(onChange: () => void): void {
     saveSnapshot();
     state.chords[state.selectedChordBar].root = (e.target as HTMLSelectElement).value;
     syncBarFromChord(state.selectedChordBar);
+    markGuideStep('mood');
     onChange();
   });
   document.getElementById('insp-quality')?.addEventListener('change', (e) => {
     saveSnapshot();
     state.chords[state.selectedChordBar].quality = (e.target as HTMLSelectElement).value as ChordQuality;
     syncBarFromChord(state.selectedChordBar);
+    markGuideStep('mood');
     onChange();
   });
   document.querySelectorAll<HTMLButtonElement>('.voicing-btn').forEach((b) =>
@@ -254,6 +334,7 @@ export function bindInspectorEvents(onChange: () => void): void {
     state.chords[state.selectedChordBar].strum = val;
     const lbl = document.getElementById('val-strum');
     if (lbl) lbl.textContent = `${val} ms`;
+    updateChordAdvSummary();
   });
   document.getElementById('btn-audition-chord')?.addEventListener('click', () => {
     audioEngine.ensureInit();
@@ -270,29 +351,33 @@ export function bindInspectorEvents(onChange: () => void): void {
     );
   });
 
-  // Motif Mutators
+  // Remix Melody buttons
   document.getElementById('btn-mut-invert')?.addEventListener('click', () => {
     if (invertMelody()) {
+      markGuideStep('edit');
       onChange();
-      showToast('Inverted melody around first pitch.');
+      showToast('Flipped melody upside down!');
     }
   });
   document.getElementById('btn-mut-retrograde')?.addEventListener('click', () => {
     if (retrogradeMelody()) {
+      markGuideStep('edit');
       onChange();
-      showToast('Reversed melody (retrograde).');
+      showToast('Reversed melody to play backwards!');
     }
   });
   document.getElementById('btn-mut-shift')?.addEventListener('click', () => {
     if (shiftMelodyRhythm()) {
+      markGuideStep('edit');
       onChange();
-      showToast('Shifted melody rhythm forward by 1/8 note.');
+      showToast('Shifted melody rhythm forward slightly!');
     }
   });
   document.getElementById('btn-mut-embellish')?.addEventListener('click', () => {
     if (embellishMelody()) {
+      markGuideStep('edit');
       onChange();
-      showToast(`Embellished alternating melody notes in ${state.keyMode}.`);
+      showToast(`Added fresh variations in ${state.keyMode}!`);
     }
   });
 }

@@ -1,7 +1,7 @@
 import { BAR_TICKS, PPQ, SCALES, STEP_TICKS, TOTAL_BARS, TOTAL_TICKS, makeSynthPatch } from './constants';
 import { buildBlueprint } from './blueprints';
-import { buildChordPitches, transposeRootName, uid } from './theory';
-import type { AppState, BlueprintName, LinterIssue, SerializedProject, SynthPatch } from './types';
+import { buildChordPitches, moveMidiByScaleSteps, transposeRootName, uid } from './theory';
+import type { AppState, BlueprintName, LinterIssue, SerializedProject, SynthPatch, TrackRole } from './types';
 
 const STORAGE_KEY = 'cadencelab_project_v1';
 const MAX_HISTORY = 50;
@@ -26,10 +26,10 @@ export function createInitialState(): AppState {
     sidechainDepth: 35,
     chords: [],
     tracks: {
-      melody:  { role: 'melody',  name: 'MELODY',  sub: 'Electric Piano', muted: false, solo: false, volume: 0.85, notes: [], synth: makeSynthPatch('melody') },
-      harmony: { role: 'harmony', name: 'HARMONY', sub: 'Filtered Pad',   muted: false, solo: false, volume: 0.62, notes: [], synth: makeSynthPatch('harmony') },
-      bass:    { role: 'bass',    name: 'BASS',    sub: 'Warm Sub',       muted: false, solo: false, volume: 0.82, notes: [], synth: makeSynthPatch('bass') },
-      rhythm:  { role: 'rhythm',  name: 'RHYTHM',  sub: '4-Piece Kit',    muted: false, solo: false, volume: 0.85, notes: [] },
+      melody:  { role: 'melody',  name: 'MELODY',  sub: 'Main Tune',    muted: false, solo: false, volume: 0.85, notes: [], synth: makeSynthPatch('melody') },
+      harmony: { role: 'harmony', name: 'HARMONY', sub: 'Chords / Pad', muted: false, solo: false, volume: 0.62, notes: [], synth: makeSynthPatch('harmony') },
+      bass:    { role: 'bass',    name: 'BASS',    sub: 'Deep Groove',  muted: false, solo: false, volume: 0.82, notes: [], synth: makeSynthPatch('bass') },
+      rhythm:  { role: 'rhythm',  name: 'DRUMS',   sub: 'Beat Kit',     muted: false, solo: false, volume: 0.85, notes: [] },
     },
     history: [],
     future: [],
@@ -234,6 +234,81 @@ export function embellishMelody(targetState: AppState = state): boolean {
     }
   });
   return true;
+}
+
+export function clearRhythmBar(barIdx: number, targetState: AppState = state): void {
+  saveSnapshot(targetState);
+  if (barIdx < 0) {
+    targetState.tracks.rhythm.notes = [];
+    return;
+  }
+  const start = barIdx * BAR_TICKS;
+  const end = start + BAR_TICKS;
+  targetState.tracks.rhythm.notes = targetState.tracks.rhythm.notes.filter(
+    (n) => n.startTick < start || n.startTick >= end
+  );
+}
+
+export function moveSelectedNotes(
+  ids: Set<string>,
+  opts: { deltaTicks?: number; deltaScaleSteps?: number; deltaSemitones?: number },
+  targetState: AppState = state
+): number {
+  if (!ids.size) return 0;
+  const dTicks = opts.deltaTicks ?? 0;
+  const dScale = opts.deltaScaleSteps ?? 0;
+  const dSemi = opts.deltaSemitones ?? 0;
+  if (!dTicks && !dScale && !dSemi) return 0;
+
+  let moved = 0;
+  let saved = false;
+
+  (['melody', 'harmony', 'bass', 'rhythm'] as TrackRole[]).forEach((role) => {
+    const minM = role === 'bass' ? 28 : role === 'harmony' ? 40 : 48;
+    const maxM = role === 'bass' ? 60 : 88;
+    targetState.tracks[role].notes.forEach((n) => {
+      if (!ids.has(n.id)) return;
+      if (!saved) {
+        saveSnapshot(targetState);
+        saved = true;
+      }
+      if (dTicks !== 0) {
+        const snap = role === 'rhythm' ? STEP_TICKS : STEP_TICKS;
+        const maxStart = Math.max(0, TOTAL_TICKS - snap);
+        n.startTick = Math.max(0, Math.min(maxStart, n.startTick + dTicks));
+      }
+      if (role !== 'rhythm') {
+        if (dSemi !== 0) {
+          n.pitchMidi = Math.max(minM, Math.min(maxM, n.pitchMidi + dSemi));
+        } else if (dScale !== 0) {
+          const movedPitch = moveMidiByScaleSteps(n.pitchMidi, dScale, targetState.keyMode);
+          n.pitchMidi = Math.max(minM, Math.min(maxM, movedPitch));
+        }
+      }
+      moved++;
+    });
+  });
+
+  return moved;
+}
+
+export function deleteNotesByIds(ids: Set<string>, targetState: AppState = state): number {
+  if (!ids.size) return 0;
+  let removed = 0;
+  let saved = false;
+  (['melody', 'harmony', 'bass', 'rhythm'] as TrackRole[]).forEach((role) => {
+    const before = targetState.tracks[role].notes.length;
+    if (before === 0) return;
+    const hasMatch = targetState.tracks[role].notes.some((n) => ids.has(n.id));
+    if (!hasMatch) return;
+    if (!saved) {
+      saveSnapshot(targetState);
+      saved = true;
+    }
+    targetState.tracks[role].notes = targetState.tracks[role].notes.filter((n) => !ids.has(n.id));
+    removed += before - targetState.tracks[role].notes.length;
+  });
+  return removed;
 }
 
 export function generateBar4Fill(targetState: AppState = state): void {
