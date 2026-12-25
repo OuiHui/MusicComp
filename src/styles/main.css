@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+:root {
+  --chassis: #EAE7E0;
+  --chassis-deep: #E2DFD7;
+  --panel: #F3F1EB;
+  --paper: #FCFBF7;
+  --ink: #191816;
+  --ink-muted: #5C5850;
+  --border: #CCC8BE;
+  --border-strong: #B8B3A7;
+  --vermilion: #CF4627;
+  --cobalt: #26588A;
+  --ochre: #B56E10;
+  --pine: #2A6A58;
+  --well: #18191B;
+  --well-border: #0E0F10;
+  --phosphor: #E59B38;
+  --ivory-trace: #E8E4DA;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--chassis);
+  color: var(--ink);
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-tech {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-editorial {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.micro-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+/* Recessed Hardware Wells */
+.hw-well {
+  background-color: var(--well);
+  border: 1px solid var(--well-border);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  border-radius: 2px;
+  color: var(--ivory-trace);
+}
+
+/* Tactile Hairline Buttons */
+.hw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: background-color 0.08s ease, border-color 0.08s ease;
+}
+.hw-btn:hover {
+  background: #FAF8F3;
+  border-color: #9E988B;
+}
+.hw-btn:active {
+  background: var(--chassis-deep);
+}
+.hw-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.hw-btn.active {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.hw-btn.primary-active {
+  background: var(--vermilion);
+  color: #FCFBF7;
+  border-color: #A8351B;
+}
+
+/* Hairline Select */
+.hw-select {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 6px;
+  outline: none;
+  cursor: pointer;
+}
+.hw-select:focus {
+  border-color: var(--ink);
+}
+
+/* Precision Hardware Sliders */
+input[type="range"].hw-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 16px;
+  margin: 0;
+}
+input[type="range"].hw-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 1px;
+}
+input[type="range"].hw-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--ink);
+  border: 1px solid #000;
+  border-radius: 1px;
+}
+input[type="range"].hw-slider::-moz-range-track {
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 1px;
+}
+input[type="range"].hw-slider::-moz-range-thumb {
+  width: 10px;
+  height: 14px;
+  background: var(--ink);
+  border: 1px solid #000;
+  border-radius: 1px;
+}
+input[type="range"].hw-slider.vermilion::-webkit-slider-thumb {
+  background: var(--vermilion);
+  border-color: #962E16;
+}
+input[type="range"].hw-slider.vermilion::-moz-range-thumb {
+  background: var(--vermilion);
+  border-color: #962E16;
+}
+
+/* Subtle Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--chassis-deep);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #969083;
+}
+
+/* Hardware Step Sequencer Pad */
+.step-pad {
+  position: relative;
+  background: #232528;
+  border: 1px solid #121315;
+  border-radius: 2px;
+  height: 30px;
+  cursor: ns-resize;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  user-select: none;
+}
+.step-pad:hover {
+  border-color: #464A50;
+}
+.step-pad .led-pip {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 2px;
+  background: #383B40;
+  border-radius: 1px;
+  pointer-events: none;
+}
+.step-pad.is-active .led-pip {
+  background: var(--vermilion);
+}
+.step-pad.is-ghost .led-pip {
+  background: var(--phosphor);
+}
+.step-pad.is-mixed .led-pip {
+  background: #6F7680;
+}
+.step-pad.is-playing {
+  border-color: var(--ivory-trace);
+  box-shadow: 0 0 0 1px rgba(232, 228, 218, 0.35);
+}
+.step-pad .vel-bar {
+  width: 100%;
+  background: rgba(232, 228, 218, 0.22);
+  pointer-events: none;
+  transition: height 0.04s linear;
+}
+.step-pad.is-active .vel-bar {
+  background: rgba(207, 70, 39, 0.72);
+}
+.step-pad.is-ghost .vel-bar {
+  background: rgba(229, 155, 56, 0.45);
+}
+.step-pad.is-mixed::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #E8E4DA;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.step-pad .ghost-mark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--ivory-trace);
+  pointer-events: none;
+}
+
+/* XY Pad Grid */
+.xy-well {
+  background-color: var(--well);
+  background-image:
+    linear-gradient(to right, rgba(232, 228, 218, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(232, 228, 218, 0.08) 1px, transparent 1px);
+  background-size: 25% 25%;
+  border: 1px solid var(--well-border);
+  border-radius: 2px;
+}
+
+/* Piano Roll Note Block */
+.pr-note {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 1px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.pr-note-resize {
+  width: 5px;
+  height: 100%;
+  cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+}
+.pr-note-resize:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
