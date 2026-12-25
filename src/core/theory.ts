@@ -7,7 +7,7 @@ import {
   PPQ,
   SCALES,
 } from './constants';
-import type { ChordEvent, NoteEvent } from './types';
+import type { ChordEvent, ChordQuality, NoteEvent } from './types';
 
 export const uid = (): string => Math.random().toString(36).slice(2, 9);
 
@@ -280,4 +280,88 @@ export function moveMidiByScaleSteps(midi: number, steps: number, keyMode: strin
   }
   if (nextBelow < 0) return inKey[0];
   return inKey[Math.max(0, nextBelow + steps + 1)];
+}
+
+/** Shortest semitone shift from oldKey's root to newKey's root, wrapped into [-5..+6]. */
+export function getShortestRootShift(oldKey: string, newKey: string): number {
+  const oldScale = SCALES[oldKey] ?? SCALES['C Major'];
+  const newScale = SCALES[newKey] ?? SCALES['C Major'];
+  const raw = (newScale.root - oldScale.root + 12) % 12;
+  return raw > 6 ? raw - 12 : raw;
+}
+
+/**
+ * Map a MIDI note from oldKey into newKey so changing the key dropdown immediately
+ * updates the music (pure transposition for matching scale types; diatonic mode
+ * translation when switching between Major/Minor/Dorian/Lydian/Mixolydian).
+ */
+export function mapMidiBetweenKeys(midi: number, oldKey: string, newKey: string, rootShift: number): number {
+  const oldScale = SCALES[oldKey] ?? SCALES['C Major'];
+  const newScale = SCALES[newKey] ?? SCALES['C Major'];
+  const sameShape = oldScale.intervals.every((v, idx) => v === newScale.intervals[idx]);
+  if (sameShape) return midi + rootShift;
+
+  const rel = ((midi - oldScale.root) % 12 + 12) % 12;
+  const deg = oldScale.intervals.indexOf(rel);
+  if (deg < 0) return midi + rootShift; // Preserve chromatic/outside-key color
+
+  const oldRootBelow = midi - rel;
+  return oldRootBelow + rootShift + newScale.intervals[deg];
+}
+
+/**
+ * Adapt a chord's root & quality from oldKey into newKey so the chord track matches
+ * the adapted notes and sounds genuinely Major/Minor/Dorian/Lydian immediately.
+ */
+export function mapChordBetweenKeys(
+  chord: ChordEvent,
+  oldKey: string,
+  newKey: string,
+  rootShift: number
+): { root: string; quality: ChordQuality } {
+  const oldScale = SCALES[oldKey] ?? SCALES['C Major'];
+  const newScale = SCALES[newKey] ?? SCALES['C Major'];
+  const sameShape = oldScale.intervals.every((v, idx) => v === newScale.intervals[idx]);
+  if (sameShape) {
+    return {
+      root: transposeRootName(chord.root, rootShift),
+      quality: chord.quality,
+    };
+  }
+
+  const rel = (rootToPc(chord.root) - oldScale.root + 12) % 12;
+  const deg = oldScale.intervals.indexOf(rel);
+  if (deg < 0) {
+    return {
+      root: transposeRootName(chord.root, rootShift),
+      quality: chord.quality,
+    };
+  }
+
+  const newRootPc = (newScale.root + newScale.intervals[deg]) % 12;
+  const newRoot = NOTE_NAMES[newRootPc];
+
+  if (chord.quality === 'sus2' || chord.quality === 'sus4') {
+    return { root: newRoot, quality: chord.quality };
+  }
+
+  const third = (newScale.intervals[(deg + 2) % 7] - newScale.intervals[deg] + 12) % 12;
+  const fifth = (newScale.intervals[(deg + 4) % 7] - newScale.intervals[deg] + 12) % 12;
+  const seventh = (newScale.intervals[(deg + 6) % 7] - newScale.intervals[deg] + 12) % 12;
+
+  const isSeventh = chord.quality === 'maj7' || chord.quality === 'min7' || chord.quality === 'dom7';
+  let quality: ChordQuality;
+  if (isSeventh) {
+    if (third === 3 && fifth === 7) quality = 'min7';
+    else if (third === 4 && seventh === 11) quality = 'maj7';
+    else if (third === 4 && seventh === 10) quality = 'dom7';
+    else if (third === 3 && fifth === 6) quality = 'dim';
+    else quality = 'min7';
+  } else {
+    if (third === 3 && fifth === 6) quality = 'dim';
+    else if (third === 3) quality = 'min';
+    else quality = 'maj';
+  }
+
+  return { root: newRoot, quality };
 }

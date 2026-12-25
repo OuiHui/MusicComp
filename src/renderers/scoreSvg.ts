@@ -750,8 +750,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       return;
     }
 
-    // CASE 2: Clicked empty space -> marquee box drag OR add note / clear selection
-    if (startX < SCORE_LEFT || startX > SCORE_LEFT + SCORE_W) return;
+    // CASE 2: Clicked empty space -> marquee box drag (allowed from margins too!) OR add note / clear selection
     e.preventDefault();
     isInteracting = true;
 
@@ -814,6 +813,9 @@ export function bindScoreInteractions(onChange: () => void): void {
         onChange();
         return;
       }
+
+      // Only add new notes when clicking inside the measure grid (not clef margins)
+      if (startX < SCORE_LEFT || startX > SCORE_LEFT + SCORE_W) return;
 
       const rawTick = ((startX - SCORE_LEFT) / SCORE_W) * TOTAL_TICKS;
       const barIdx = Math.min(TOTAL_BARS - 1, Math.max(0, Math.floor(rawTick / BAR_TICKS)));

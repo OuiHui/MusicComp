@@ -4,6 +4,7 @@ import { buildMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
 import { runLinter } from '../src/core/linter';
 import {
   applyLinterFix,
+  changeProjectKey,
   createInitialState,
   deleteNotesByIds,
   invertMelody,
@@ -206,5 +207,32 @@ describe('Scale-Step Movement & Multi-Select Operations', () => {
     expect(s.tracks.melody.notes.length).toBe(beforeCount - 2);
     expect(undo(s)).toBe(true);
     expect(s.tracks.melody.notes.length).toBe(beforeCount);
+  });
+
+  it('transposes and adapts chords and notes live when changing project key', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s); // C Major: C, G/B, Am7, Fmaj7
+    const origMel0 = s.tracks.melody.notes[0].pitchMidi; // E4 (64)
+
+    // Same scale family: C Major -> G Major shifts cleanly (-5 semitones, keeping ranges healthy)
+    expect(changeProjectKey('G Major', s)).toBe(true);
+    expect(s.keyMode).toBe('G Major');
+    expect(s.chords[0].root).toBe('G');
+    expect(s.chords[0].quality).toBe('maj');
+    expect(s.tracks.melody.notes[0].pitchMidi).not.toBe(origMel0);
+
+    // Undo restores C Major & original notes
+    expect(undo(s)).toBe(true);
+    expect(s.keyMode).toBe('C Major');
+    expect(s.chords[0].root).toBe('C');
+    expect(s.tracks.melody.notes[0].pitchMidi).toBe(origMel0);
+
+    // Mode change: C Major -> A Minor translates major chords & melody into minor equivalents
+    expect(changeProjectKey('A Minor', s)).toBe(true);
+    expect(s.chords[0].root).toBe('A');
+    expect(s.chords[0].quality).toBe('min'); // I -> i
+    expect(s.chords[2].root).toBe('F');
+    expect(s.chords[2].quality).toBe('maj7'); // vi7 -> VImaj7
+    expect(s.tracks.melody.notes[0].pitchMidi % 12).toBe(0); // E (3rd of C) -> C (3rd of Am)
   });
 });

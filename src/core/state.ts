@@ -1,6 +1,14 @@
 import { BAR_TICKS, PPQ, SCALES, STEP_TICKS, TOTAL_BARS, TOTAL_TICKS, makeSynthPatch } from './constants';
 import { buildBlueprint } from './blueprints';
-import { buildChordPitches, moveMidiByScaleSteps, transposeRootName, uid } from './theory';
+import {
+  buildChordPitches,
+  getShortestRootShift,
+  mapChordBetweenKeys,
+  mapMidiBetweenKeys,
+  moveMidiByScaleSteps,
+  transposeRootName,
+  uid,
+} from './theory';
 import type { AppState, BlueprintName, LinterIssue, SerializedProject, SynthPatch, TrackRole } from './types';
 
 const STORAGE_KEY = 'cadencelab_project_v1';
@@ -182,6 +190,48 @@ export function transposeProject(semitones: number, targetState: AppState = stat
       n.pitchMidi = Math.max(28, Math.min(92, n.pitchMidi + semitones));
     });
   });
+}
+
+/**
+ * Change the song's key and immediately adapt all chords, melody, harmony, and bass
+ * notes to fit the new key/mode (so the audio changes live while playing).
+ */
+export function changeProjectKey(newKey: string, targetState: AppState = state): boolean {
+  if (!SCALES[newKey] || newKey === targetState.keyMode) return false;
+  saveSnapshot(targetState);
+
+  const oldKey = targetState.keyMode;
+  const rootShift = getShortestRootShift(oldKey, newKey);
+  targetState.keyMode = newKey;
+
+  targetState.chords.forEach((c) => {
+    const mapped = mapChordBetweenKeys(c, oldKey, newKey, rootShift);
+    c.root = mapped.root;
+    c.quality = mapped.quality;
+  });
+
+  const ranges: Record<'melody' | 'harmony' | 'bass', { min: number; max: number }> = {
+    melody: { min: 57, max: 83 },
+    harmony: { min: 45, max: 76 },
+    bass: { min: 33, max: 57 },
+  };
+
+  (['melody', 'harmony', 'bass'] as const).forEach((role) => {
+    const notes = targetState.tracks[role].notes;
+    if (!notes.length) return;
+    const mapped = notes.map((n) => mapMidiBetweenKeys(n.pitchMidi, oldKey, newKey, rootShift));
+    const minP = Math.min(...mapped);
+    const maxP = Math.max(...mapped);
+    let octShift = 0;
+    if (minP < ranges[role].min && maxP + 12 <= ranges[role].max) octShift = 12;
+    else if (maxP > ranges[role].max && minP - 12 >= ranges[role].min) octShift = -12;
+
+    notes.forEach((n, idx) => {
+      n.pitchMidi = Math.max(28, Math.min(92, mapped[idx] + octShift));
+    });
+  });
+
+  return true;
 }
 
 export function invertMelody(targetState: AppState = state): boolean {

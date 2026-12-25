@@ -13,6 +13,7 @@ import {
   type PointerTool,
 } from './core/selection';
 import {
+  changeProjectKey,
   clearRhythmBar,
   deleteNotesByIds,
   generateBar4Fill,
@@ -21,7 +22,6 @@ import {
   persistToLocalStorage,
   redo,
   restoreFromLocalStorage,
-  saveSnapshot,
   state,
   transposeProject,
   undo,
@@ -236,10 +236,11 @@ function bindGlobalControls(): void {
 
   // Score Sub-Toolbar
   document.getElementById('select-key')?.addEventListener('change', (e) => {
-    saveSnapshot();
-    state.keyMode = (e.target as HTMLSelectElement).value;
-    renderAll();
-    showToast(`Key changed to ${state.keyMode}. Use Pitch ↑/↓ to shift notes.`);
+    const nextKey = (e.target as HTMLSelectElement).value;
+    if (changeProjectKey(nextKey)) {
+      renderAll();
+      showToast(`Changed key to ${state.keyMode} — chords & notes updated live! (Ctrl+Z to undo)`);
+    }
   });
 
   document.getElementById('btn-transpose-up')?.addEventListener('click', () => {
