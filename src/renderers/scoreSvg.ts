@@ -44,23 +44,23 @@ function drawTrebleClef(x: number, top: number): string {
   // Crisp minimalist vector treble clef scaled to 36px staff height
   const s = 0.84;
   const ty = top - 8;
-  return `<g transform="translate(${x},${ty}) scale(${s})" fill="none" stroke="#191816" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+  return `<g transform="translate(${x},${ty}) scale(${s})" fill="none" stroke="#E8E4DA" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
     <path d="M13 54 C10 58 4 56 5 51 C6 46 13 46 14 52 C14 55 12 58 9 58"/>
     <path d="M12 53 L14 6 C14 1 19 2 18 10 C17 19 5 26 5 35 C5 44 12 48 18 45 C23 42 23 35 18 32 C13 30 9 34 10 38 C11 41 14 42 16 40"/>
   </g>`;
 }
 
 function drawBassClef(x: number, top: number): string {
-  return `<g transform="translate(${x},${top})" fill="#191816">
+  return `<g transform="translate(${x},${top})" fill="#E8E4DA">
     <circle cx="8" cy="10" r="2.8"/>
-    <path d="M6.5 9.5 C10 1 22 4 21 15 C20 24 12 30 4 33" fill="none" stroke="#191816" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M6.5 9.5 C10 1 22 4 21 15 C20 24 12 30 4 33" fill="none" stroke="#E8E4DA" stroke-width="2.6" stroke-linecap="round"/>
     <circle cx="25" cy="7.5" r="1.7"/>
     <circle cx="25" cy="15.5" r="1.7"/>
   </g>`;
 }
 
 function drawPercClef(x: number, top: number): string {
-  return `<g transform="translate(${x},${top})" fill="#191816">
+  return `<g transform="translate(${x},${top})" fill="#E8E4DA">
     <rect x="6" y="9" width="4.5" height="18" rx="0.5"/>
     <rect x="13.5" y="9" width="4.5" height="18" rx="0.5"/>
   </g>`;
@@ -86,13 +86,13 @@ function drawKeySignature(keyMode: string, xStart: number, top: number, clef: 't
   let out = '';
   for (let i = 0; i < count; i++) {
     const py = top + positions[i] * STEP_PX + 3.5;
-    out += `<text x="${xStart + i * 7}" y="${py}" font-size="13" font-family="serif" fill="#191816">${sym}</text>`;
+    out += `<text x="${xStart + i * 7}" y="${py}" font-size="13" font-family="serif" fill="#E8E4DA">${sym}</text>`;
   }
   return out;
 }
 
 function drawTimeSignature(x: number, top: number): string {
-  return `<g font-family="Newsreader, Georgia, serif" font-weight="600" font-size="17" fill="#191816" text-anchor="middle">
+  return `<g font-family="Newsreader, Georgia, serif" font-weight="600" font-size="17" fill="#E8E4DA" text-anchor="middle">
     <text x="${x}" y="${top + 15.5}">4</text>
     <text x="${x}" y="${top + 33.5}">4</text>
   </g>`;
@@ -102,12 +102,12 @@ function drawLedgerLines(x: number, y: number, top: number, bot: number): string
   let out = '';
   if (y < top - 3) {
     for (let ly = top - LINE_GAP; ly >= y - 1; ly -= LINE_GAP) {
-      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#191816" stroke-width="0.9" />`;
+      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" />`;
     }
   }
   if (y > bot + 3) {
     for (let ly = bot + LINE_GAP; ly <= y + 1; ly += LINE_GAP) {
-      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#191816" stroke-width="0.9" />`;
+      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" />`;
     }
   }
   return out;
@@ -154,7 +154,7 @@ function drawMelodyWithBeams(): string {
       const x = xForTick(n.startTick) + 10;
       const y = yMel(n.pitchMidi);
       const cls = classifyMelodyNote(n, state.chords, state.keyMode, state.mentorOverlay);
-      const ink = cls === 'chord' ? '#26588A' : cls === 'tension' ? '#B56E10' : '#191816';
+      const ink = cls === 'chord' ? '#5A9BD4' : cls === 'tension' ? '#E5A23A' : '#E8E4DA';
       return { n, x, y, ink };
     });
     const avgY = coords.reduce((sum, c) => sum + c.y, 0) / coords.length;
@@ -170,7 +170,7 @@ function drawMelodyWithBeams(): string {
     });
     const bx1 = stemUp ? first.x + 4.2 : first.x - 4.2;
     const bx2 = stemUp ? last.x + 4.2 : last.x - 4.2;
-    parts.push(`<line x1="${bx1}" y1="${beamY1}" x2="${bx2}" y2="${beamY2}" stroke="#191816" stroke-width="3.2" stroke-linecap="butt" />`);
+    parts.push(`<line x1="${bx1}" y1="${beamY1}" x2="${bx2}" y2="${beamY2}" stroke="#E8E4DA" stroke-width="3.2" stroke-linecap="butt" />`);
   });
 
   // Draw all melody noteheads & un-beamed stems/flags
@@ -181,17 +181,17 @@ function drawMelodyWithBeams(): string {
     parts.push(drawLedgerLines(x, y, STAFF_TOPS.melody, STAFF_TOPS.melody + 36));
 
     const cls = classifyMelodyNote(n, state.chords, state.keyMode, state.mentorOverlay);
-    const ink = cls === 'chord' ? '#26588A' : cls === 'tension' ? '#B56E10' : '#191816';
+    const ink = cls === 'chord' ? '#5A9BD4' : cls === 'tension' ? '#E5A23A' : '#E8E4DA';
     const hollow = n.durationTicks >= 960;
 
     if (cls === 'tension') {
-      parts.push(`<circle cx="${x}" cy="${y}" r="6.8" fill="none" stroke="#B56E10" stroke-width="1.2" stroke-dasharray="2 1.5" />`);
+      parts.push(`<circle cx="${x}" cy="${y}" r="6.8" fill="none" stroke="#E5A23A" stroke-width="1.2" stroke-dasharray="2 1.5" />`);
     }
     if (spelled.accidental) {
       parts.push(`<text x="${x - 12.5}" y="${y + 4}" font-size="12" font-family="serif" fill="${ink}">${accidentalGlyph(spelled.accidental)}</text>`);
     }
     parts.push(
-      `<ellipse cx="${x}" cy="${y}" rx="4.7" ry="3.35" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#FCFBF7' : ink}" stroke="${ink}" stroke-width="1.4" />`
+      `<ellipse cx="${x}" cy="${y}" rx="4.7" ry="3.35" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#17191C' : ink}" stroke="${ink}" stroke-width="1.4" />`
     );
 
     if (n.durationTicks < 1920 && !beamedIds.has(n.id)) {
@@ -236,11 +236,11 @@ function drawHarmonyNotes(): string {
 
       parts.push(drawLedgerLines(x, y, STAFF_TOPS.harmony, STAFF_TOPS.harmony + 36));
       if (spelled.accidental) {
-        parts.push(`<text x="${baseX - 12.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="#191816">${accidentalGlyph(spelled.accidental)}</text>`);
+        parts.push(`<text x="${baseX - 12.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="#E8E4DA">${accidentalGlyph(spelled.accidental)}</text>`);
       }
       const hollow = n.durationTicks >= 960;
       parts.push(
-        `<ellipse cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#FCFBF7' : '#191816'}" stroke="#191816" stroke-width="1.35" />`
+        `<ellipse cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#17191C' : '#E8E4DA'}" stroke="#E8E4DA" stroke-width="1.35" />`
       );
 
       prevStep = spelled.diatonicStep;
@@ -259,16 +259,16 @@ function drawBassNotes(): string {
     const y = yBass(n.pitchMidi);
     parts.push(drawLedgerLines(x, y, STAFF_TOPS.bass, STAFF_TOPS.bass + 36));
     if (spelled.accidental) {
-      parts.push(`<text x="${x - 12.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="#2A6A58">${accidentalGlyph(spelled.accidental)}</text>`);
+      parts.push(`<text x="${x - 12.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="#4FA88B">${accidentalGlyph(spelled.accidental)}</text>`);
     }
     const hollow = n.durationTicks >= 960;
     parts.push(
-      `<ellipse cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#FCFBF7' : '#2A6A58'}" stroke="#2A6A58" stroke-width="1.4" />`
+      `<ellipse cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#17191C' : '#4FA88B'}" stroke="#4FA88B" stroke-width="1.4" />`
     );
     if (n.durationTicks < 1920) {
-      parts.push(`<line x1="${x + 4.2}" y1="${y}" x2="${x + 4.2}" y2="${y - 21}" stroke="#2A6A58" stroke-width="1.2" />`);
+      parts.push(`<line x1="${x + 4.2}" y1="${y}" x2="${x + 4.2}" y2="${y - 21}" stroke="#4FA88B" stroke-width="1.2" />`);
       if (n.durationTicks <= 240) {
-        parts.push(`<path d="M${x + 4.2} ${y - 21} q 6 4 4 10" fill="none" stroke="#2A6A58" stroke-width="1.3" />`);
+        parts.push(`<path d="M${x + 4.2} ${y - 21} q 6 4 4 10" fill="none" stroke="#4FA88B" stroke-width="1.3" />`);
       }
     }
   });
@@ -282,14 +282,14 @@ function drawRhythmNotes(): string {
     if (!row) return;
     const x = xForTick(n.startTick) + 6;
     const y = row.staffY;
-    const ink = n.isGhostNote ? '#5C5850' : '#191816';
+    const ink = n.isGhostNote ? '#807C74' : '#E8E4DA';
     if (row.head === 'x') {
       parts.push(`<path d="M${x - 3} ${y - 3} L${x + 3} ${y + 3} M${x + 3} ${y - 3} L${x - 3} ${y + 3}" stroke="${ink}" stroke-width="1.3" />`);
     } else {
       parts.push(`<ellipse cx="${x}" cy="${y}" rx="3.8" ry="2.8" fill="${ink}" />`);
     }
     if (n.isGhostNote) {
-      parts.push(`<text x="${x - 7.5}" y="${y + 3}" font-size="9" fill="#5C5850">(</text><text x="${x + 4.2}" y="${y + 3}" font-size="9" fill="#5C5850">)</text>`);
+      parts.push(`<text x="${x - 7.5}" y="${y + 3}" font-size="9" fill="#807C74">(</text><text x="${x + 4.2}" y="${y + 3}" font-size="9" fill="#807C74">)</text>`);
     }
     parts.push(`<line x1="${x + 3.4}" y1="${y}" x2="${x + 3.4}" y2="${y - 14}" stroke="${ink}" stroke-width="1" />`);
   });
@@ -304,12 +304,12 @@ export function renderScoreSVG(): void {
 
   // Active bar subtle highlight
   const hlBar = state.activeBar >= 0 ? state.activeBar : state.selectedChordBar;
-  p.push(`<rect x="${SCORE_LEFT + hlBar * BAR_W}" y="8" width="${BAR_W}" height="384" fill="#EAE7E0" opacity="0.48" />`);
+  p.push(`<rect x="${SCORE_LEFT + hlBar * BAR_W}" y="8" width="${BAR_W}" height="384" fill="#23262C" opacity="0.65" />`);
 
   // Measure numbers
   for (let b = 0; b < TOTAL_BARS; b++) {
     p.push(
-      `<text x="${SCORE_LEFT + b * BAR_W + 4}" y="18" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#8C8880">m.${b + 1}</text>`
+      `<text x="${SCORE_LEFT + b * BAR_W + 4}" y="18" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#7D7870">m.${b + 1}</text>`
     );
   }
 
@@ -317,7 +317,7 @@ export function renderScoreSVG(): void {
   for (let beat = 1; beat < 16; beat++) {
     if (beat % 4 === 0) continue;
     const bx = SCORE_LEFT + (beat / 16) * SCORE_W;
-    p.push(`<line x1="${bx}" y1="22" x2="${bx}" y2="372" stroke="#E2DFD7" stroke-width="0.75" stroke-dasharray="2 3" />`);
+    p.push(`<line x1="${bx}" y1="22" x2="${bx}" y2="372" stroke="#282B31" stroke-width="0.75" stroke-dasharray="2 3" />`);
   }
 
   // 4 Staff lines + Vector Clefs + Key Signatures + Time Signatures
@@ -331,7 +331,7 @@ export function renderScoreSVG(): void {
   staves.forEach((st) => {
     for (let i = 0; i < 5; i++) {
       const ly = st.top + i * LINE_GAP;
-      p.push(`<line x1="10" y1="${ly}" x2="${SCORE_LEFT + SCORE_W}" y2="${ly}" stroke="#5C5850" stroke-width="0.85" />`);
+      p.push(`<line x1="10" y1="${ly}" x2="${SCORE_LEFT + SCORE_W}" y2="${ly}" stroke="#3F444E" stroke-width="0.85" />`);
     }
     if (st.clef === 'treble') {
       p.push(drawTrebleClef(12, st.top));
@@ -352,7 +352,7 @@ export function renderScoreSVG(): void {
     const x = SCORE_LEFT + b * BAR_W;
     const sw = b === TOTAL_BARS ? 2.2 : 1;
     staves.forEach((st) => {
-      p.push(`<line x1="${x}" y1="${st.top}" x2="${x}" y2="${st.top + 36}" stroke="#191816" stroke-width="${sw}" />`);
+      p.push(`<line x1="${x}" y1="${st.top}" x2="${x}" y2="${st.top + 36}" stroke="#7A7F89" stroke-width="${sw}" />`);
     });
   }
 
@@ -364,12 +364,12 @@ export function renderScoreSVG(): void {
 
   // Hover ghost indicator (updated on pointermove)
   p.push(`<g id="svg-hover-ghost" opacity="0" pointer-events="none">
-    <ellipse id="svg-ghost-head" cx="0" cy="0" rx="4.6" ry="3.3" fill="#CF4627" opacity="0.45" />
-    <line id="svg-ghost-line" x1="0" y1="8" x2="0" y2="392" stroke="#CF4627" stroke-width="0.6" stroke-dasharray="2 2" opacity="0.35" />
+    <ellipse id="svg-ghost-head" cx="0" cy="0" rx="4.6" ry="3.3" fill="#E05A3A" opacity="0.55" />
+    <line id="svg-ghost-line" x1="0" y1="8" x2="0" y2="392" stroke="#E05A3A" stroke-width="0.6" stroke-dasharray="2 2" opacity="0.4" />
   </g>`);
 
   // Vermilion Playhead
-  p.push(`<line id="svg-playhead" x1="${SCORE_LEFT}" y1="8" x2="${SCORE_LEFT}" y2="392" stroke="#CF4627" stroke-width="1.6" opacity="0" />`);
+  p.push(`<line id="svg-playhead" x1="${SCORE_LEFT}" y1="8" x2="${SCORE_LEFT}" y2="392" stroke="#E05A3A" stroke-width="1.6" opacity="0" />`);
 
   svg.innerHTML = p.join('');
 }

@@ -21,19 +21,19 @@
   <!-- =========================================================================
        TOP 44PX PRECISION TRANSPORT BAR
        ========================================================================= -->
-  <header class="h-[44px] shrink-0 bg-[#E2DFD7] border-b border-[#B8B3A7] px-3 flex items-center justify-between gap-2.5">
+  <header class="h-[44px] shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-2.5">
     <!-- Left: Brand + Transport + LCD -->
     <div class="flex items-center gap-2 min-w-0">
-      <div class="flex items-center gap-2 pr-2 border-r border-[#B8B3A7] shrink-0">
-        <svg class="w-4 h-4 text-[#CF4627]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+      <div class="flex items-center gap-2 pr-2 border-r border-[#2C2F35] shrink-0">
+        <svg class="w-4 h-4 text-[#E05A3A]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
           <rect x="2" y="2" width="16" height="16" rx="1" />
           <line x1="2" y1="7" x2="18" y2="7" />
           <line x1="2" y1="13" x2="18" y2="13" />
           <circle cx="7" cy="10" r="2" fill="currentColor" />
           <circle cx="13" cy="7" r="1.5" fill="currentColor" />
         </svg>
-        <span class="font-editorial font-semibold text-[15px] tracking-tight text-[#191816]">CadenceLab</span>
-        <span class="micro-label hidden xl:inline text-[9px] px-1 py-0.5 bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px]">480 PPQ</span>
+        <span class="font-editorial font-semibold text-[15px] tracking-tight text-[#E8E4DA]">CadenceLab</span>
+        <span class="micro-label hidden xl:inline text-[9px] px-1 py-0.5 bg-[#1B1D20] border border-[#2C2F35] rounded-[2px]">480 PPQ</span>
       </div>
 
       <!-- Play / Stop -->
@@ -82,16 +82,16 @@
 
       <!-- Dual Timing Mode -->
       <button id="btn-timing" class="hw-btn hidden lg:inline-flex shrink-0" title="Toggle Zero-Delay quantized vs Expressive strum & humanization">
-        <span id="dot-timing" class="w-1.5 h-1.5 rounded-full bg-[#2A6A58]"></span>
+        <span id="dot-timing" class="w-1.5 h-1.5 rounded-full bg-[#4FA88B]"></span>
         <span id="label-timing">EXPRESSIVE</span>
       </button>
     </div>
 
     <!-- Center: 3 Workspace Mode Segmented Switch -->
-    <div class="flex items-center bg-[#D6D2C9] p-[2px] border border-[#B8B3A7] rounded-[2px] shrink-0">
-      <button data-mode="sketch" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] bg-[#191816] text-[#FCFBF7] cursor-pointer">SKETCH</button>
-      <button data-mode="soundlab" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#5C5850] hover:text-[#191816] cursor-pointer">SOUND LAB</button>
-      <button data-mode="decompose" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#5C5850] hover:text-[#191816] cursor-pointer">DECOMPOSE</button>
+    <div class="flex items-center bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[2px] shrink-0">
+      <button data-mode="sketch" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] bg-[#E8E4DA] text-[#141517] cursor-pointer">SKETCH</button>
+      <button data-mode="soundlab" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">SOUND LAB</button>
+      <button data-mode="decompose" class="mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">DECOMPOSE</button>
     </div>
 
     <!-- Right: Undo / Redo + Import / Export -->
@@ -108,7 +108,7 @@
           <path d="M10 4L12.5 6.5L10 9" />
         </svg>
       </button>
-      <div class="w-[1px] h-5 bg-[#B8B3A7] mx-0.5"></div>
+      <div class="w-[1px] h-5 bg-[#2C2F35] mx-0.5"></div>
       <button id="btn-import-json" class="hw-btn" title="Load Saved Project JSON">LOAD</button>
       <button id="btn-export-midi" class="hw-btn" title="Download 4-Track Standard MIDI File">
         <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -125,15 +125,15 @@
        ========================================================================= -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
     <!-- LEFT PRIMARY STAGE -->
-    <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#EAE7E0]">
+    <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#141517]">
 
       <!-- VIEW 1: SKETCH & DECOMPOSE SCORE STAGE -->
       <section id="stage-score" class="flex-1 flex flex-col min-h-0 overflow-hidden">
         <!-- Decompose Study Banner (Visible only in DECOMPOSE mode) -->
-        <div id="decompose-bar" class="hidden shrink-0 bg-[#E2DFD7] border-b border-[#B8B3A7] px-3 py-2 flex flex-col gap-1.5">
+        <div id="decompose-bar" class="hidden shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 py-2 flex flex-col gap-1.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="micro-label text-[#191816] mr-1">STUDY SANDBOX:</span>
+              <span class="micro-label text-[#E8E4DA] mr-1">STUDY SANDBOX:</span>
               <button data-study="bright" class="study-btn hw-btn">Bright Pop I-V-vi-IV</button>
               <button data-study="bach" class="study-btn hw-btn">Bach-Style Arpeggio</button>
               <button data-study="melancholic" class="study-btn hw-btn">Melancholic Minor</button>
@@ -141,16 +141,16 @@
               <button data-study="lydian" class="study-btn hw-btn">Floating Lydian</button>
             </div>
             <div class="flex items-center gap-1.5">
-              <button id="btn-clear-melody" class="hw-btn text-[#B56E10]">Clear Melody</button>
-              <button id="btn-clear-harmony" class="hw-btn text-[#B56E10]">Clear Harmony</button>
-              <button id="btn-clear-rhythm" class="hw-btn text-[#B56E10]">Clear Rhythm</button>
+              <button id="btn-clear-melody" class="hw-btn text-[#E5A23A]">Clear Melody</button>
+              <button id="btn-clear-harmony" class="hw-btn text-[#E5A23A]">Clear Harmony</button>
+              <button id="btn-clear-rhythm" class="hw-btn text-[#E5A23A]">Clear Rhythm</button>
             </div>
           </div>
-          <p id="study-description" class="text-[11px] text-[#5C5850] leading-snug"></p>
+          <p id="study-description" class="text-[11px] text-[#9A958B] leading-snug"></p>
         </div>
 
         <!-- Score Sub-Toolbar (Key, Draw Tool, Mentor Overlay Toggle) -->
-        <div class="shrink-0 h-[34px] bg-[#F3F1EB] border-b border-[#CCC8BE] px-3 flex items-center justify-between gap-3">
+        <div class="shrink-0 h-[34px] bg-[#1B1D20] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <div class="flex items-center gap-1.5">
               <span class="micro-label">KEY</span>
@@ -168,7 +168,7 @@
               <button id="btn-transpose-up" class="hw-btn py-0.5 px-1.5 font-mono-tech" title="Transpose All Pitched Notes +1 Semitone">↑</button>
               <button id="btn-transpose-down" class="hw-btn py-0.5 px-1.5 font-mono-tech" title="Transpose All Pitched Notes -1 Semitone">↓</button>
             </div>
-            <div class="w-[1px] h-4 bg-[#CCC8BE]"></div>
+            <div class="w-[1px] h-4 bg-[#2C2F35]"></div>
             <div class="flex items-center gap-1">
               <span class="micro-label mr-1">DRAW DUR</span>
               <button data-dur="1920" class="dur-btn hw-btn font-mono-tech py-0.5 px-1.5">1/1</button>
@@ -179,31 +179,31 @@
           </div>
 
           <div class="flex items-center gap-3">
-            <span id="score-hover-readout" class="hidden xl:inline font-mono-tech text-[10px] text-[#5C5850] min-w-[116px] text-right"></span>
-            <div class="hidden md:flex items-center gap-2.5 text-[10px] text-[#5C5850]">
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#26588A]"></span>Chord Tone</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#191816]"></span>Passing</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full border border-[#B56E10] bg-[#FCFBF7]"></span>Tension</span>
+            <span id="score-hover-readout" class="hidden xl:inline font-mono-tech text-[10px] text-[#9A958B] min-w-[116px] text-right"></span>
+            <div class="hidden md:flex items-center gap-2.5 text-[10px] text-[#9A958B]">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#5A9BD4]"></span>Chord Tone</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#E8E4DA]"></span>Passing</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full border border-[#E5A23A] bg-[#17191C]"></span>Tension</span>
             </div>
             <button id="btn-mentor-overlay" class="hw-btn active py-0.5" title="Toggle Mentor Notehead Color-Coding">MENTOR OVERLAY: ON</button>
           </div>
         </div>
 
-        <!-- Archival Paper Score Container -->
+        <!-- Dark Slate Manuscript Score Container -->
         <div class="flex-1 overflow-auto p-3 flex flex-col gap-2">
           <!-- Aligned 4-Bar Chord Track -->
-          <div class="grid grid-cols-[120px_1fr] gap-0 border border-[#B8B3A7] bg-[#F3F1EB] rounded-[2px] min-w-[820px]">
-            <div class="px-2.5 py-1.5 border-r border-[#CCC8BE] flex flex-col justify-center">
+          <div class="grid grid-cols-[120px_1fr] gap-0 border border-[#3B3F47] bg-[#1B1D20] rounded-[2px] min-w-[820px]">
+            <div class="px-2.5 py-1.5 border-r border-[#2C2F35] flex flex-col justify-center">
               <span class="micro-label">CHORD TRACK</span>
-              <span class="text-[10px] text-[#5C5850]">Click bar to voice</span>
+              <span class="text-[10px] text-[#9A958B]">Click bar to voice</span>
             </div>
-            <div id="chord-track" class="grid grid-cols-4 divide-x divide-[#CCC8BE]"></div>
+            <div id="chord-track" class="grid grid-cols-4 divide-x divide-[#2C2F35]"></div>
           </div>
 
-          <!-- Archival Manuscript Paper + Left Lane Controls -->
-          <div class="grid grid-cols-[120px_1fr] border border-[#B8B3A7] bg-[#FCFBF7] rounded-[2px] min-w-[820px]">
-            <div id="lane-headers" class="bg-[#F3F1EB] border-r border-[#CCC8BE] flex flex-col divide-y divide-[#CCC8BE]"></div>
-            <div class="relative bg-[#FCFBF7]">
+          <!-- Dark Slate Score + Left Lane Controls -->
+          <div class="grid grid-cols-[120px_1fr] border border-[#3B3F47] bg-[#17191C] rounded-[2px] min-w-[820px]">
+            <div id="lane-headers" class="bg-[#1B1D20] border-r border-[#2C2F35] flex flex-col divide-y divide-[#2C2F35]"></div>
+            <div class="relative bg-[#17191C]">
               <svg id="score-svg" viewBox="0 0 920 400" class="w-full h-auto block cursor-crosshair"></svg>
             </div>
           </div>
@@ -211,15 +211,15 @@
       </section>
 
       <!-- VIEW 2: SOUND LAB STAGE -->
-      <section id="stage-soundlab" class="hidden flex-1 flex-col min-h-0 overflow-auto p-3 gap-3 bg-[#EAE7E0]">
+      <section id="stage-soundlab" class="hidden flex-1 flex-col min-h-0 overflow-auto p-3 gap-3 bg-[#141517]">
         <!-- Target Lane Selector & Patch Presets -->
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#F3F1EB] border border-[#B8B3A7] rounded-[2px] px-3 py-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] px-3 py-2">
           <div class="flex items-center gap-2">
             <span class="micro-label">SYNTH TARGET</span>
             <button data-sl-lane="melody" class="sl-lane-btn hw-btn active">MELODY</button>
             <button data-sl-lane="harmony" class="sl-lane-btn hw-btn">HARMONY</button>
             <button data-sl-lane="bass" class="sl-lane-btn hw-btn">BASS</button>
-            <div class="w-[1px] h-4 bg-[#CCC8BE] mx-1"></div>
+            <div class="w-[1px] h-4 bg-[#2C2F35] mx-1"></div>
             <span class="micro-label">PRESET</span>
             <select id="synth-preset" class="hw-select">
               <option value="">Load Preset…</option>
@@ -227,7 +227,7 @@
             <button id="btn-reset-patch" class="hw-btn py-0.5 text-[10px]" title="Reset current lane synth patch to default">Reset</button>
           </div>
           <div class="flex items-center gap-2">
-            <span class="hidden lg:inline font-mono-tech text-[10px] text-[#5C5850]">Keys A–K to audition</span>
+            <span class="hidden lg:inline font-mono-tech text-[10px] text-[#9A958B]">Keys A–K to audition</span>
             <button id="btn-audition-synth" class="hw-btn primary-active">AUDITION NOTE</button>
           </div>
         </div>
@@ -253,52 +253,52 @@
         <!-- Bottom: Perceptual XY Pad + Macros | 4-Block Learning Synth -->
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 flex-1 min-h-0">
           <!-- Perceptual Abstraction Layer -->
-          <div class="xl:col-span-5 bg-[#F3F1EB] border border-[#B8B3A7] rounded-[2px] p-3 flex flex-col gap-3">
-            <div class="flex items-center justify-between border-b border-[#CCC8BE] pb-1.5">
-              <span class="micro-label text-[#191816]">PERCEPTUAL CONTROL LAYER</span>
-              <span class="font-mono-tech text-[10px] text-[#5C5850]">ONE-TO-MANY</span>
+          <div class="xl:col-span-5 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] p-3 flex flex-col gap-3">
+            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1.5">
+              <span class="micro-label text-[#E8E4DA]">PERCEPTUAL CONTROL LAYER</span>
+              <span class="font-mono-tech text-[10px] text-[#9A958B]">ONE-TO-MANY</span>
             </div>
 
             <div id="xy-pad" class="xy-well relative w-full h-[155px] cursor-crosshair touch-none">
               <span class="absolute top-1.5 left-2 font-mono-tech text-[9px] uppercase text-[#9E9A90] pointer-events-none">TIGHT / PUNCHY ↑</span>
               <span class="absolute bottom-1.5 left-2 font-mono-tech text-[9px] uppercase text-[#9E9A90] pointer-events-none">LUSH / SOFT ↓</span>
-              <span class="absolute bottom-1.5 right-2 font-mono-tech text-[9px] uppercase text-[#E59B38] pointer-events-none">BRIGHT →</span>
-              <div id="xy-cross-v" class="absolute top-0 bottom-0 w-[1px] bg-[#E59B38]/35 pointer-events-none" style="left:60%"></div>
-              <div id="xy-cross-h" class="absolute left-0 right-0 h-[1px] bg-[#E59B38]/35 pointer-events-none" style="top:45%"></div>
-              <div id="xy-cursor" class="absolute w-3.5 h-3.5 -ml-[7px] -mt-[7px] rounded-[2px] bg-[#CF4627] border border-[#FCFBF7] pointer-events-none" style="left:60%; top:45%;"></div>
+              <span class="absolute bottom-1.5 right-2 font-mono-tech text-[9px] uppercase text-[#F0A943] pointer-events-none">BRIGHT →</span>
+              <div id="xy-cross-v" class="absolute top-0 bottom-0 w-[1px] bg-[#F0A943]/35 pointer-events-none" style="left:60%"></div>
+              <div id="xy-cross-h" class="absolute left-0 right-0 h-[1px] bg-[#F0A943]/35 pointer-events-none" style="top:45%"></div>
+              <div id="xy-cursor" class="absolute w-3.5 h-3.5 -ml-[7px] -mt-[7px] rounded-[2px] bg-[#E05A3A] border border-[#FCFBF7] pointer-events-none" style="left:60%; top:45%;"></div>
             </div>
 
             <div class="grid grid-cols-2 gap-2.5">
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2">
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
                 <div class="flex justify-between mb-1"><span class="micro-label">WARMTH</span><span id="val-warmth" class="font-mono-tech text-[11px]">35%</span></div>
                 <input id="macro-warmth" type="range" min="0" max="100" value="35" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2">
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
                 <div class="flex justify-between mb-1"><span class="micro-label">MOTION</span><span id="val-motion" class="font-mono-tech text-[11px]">20%</span></div>
                 <input id="macro-motion" type="range" min="0" max="100" value="20" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2">
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
                 <div class="flex justify-between mb-1"><span class="micro-label">SPACE (LANE)</span><span id="val-space" class="font-mono-tech text-[11px]">28%</span></div>
                 <input id="macro-space" type="range" min="0" max="100" value="28" class="hw-slider w-full" />
               </div>
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2">
-                <div class="flex justify-between mb-1"><span class="micro-label">SIDECHAIN</span><span id="val-sidechain" class="font-mono-tech text-[11px] text-[#CF4627]">35%</span></div>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2">
+                <div class="flex justify-between mb-1"><span class="micro-label">SIDECHAIN</span><span id="val-sidechain" class="font-mono-tech text-[11px] text-[#E05A3A]">35%</span></div>
                 <input id="macro-sidechain" type="range" min="0" max="100" value="35" class="hw-slider vermilion w-full" />
               </div>
             </div>
           </div>
 
           <!-- 4-Block Learning Synth -->
-          <div class="xl:col-span-7 bg-[#F3F1EB] border border-[#B8B3A7] rounded-[2px] p-3 flex flex-col gap-3">
-            <div class="flex items-center justify-between border-b border-[#CCC8BE] pb-1.5">
-              <span class="micro-label text-[#191816]">4-BLOCK LEARNING SYNTHESIZER</span>
-              <span class="font-mono-tech text-[10px] text-[#5C5850]">OSC → FILTER → AMP ENV → LFO</span>
+          <div class="xl:col-span-7 bg-[#1B1D20] border border-[#3B3F47] rounded-[2px] p-3 flex flex-col gap-3">
+            <div class="flex items-center justify-between border-b border-[#2C2F35] pb-1.5">
+              <span class="micro-label text-[#E8E4DA]">4-BLOCK LEARNING SYNTHESIZER</span>
+              <span class="font-mono-tech text-[10px] text-[#9A958B]">OSC → FILTER → AMP ENV → LFO</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
               <!-- Block 1: Oscillator -->
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2.5 flex flex-col gap-2.5">
-                <span class="micro-label text-[#191816]">01 · OSCILLATOR</span>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2.5">
+                <span class="micro-label text-[#E8E4DA]">01 · OSCILLATOR</span>
                 <div class="grid grid-cols-4 gap-1" id="wave-selector">
                   <button data-wave="sine" class="wave-btn hw-btn py-1.5" title="Sine">
                     <svg class="w-4 h-3" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6C4 0 7 0 10 6C13 12 16 12 19 6" /></svg>
@@ -320,8 +320,8 @@
               </div>
 
               <!-- Block 2: Filter -->
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2.5 flex flex-col gap-2.5">
-                <span class="micro-label text-[#191816]">02 · LOW-PASS FILTER</span>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2.5">
+                <span class="micro-label text-[#E8E4DA]">02 · LOW-PASS FILTER</span>
                 <div>
                   <div class="flex justify-between mb-1"><span class="micro-label">CUTOFF</span><span id="val-cutoff" class="font-mono-tech text-[11px]">2800 Hz</span></div>
                   <input id="synth-cutoff" type="range" min="180" max="12000" value="2800" class="hw-slider w-full" />
@@ -333,35 +333,35 @@
               </div>
 
               <!-- Block 3: ADSR Envelope + Live SVG Curve -->
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2.5 flex flex-col gap-2">
-                <span class="micro-label text-[#191816]">03 · AMP ENVELOPE (ADSR)</span>
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2">
+                <span class="micro-label text-[#E8E4DA]">03 · AMP ENVELOPE (ADSR)</span>
                 <div class="hw-well h-[44px] px-1 py-1">
                   <svg id="adsr-svg" viewBox="0 0 180 36" class="w-full h-full"></svg>
                 </div>
                 <div class="grid grid-cols-2 gap-x-2.5 gap-y-1">
                   <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#5C5850]">ATT</span><span id="val-att" class="font-mono-tech text-[10px]">0.02s</span></div>
+                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">ATT</span><span id="val-att" class="font-mono-tech text-[10px]">0.02s</span></div>
                     <input id="synth-att" type="range" min="0.005" max="0.45" step="0.005" value="0.02" class="hw-slider w-full" />
                   </div>
                   <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#5C5850]">DEC</span><span id="val-dec" class="font-mono-tech text-[10px]">0.25s</span></div>
+                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">DEC</span><span id="val-dec" class="font-mono-tech text-[10px]">0.25s</span></div>
                     <input id="synth-dec" type="range" min="0.05" max="1.0" step="0.01" value="0.25" class="hw-slider w-full" />
                   </div>
                   <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#5C5850]">SUS</span><span id="val-sus" class="font-mono-tech text-[10px]">0.50</span></div>
+                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">SUS</span><span id="val-sus" class="font-mono-tech text-[10px]">0.50</span></div>
                     <input id="synth-sus" type="range" min="0.05" max="1.0" step="0.01" value="0.50" class="hw-slider w-full" />
                   </div>
                   <div>
-                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#5C5850]">REL</span><span id="val-rel" class="font-mono-tech text-[10px]">0.35s</span></div>
+                    <div class="flex justify-between"><span class="text-[9px] font-semibold text-[#9A958B]">REL</span><span id="val-rel" class="font-mono-tech text-[10px]">0.35s</span></div>
                     <input id="synth-rel" type="range" min="0.05" max="1.2" step="0.01" value="0.35" class="hw-slider w-full" />
                   </div>
                 </div>
               </div>
 
               <!-- Block 4: LFO -->
-              <div class="bg-[#EAE7E0] border border-[#CCC8BE] rounded-[2px] p-2.5 flex flex-col gap-2">
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[2px] p-2.5 flex flex-col gap-2">
                 <div class="flex items-center justify-between gap-1">
-                  <span class="micro-label text-[#191816]">04 · LFO MOD</span>
+                  <span class="micro-label text-[#E8E4DA]">04 · LFO MOD</span>
                   <div class="flex items-center gap-1">
                     <select id="synth-lfo-wave" class="hw-select text-[10px] py-0.5" title="LFO Waveform">
                       <option value="sine">Sine</option>
@@ -394,7 +394,7 @@
     <!-- =========================================================================
          RIGHT 300PX CONTEXT INSPECTOR
          ========================================================================= -->
-    <aside class="w-[300px] shrink-0 bg-[#F3F1EB] border-l border-[#B8B3A7] flex flex-col overflow-y-auto divide-y divide-[#CCC8BE]">
+    <aside class="w-[300px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col overflow-y-auto divide-y divide-[#2C2F35]">
       <!-- Section 1: Mood Blueprints -->
       <div class="p-3 flex flex-col gap-2">
         <span class="micro-label">MOOD BLUEPRINTS</span>
@@ -410,12 +410,12 @@
       <div class="p-3 flex flex-col gap-2.5">
         <div class="flex items-center justify-between">
           <span class="micro-label">CHORD INSPECTOR · BAR <span id="insp-bar-num">1</span></span>
-          <span id="insp-roman" class="font-editorial font-semibold text-[13px] text-[#26588A]">I</span>
+          <span id="insp-roman" class="font-editorial font-semibold text-[13px] text-[#5A9BD4]">I</span>
         </div>
 
         <div class="grid grid-cols-2 gap-1.5">
           <div>
-            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#5C5850] mb-1">ROOT</label>
+            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">ROOT</label>
             <select id="insp-root" class="hw-select w-full">
               <option value="C">C</option><option value="C#">C#</option><option value="D">D</option>
               <option value="Eb">Eb</option><option value="E">E</option><option value="F">F</option>
@@ -424,7 +424,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#5C5850] mb-1">QUALITY</label>
+            <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">QUALITY</label>
             <select id="insp-quality" class="hw-select w-full">
               <option value="maj">Major</option>
               <option value="min">Minor</option>
@@ -439,7 +439,7 @@
         </div>
 
         <div>
-          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#5C5850] mb-1">VOICING LAYOUT</label>
+          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">VOICING LAYOUT</label>
           <div class="grid grid-cols-4 gap-1" id="insp-voicing">
             <button data-voicing="close" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Close</button>
             <button data-voicing="open" class="voicing-btn hw-btn px-1 py-1 text-[10px]">Open</button>
@@ -449,7 +449,7 @@
         </div>
 
         <div>
-          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#5C5850] mb-1">INVERSION</label>
+          <label class="block text-[9px] font-semibold uppercase tracking-wider text-[#9A958B] mb-1">INVERSION</label>
           <div class="grid grid-cols-4 gap-1" id="insp-inversion">
             <button data-inv="0" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">0</button>
             <button data-inv="1" class="inv-btn hw-btn px-1 py-1 text-[10px] font-mono-tech">1st</button>
@@ -460,7 +460,7 @@
 
         <div>
           <div class="flex justify-between mb-1">
-            <span class="text-[9px] font-semibold uppercase tracking-wider text-[#5C5850]">STRUM OFFSET</span>
+            <span class="text-[9px] font-semibold uppercase tracking-wider text-[#9A958B]">STRUM OFFSET</span>
             <span id="val-strum" class="font-mono-tech text-[10px]">18 ms</span>
           </div>
           <input id="insp-strum" type="range" min="0" max="40" value="18" class="hw-slider w-full" />
@@ -483,8 +483,8 @@
       <!-- Section 4: Real-Time Compositional Mentor Linter -->
       <div class="p-3 flex flex-col gap-2 flex-1">
         <div class="flex items-center justify-between">
-          <span class="micro-label text-[#191816]">SCORE LINTER</span>
-          <span id="linter-count" class="font-mono-tech text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[#EAE7E0] border border-[#CCC8BE]">0</span>
+          <span class="micro-label text-[#E8E4DA]">SCORE LINTER</span>
+          <span id="linter-count" class="font-mono-tech text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[#141517] border border-[#2C2F35]">0</span>
         </div>
         <div id="linter-list" class="flex flex-col gap-1.5"></div>
       </div>
@@ -494,13 +494,13 @@
   <!-- =========================================================================
        BOTTOM 228PX DOCKED HARDWARE DRAWER (16-STEP GRID | PIANO ROLL)
        ========================================================================= -->
-  <footer class="h-[228px] shrink-0 bg-[#E2DFD7] border-t border-[#B8B3A7] flex flex-col overflow-hidden">
+  <footer class="h-[228px] shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
     <!-- Drawer Header Bar -->
-    <div class="h-[34px] shrink-0 bg-[#EAE7E0] border-b border-[#CCC8BE] px-3 flex items-center justify-between gap-3">
+    <div class="h-[34px] shrink-0 bg-[#141517] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
-        <div class="flex bg-[#D6D2C9] p-[2px] border border-[#B8B3A7] rounded-[2px]">
-          <button id="drawer-tab-grid" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] bg-[#191816] text-[#FCFBF7] cursor-pointer">16-STEP GRID</button>
-          <button id="drawer-tab-pr" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] text-[#5C5850] hover:text-[#191816] cursor-pointer">PIANO ROLL</button>
+        <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[2px]">
+          <button id="drawer-tab-grid" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] bg-[#E8E4DA] text-[#141517] cursor-pointer">16-STEP GRID</button>
+          <button id="drawer-tab-pr" class="px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] text-[#9A958B] hover:text-[#E8E4DA] cursor-pointer">PIANO ROLL</button>
         </div>
 
         <!-- Bar Scope Selector (Step Grid) -->
@@ -528,24 +528,24 @@
           <input id="input-swing" type="range" min="0" max="60" value="12" class="hw-slider w-[76px]" />
           <span id="val-swing-drawer" class="font-mono-tech text-[11px] w-[28px] text-right">12%</span>
         </div>
-        <div class="w-[1px] h-4 bg-[#B8B3A7]"></div>
-        <button id="btn-gen-fill" class="hw-btn py-0.5 text-[#CF4627] border-[#CF4627]/50">GEN BAR-4 FILL</button>
-        <span class="hidden xl:inline text-[10px] text-[#5C5850]">Click: Toggle · Drag Vert: Velocity · Right-Click: Ghost (g)</span>
+        <div class="w-[1px] h-4 bg-[#2C2F35]"></div>
+        <button id="btn-gen-fill" class="hw-btn py-0.5 text-[#E05A3A] border-[#E05A3A]/55">GEN BAR-4 FILL</button>
+        <span class="hidden xl:inline text-[10px] text-[#9A958B]">Click: Toggle · Drag Vert: Velocity · Right-Click: Ghost (g)</span>
       </div>
 
       <!-- Right Controls: Piano Roll -->
       <div id="pr-extra-controls" class="hidden items-center gap-3">
-        <span class="text-[10px] text-[#5C5850]">Click: Add/Remove · Drag Right Edge: Resize Duration · Shaded Rows: In Key</span>
+        <span class="text-[10px] text-[#9A958B]">Click: Add/Remove · Drag Right Edge: Resize Duration · Shaded Rows: In Key</span>
       </div>
     </div>
 
     <!-- Drawer Body: 16-Step Hardware Sequencer Deck -->
-    <div id="panel-grid" class="flex-1 p-2.5 bg-[#18191B] overflow-x-auto flex flex-col justify-center">
+    <div id="panel-grid" class="flex-1 p-2.5 bg-[#0D0E10] overflow-x-auto flex flex-col justify-center">
       <div id="step-sequencer" class="min-w-[780px] flex flex-col gap-1.5"></div>
     </div>
 
     <!-- Drawer Body: Architectural 4-Bar Piano Roll (16th-Note Resolution) -->
-    <div id="panel-pr" class="hidden flex-1 bg-[#FCFBF7] overflow-auto relative">
+    <div id="panel-pr" class="hidden flex-1 bg-[#17191C] overflow-auto relative">
       <div id="pianoroll-container" class="relative min-w-[960px]"></div>
     </div>
   </footer>

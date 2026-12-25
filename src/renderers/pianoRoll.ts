@@ -10,15 +10,15 @@ const KEY_COL_W = 44;
 const ROW_H = 14;
 
 const LANE_COLORS: Record<PitchedRole, string> = {
-  melody: '#26588A',
-  harmony: '#B56E10',
-  bass: '#2A6A58',
+  melody: '#5A9BD4',
+  harmony: '#E5A23A',
+  bass: '#4FA88B',
 };
 
 const LANE_GHOST_COLORS: Record<PitchedRole, string> = {
-  melody: 'rgba(38, 88, 138, 0.20)',
-  harmony: 'rgba(181, 110, 16, 0.18)',
-  bass: 'rgba(42, 106, 88, 0.22)',
+  melody: 'rgba(90, 155, 212, 0.22)',
+  harmony: 'rgba(229, 162, 58, 0.20)',
+  bass: 'rgba(79, 168, 139, 0.22)',
 };
 
 export function syncPrLaneButtons(): void {
@@ -38,9 +38,9 @@ export function renderPianoRoll(onChange: () => void): void {
   for (let m = MAX_MIDI; m >= MIN_MIDI; m--) rows.push(m);
 
   // Header ruler showing Bar numbers
-  let html = `<div class="sticky top-0 z-10 flex border-b border-[#B8B3A7] bg-[#EAE7E0] h-[18px] text-[9px] font-mono-tech text-[#5C5850]">
-    <div style="width:${KEY_COL_W}px" class="shrink-0 border-r border-[#B8B3A7] flex items-center justify-center font-semibold">NOTE</div>
-    <div class="flex-1 grid grid-cols-4 divide-x divide-[#B8B3A7]">
+  let html = `<div class="sticky top-0 z-10 flex border-b border-[#3B3F47] bg-[#101113] h-[18px] text-[9px] font-mono-tech text-[#9A958B]">
+    <div style="width:${KEY_COL_W}px" class="shrink-0 border-r border-[#3B3F47] flex items-center justify-center font-semibold">NOTE</div>
+    <div class="flex-1 grid grid-cols-4 divide-x divide-[#3B3F47]">
       ${[1, 2, 3, 4].map((b) => `<div class="px-1.5 flex items-center">BAR ${b}</div>`).join('')}
     </div>
   </div>`;
@@ -50,22 +50,22 @@ export function renderPianoRoll(onChange: () => void): void {
     const isBlack = [1, 3, 6, 8, 10].includes(midi % 12);
     const inKey = isPitchInKey(midi, state.keyMode);
     const isC = midi % 12 === 0;
-    const rowBg = inKey ? (isBlack ? '#ECE9E1' : '#FCFBF7') : '#E4E0D8';
-    const keyBg = isBlack ? 'bg-[#D6D2C9] text-[#5C5850]' : isC ? 'bg-[#EAE7E0] text-[#191816] font-semibold' : 'bg-[#F3F1EB] text-[#191816]';
+    const rowBg = inKey ? (isBlack ? '#1A1D21' : '#1E2126') : '#131518';
+    const keyBg = isBlack ? 'bg-[#121417] text-[#7D7870]' : isC ? 'bg-[#25282E] text-[#E8E4DA] font-semibold' : 'bg-[#1B1D20] text-[#D8D4CA]';
 
-    html += `<div class="flex border-b ${isC ? 'border-b-[#B8B3A7]' : 'border-b-[#E2DFD7]'} relative" style="height:${ROW_H}px">
-      <div data-key-midi="${midi}" style="width:${KEY_COL_W}px" class="pr-key shrink-0 font-mono-tech text-[9px] px-1 flex items-center justify-end border-r border-[#B8B3A7] cursor-pointer hover:bg-[#DDD9CE] ${keyBg}">${midiToName(midi, scale.preferFlats)}</div>
+    html += `<div class="flex border-b ${isC ? 'border-b-[#3B3F47]' : 'border-b-[#25282E]'} relative" style="height:${ROW_H}px">
+      <div data-key-midi="${midi}" style="width:${KEY_COL_W}px" class="pr-key shrink-0 font-mono-tech text-[9px] px-1 flex items-center justify-end border-r border-[#3B3F47] cursor-pointer hover:bg-[#2C3038] ${keyBg}">${midiToName(midi, scale.preferFlats)}</div>
       <div class="pr-row-lane relative flex-1" data-pr-midi="${midi}" style="background:${rowBg}">
         <div class="grid h-full" style="grid-template-columns: repeat(${TOTAL_STEPS}, minmax(0, 1fr))">
           ${Array.from({ length: TOTAL_STEPS })
             .map((_, slot) => {
               const borderClass =
                 slot % 16 === 15
-                  ? 'border-r-[#9E988B]'
+                  ? 'border-r-[#494E58]'
                   : slot % 4 === 3
-                    ? 'border-r-[#CCC8BE]'
-                    : 'border-r-[#EAE7E0]';
-              return `<div data-prs="${slot}" class="border-r ${borderClass} h-full hover:bg-black/5"></div>`;
+                    ? 'border-r-[#32363E]'
+                    : 'border-r-[#23262B]';
+              return `<div data-prs="${slot}" class="border-r ${borderClass} h-full hover:bg-white/5"></div>`;
             })
             .join('')}
         </div>`;
@@ -97,7 +97,7 @@ export function renderPianoRoll(onChange: () => void): void {
   });
 
   // Live moving playhead line
-  html += `<div id="pr-playhead" class="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-[#CF4627] opacity-0" style="left:${KEY_COL_W}px;"></div>`;
+  html += `<div id="pr-playhead" class="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-[#E05A3A] opacity-0" style="left:${KEY_COL_W}px;"></div>`;
 
   container.innerHTML = html;
 

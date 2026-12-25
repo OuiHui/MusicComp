@@ -66,7 +66,7 @@ export function bindTransportEvents(onChange: () => void): void {
     const lbl = document.getElementById('label-timing');
     const dot = document.getElementById('dot-timing');
     if (lbl) lbl.textContent = state.timingMode === 'expressive' ? 'EXPRESSIVE' : 'ZERO-DELAY';
-    if (dot) dot.style.backgroundColor = state.timingMode === 'expressive' ? '#2A6A58' : '#26588A';
+    if (dot) dot.style.backgroundColor = state.timingMode === 'expressive' ? '#4FA88B' : '#5A9BD4';
   });
 
   document.getElementById('btn-undo')?.addEventListener('click', () => {

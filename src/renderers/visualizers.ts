@@ -36,9 +36,9 @@ export function drawSoundLabMeters(): void {
   const { ctx: fCtx, w: fw, h: fh } = fPrep;
 
   // Clear matte graphite wells
-  sCtx.fillStyle = '#18191B';
+  sCtx.fillStyle = '#0D0E10';
   sCtx.fillRect(0, 0, sw, sh);
-  fCtx.fillStyle = '#18191B';
+  fCtx.fillStyle = '#0D0E10';
   fCtx.fillRect(0, 0, fw, fh);
 
   // Subtle oscilloscope graticule
@@ -110,8 +110,8 @@ export function drawPeakMeter(): void {
     const threshold = (i + 1) / segs;
     const lit = smoothedPeak >= threshold - 0.08;
     ctx.fillStyle = lit
-      ? (i >= 7 ? '#CF4627' : i >= 5 ? '#E59B38' : '#58A389')
-      : '#2B2E33';
+      ? (i >= 7 ? '#E05A3A' : i >= 5 ? '#F0A943' : '#4FA88B')
+      : '#23262B';
     ctx.fillRect(i * (sw + 1.5), 1.5, sw, h - 3);
   }
 }

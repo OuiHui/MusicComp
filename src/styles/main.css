@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --chassis: #EAE7E0;
-  --chassis-deep: #E2DFD7;
-  --panel: #F3F1EB;
-  --paper: #FCFBF7;
-  --ink: #191816;
-  --ink-muted: #5C5850;
-  --border: #CCC8BE;
-  --border-strong: #B8B3A7;
-  --vermilion: #CF4627;
-  --cobalt: #26588A;
-  --ochre: #B56E10;
-  --pine: #2A6A58;
-  --well: #18191B;
-  --well-border: #0E0F10;
-  --phosphor: #E59B38;
+  --chassis: #141517;
+  --chassis-deep: #101113;
+  --panel: #1B1D20;
+  --paper: #17191C;
+  --ink: #E8E4DA;
+  --ink-muted: #9A958B;
+  --border: #2C2F35;
+  --border-strong: #3B3F47;
+  --vermilion: #E05A3A;
+  --cobalt: #5A9BD4;
+  --ochre: #E5A23A;
+  --pine: #4FA88B;
+  --well: #0D0E10;
+  --well-border: #070809;
+  --phosphor: #F0A943;
   --ivory-trace: #E8E4DA;
 }
 
@@ -28,6 +28,7 @@ body {
   height: 100%;
   margin: 0;
   padding: 0;
+  color-scheme: dark;
   background-color: var(--chassis);
   color: var(--ink);
   font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -80,25 +81,25 @@ body {
   transition: background-color 0.08s ease, border-color 0.08s ease;
 }
 .hw-btn:hover {
-  background: #FAF8F3;
-  border-color: #9E988B;
+  background: #25282D;
+  border-color: #505560;
 }
 .hw-btn:active {
   background: var(--chassis-deep);
 }
 .hw-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 .hw-btn.active {
   background: var(--ink);
-  color: var(--paper);
+  color: #141517;
   border-color: var(--ink);
 }
 .hw-btn.primary-active {
   background: var(--vermilion);
   color: #FCFBF7;
-  border-color: #A8351B;
+  border-color: #B44126;
 }
 
 /* Hairline Select */
@@ -128,7 +129,7 @@ input[type="range"].hw-slider {
 }
 input[type="range"].hw-slider::-webkit-slider-runnable-track {
   height: 2px;
-  background: var(--border-strong);
+  background: #3B3F47;
   border-radius: 1px;
 }
 input[type="range"].hw-slider::-webkit-slider-thumb {
@@ -137,20 +138,20 @@ input[type="range"].hw-slider::-webkit-slider-thumb {
   width: 10px;
   height: 14px;
   margin-top: -6px;
-  background: var(--ink);
-  border: 1px solid #000;
+  background: var(--ivory-trace);
+  border: 1px solid #070809;
   border-radius: 1px;
 }
 input[type="range"].hw-slider::-moz-range-track {
   height: 2px;
-  background: var(--border-strong);
+  background: #3B3F47;
   border-radius: 1px;
 }
 input[type="range"].hw-slider::-moz-range-thumb {
   width: 10px;
   height: 14px;
-  background: var(--ink);
-  border: 1px solid #000;
+  background: var(--ivory-trace);
+  border: 1px solid #070809;
   border-radius: 1px;
 }
 input[type="range"].hw-slider.vermilion::-webkit-slider-thumb {
@@ -175,7 +176,7 @@ input[type="range"].hw-slider.vermilion::-moz-range-thumb {
   border-radius: 0;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #969083;
+  background: #555B66;
 }
 
 /* Hardware Step Sequencer Pad */

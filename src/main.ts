@@ -59,7 +59,7 @@ function bindGlobalControls(): void {
       document.querySelectorAll<HTMLButtonElement>('.mode-tab').forEach((b) => {
         const active = b.dataset.mode === state.mode;
         b.className = `mode-tab px-2.5 py-1 text-[11px] font-semibold tracking-wide rounded-[1px] cursor-pointer ${
-          active ? 'bg-[#191816] text-[#FCFBF7]' : 'text-[#5C5850] hover:text-[#191816]'
+          active ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#9A958B] hover:text-[#E8E4DA]'
         }`;
       });
       document.getElementById('stage-score')?.classList.toggle('hidden', state.mode === 'soundlab');
@@ -127,12 +127,12 @@ function bindGlobalControls(): void {
 
     if (tabGrid) {
       tabGrid.className = `px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] cursor-pointer ${
-        isGrid ? 'bg-[#191816] text-[#FCFBF7]' : 'text-[#5C5850] hover:text-[#191816]'
+        isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#9A958B] hover:text-[#E8E4DA]'
       }`;
     }
     if (tabPr) {
       tabPr.className = `px-2.5 py-0.5 text-[10px] font-semibold tracking-wider rounded-[1px] cursor-pointer ${
-        !isGrid ? 'bg-[#191816] text-[#FCFBF7]' : 'text-[#5C5850] hover:text-[#191816]'
+        !isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#9A958B] hover:text-[#E8E4DA]'
       }`;
     }
     if (!isGrid) renderPianoRoll(renderAll);
