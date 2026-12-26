@@ -384,6 +384,13 @@
     background: #5A9BD4;
     color: #FCFBF7;
   }
+  .mini-key-white.is-oor {
+    background: #484642;
+    color: #9A958B;
+  }
+  .mini-key-white.is-oor:hover {
+    background: #57544E;
+  }
   .mini-key-black {
     position: absolute;
     top: 0;
@@ -415,6 +422,195 @@
   .mini-key-black.is-down {
     background: #E05A3A;
     color: #FCFBF7;
+  }
+  .mini-key-black.is-oor {
+    background: #25262A;
+    opacity: 0.55;
+  }
+
+  /* Compact Instrument Picker in Compose Lane Headers */
+  .lane-inst-select {
+    width: 100%;
+    background: #141517;
+    border: 1px solid #30343C;
+    border-radius: 2px;
+    color: #E8E4DA;
+    font-size: 9.8px;
+    font-weight: 500;
+    padding: 2px 4px;
+    outline: none;
+    cursor: pointer;
+  }
+  .lane-inst-select:hover {
+    border-color: #4D5360;
+  }
+  .lane-inst-select:focus {
+    border-color: var(--cobalt);
+  }
+
+  /* Sound Lab Instrument Range Visualizer Bar (A0..C8) */
+  .range-bar-track {
+    position: relative;
+    height: 22px;
+    background: #0D0E10;
+    border: 1px solid #070809;
+    border-radius: 3px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .range-bar-playable {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 2px;
+    background: rgba(90, 155, 212, 0.28);
+    border: 1px solid rgba(90, 155, 212, 0.55);
+  }
+  .range-bar-sweet {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 1.5px;
+    background: rgba(79, 168, 139, 0.55);
+  }
+  .range-bar-oct {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid rgba(232, 228, 218, 0.12);
+    pointer-events: none;
+  }
+  .range-bar-oct-lbl {
+    position: absolute;
+    bottom: 1px;
+    left: 2px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 7.5px;
+    color: rgba(232, 228, 218, 0.42);
+    pointer-events: none;
+  }
+  .range-bar-note {
+    position: absolute;
+    top: 50%;
+    width: 4px;
+    height: 12px;
+    margin-left: -2px;
+    margin-top: -6px;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .range-bar-note.in-range {
+    background: #FCFBF7;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+  }
+  .range-bar-note.out-range {
+    background: #E05A3A;
+    box-shadow: 0 0 4px rgba(224, 90, 58, 0.85);
+  }
+
+  /* Piano Roll Out-of-Range Row Hatch */
+  .pr-row-oor {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(16, 17, 20, 0.72),
+      rgba(16, 17, 20, 0.72) 5px,
+      rgba(44, 30, 28, 0.42) 5px,
+      rgba(44, 30, 28, 0.42) 10px
+    ) !important;
+  }
+  .pr-key-oor {
+    opacity: 0.48;
+  }
+  .pr-key-sweet {
+    box-shadow: inset 3px 0 0 #4FA88B;
+  }
+
+  /* Mixer Console Channel Strips */
+  .mixer-strip {
+    width: 178px;
+    flex-shrink: 0;
+    background: #1B1D20;
+    border: 1px solid #30343C;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mx-mini-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 8.5px;
+    font-family: 'IBM Plex Mono', monospace;
+    color: #A6A196;
+  }
+  .mx-mini-row > span:first-child {
+    width: 24px;
+    flex-shrink: 0;
+  }
+  .mx-mini-row .mx-val {
+    width: 30px;
+    text-align: right;
+    color: #D8D4CA;
+    flex-shrink: 0;
+  }
+  .vu-well {
+    width: 9px;
+    height: 100%;
+    min-height: 60px;
+    background: #0A0B0D;
+    border: 1px solid #24272D;
+    border-radius: 2px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .vu-fill {
+    width: 100%;
+    background: #4FA88B;
+    transition: height 0.06s linear;
+  }
+
+  /* Record Arm Pulse */
+  .hw-btn.rec-armed {
+    background: #5C1F18;
+    color: #FFD1C7;
+    border-color: #E05A3A;
+    animation: guide-pulse 1.1s ease-in-out infinite;
+  }
+
+  /* Velocity Lane in Piano Roll */
+  .vel-lane-bar {
+    position: absolute;
+    bottom: 0;
+    width: 6px;
+    margin-left: -3px;
+    border-radius: 1px 1px 0 0;
+    background: #5A9BD4;
+    cursor: ns-resize;
+    opacity: 0.85;
+  }
+  .vel-lane-bar:hover {
+    opacity: 1;
+    filter: brightness(1.2);
+  }
+
+  /* Compact Drawbar Slider */
+  .drawbar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 8.5px;
+    color: #A6A196;
+  }
+  .drawbar-col input[type="range"] {
+    width: 44px;
+    height: 14px;
+    transform: rotate(-90deg);
+    margin: 18px -12px;
   }
 
   /* First-Visit Quick Start Steps */

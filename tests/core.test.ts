@@ -1,23 +1,101 @@
 import { describe, expect, it } from 'vitest';
+import { encodeWavBytes, getDelaySeconds } from '../src/audio/synthVoices';
 import { BAR_TICKS, PPQ } from '../src/core/constants';
-import { buildMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
+import { generateEuclideanPattern, generateRandomSynthPatch } from '../src/core/grooves';
+import {
+  DEFAULT_INSTRUMENT_IDS,
+  INSTRUMENTS,
+  INSTRUMENT_FAMILIES,
+  fitMidiToRange,
+  formatRangeLabel,
+  getInstrumentById,
+  getOutOfRangeNotes,
+  isMidiInRange,
+  isMidiInSweetSpot,
+} from '../src/core/instruments';
+import { buildMidiBytes, buildMusicXml, parseMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
+import {
+  expandPlaybackBarOrder,
+  getBarDurationTicks,
+  getBarStartTick,
+  getBarTempo,
+  getBarTimeSig,
+  getDynamicVelocityAtTick,
+  getSongTotalTicks,
+  getStepGroupSizes,
+  getTimeSigStepCount,
+} from '../src/core/meter';
 import { runLinter } from '../src/core/linter';
 import {
+  addBars,
+  addChordAtBarBeat,
+  addDynamicMark,
+  addExtraTrack,
+  addHairpin,
+  applyChordProgression,
+  applyEuclideanDrumRow,
   applyLinterFix,
+  buildFullSongArrangement,
   changeProjectKey,
+  copyBar,
+  copyNotes,
   createInitialState,
+  deleteBarAt,
   deleteNotesByIds,
+  duplicateBarRange,
+  duplicateNotes,
+  fitTrackNotesToRange,
+  getAllTracks,
+  getChordsForBar,
+  getLoopRange,
+  getTotalBars,
+  getTrackArp,
+  getTrackKey,
+  getTrackMixer,
+  harmonizeSelectedNotes,
+  humanizeTrackNotes,
+  insertBarAt,
   invertMelody,
+  legatoTrackNotes,
   loadBlueprintIntoState,
   moveSelectedNotes,
+  pasteBar,
+  pasteNotes,
+  quantizeTrackNotes,
   redo,
+  removeExtraTrack,
+  removeLastBars,
   retrogradeMelody,
   saveSnapshot,
+  scaleSelectedRhythm,
+  scaleSnapTrackNotes,
   serializeState,
+  setBarline,
+  setKeySignatureChange,
+  setLoopRange,
+  setNavMarker,
+  setNoteAccidental,
+  setNoteLyric,
+  setNoteOrnament,
+  setSectionAtBar,
+  setTempoChange,
+  setTimeSignature,
+  setTrackClef,
+  setTrackInstrument,
+  setVolta,
+  shiftTrackOctave,
+  toggleEnharmonicSpelling,
+  toggleNoteArticulation,
+  toggleNoteDot,
+  toggleNoteSlur,
+  toggleNoteTie,
+  toggleNoteTriplet,
+  toggleRepeatStart,
   transposeProject,
   undo,
 } from '../src/core/state';
 import {
+  applyAccidentalToMidi,
   buildChordPitches,
   classifyMelodyNote,
   computeRoman,
@@ -234,5 +312,441 @@ describe('Scale-Step Movement & Multi-Select Operations', () => {
     expect(s.chords[2].root).toBe('F');
     expect(s.chords[2].quality).toBe('maj7'); // vi7 -> VImaj7
     expect(s.tracks.melody.notes[0].pitchMidi % 12).toBe(0); // E (3rd of C) -> C (3rd of Am)
+  });
+});
+
+describe('Instrument Collection & Musical Ranges', () => {
+  it('defines unique instruments across every family with valid MIDI ranges and GM programs', () => {
+    const ids = new Set(INSTRUMENTS.map((i) => i.id));
+    expect(ids.size).toBe(INSTRUMENTS.length);
+    expect(INSTRUMENTS.length).toBeGreaterThanOrEqual(40);
+
+    INSTRUMENT_FAMILIES.forEach((fam) => {
+      expect(INSTRUMENTS.some((i) => i.family === fam.id)).toBe(true);
+    });
+
+    (['melody', 'harmony', 'bass'] as const).forEach((role) => {
+      expect(ids.has(DEFAULT_INSTRUMENT_IDS[role])).toBe(true);
+    });
+
+    INSTRUMENTS.forEach((inst) => {
+      expect(inst.range.minMidi).toBeGreaterThanOrEqual(0);
+      expect(inst.range.minMidi).toBeLessThanOrEqual(inst.range.sweetMinMidi);
+      expect(inst.range.sweetMinMidi).toBeLessThanOrEqual(inst.range.sweetMaxMidi);
+      expect(inst.range.sweetMaxMidi).toBeLessThanOrEqual(inst.range.maxMidi);
+      expect(inst.range.maxMidi).toBeLessThanOrEqual(127);
+      expect(inst.gmProgram).toBeGreaterThanOrEqual(0);
+      expect(inst.gmProgram).toBeLessThanOrEqual(127);
+    });
+  });
+
+  it('checks key reference instrument ranges accurately and formats labels', () => {
+    const piano = getInstrumentById('grand-piano');
+    const violin = getInstrumentById('violin');
+    const piccolo = getInstrumentById('piccolo');
+    const tuba = getInstrumentById('tuba');
+
+    expect(formatRangeLabel(piano)).toBe('A0–C8');
+    expect(formatRangeLabel(violin)).toBe('G3–A7');
+    expect(formatRangeLabel(piccolo)).toBe('D5–C8');
+    expect(formatRangeLabel(tuba)).toBe('D1–F4');
+
+    expect(isMidiInRange(60, violin.range)).toBe(true);
+    expect(isMidiInRange(54, violin.range)).toBe(false);
+    expect(isMidiInSweetSpot(67, violin.range)).toBe(true);
+    expect(isMidiInSweetSpot(100, violin.range)).toBe(false);
+
+    // Octave-preserving fit into range
+    expect(fitMidiToRange(60, piccolo.range)).toBe(84); // C4 -> C6
+    expect(fitMidiToRange(76, tuba.range)).toBe(64);    // E5 -> E4
+  });
+
+  it('supports switching instruments, flagging out-of-range notes, fixing them, and undo/redo', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s); // melody has E4 (64) .. E5 (76)
+
+    // Piccolo starts at D5 (74), so bright melody notes below D5 are out of range
+    setTrackInstrument('melody', 'piccolo', true, s);
+    expect(s.tracks.melody.instrumentId).toBe('piccolo');
+    const piccolo = getInstrumentById('piccolo');
+    const outBefore = getOutOfRangeNotes(s.tracks.melody.notes, piccolo);
+    expect(outBefore.length).toBeGreaterThan(0);
+
+    const issues = runLinter(s);
+    const rangeIssue = issues.find((i) => i.type === 'range' && i.role === 'melody');
+    expect(rangeIssue).toBeDefined();
+
+    applyLinterFix(rangeIssue!, s);
+    expect(getOutOfRangeNotes(s.tracks.melody.notes, piccolo)).toHaveLength(0);
+
+    // Undo restores pre-fix out-of-range notes; second undo restores default instrument
+    expect(undo(s)).toBe(true);
+    expect(getOutOfRangeNotes(s.tracks.melody.notes, piccolo).length).toBe(outBefore.length);
+    expect(undo(s)).toBe(true);
+    expect(s.tracks.melody.instrumentId).toBe(DEFAULT_INSTRUMENT_IDS.melody);
+
+    // Direct helper works and handles narrow ranges safely without looping
+    expect(fitMidiToRange(59, { minMidi: 60, maxMidi: 65, sweetMinMidi: 60, sweetMaxMidi: 65 })).toBe(60);
+    setTrackInstrument('bass', 'deep-sub', true, s);
+    s.tracks.bass.notes.push({ id: 'high-bass', pitchMidi: 64, startTick: 0, durationTicks: 480, velocity: 0.8 });
+    const sub = getInstrumentById('deep-sub');
+    const outBassBefore = getOutOfRangeNotes(s.tracks.bass.notes, sub).length;
+    expect(outBassBefore).toBeGreaterThanOrEqual(1);
+    expect(fitTrackNotesToRange('bass', true, s)).toBe(outBassBefore);
+    expect(getOutOfRangeNotes(s.tracks.bass.notes, sub)).toHaveLength(0);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'high-bass')?.pitchMidi).toBe(40);
+  });
+
+  it('exports General MIDI program changes and round-trips instruments in JSON', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    setTrackInstrument('melody', 'violin', false, s);      // GM 40
+    setTrackInstrument('harmony', 'concert-harp', false, s); // GM 46
+    setTrackInstrument('bass', 'contrabass', false, s);    // GM 43
+
+    const bytes = buildMidiBytes(s);
+    const hasPair = (status: number, program: number): boolean => {
+      for (let i = 0; i < bytes.length - 1; i++) {
+        if (bytes[i] === status && bytes[i + 1] === program) return true;
+      }
+      return false;
+    };
+    expect(hasPair(0xc0, 40)).toBe(true);
+    expect(hasPair(0xc1, 46)).toBe(true);
+    expect(hasPair(0xc2, 43)).toBe(true);
+
+    // JSON round-trip preserves instruments
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.instruments).toEqual({
+      melody: 'violin',
+      harmony: 'concert-harp',
+      bass: 'contrabass',
+    });
+
+    // Legacy JSON without instruments still validates cleanly
+    const legacyObj = JSON.parse(serializeState(s));
+    delete legacyObj.instruments;
+    const legacyValidated = validateProjectJSON(JSON.stringify(legacyObj));
+    expect(legacyValidated.instruments).toBeUndefined();
+  });
+});
+
+describe('Pro DAW: Multi-Bar Arrangement, Extra Layers, Synths, FX & WAV', () => {
+  it('supports expanding beyond 4 bars, duplicating ranges, building 16-bar songs, sections, loop brace, and undo', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(getTotalBars(s)).toBe(4);
+
+    expect(addBars(4, s)).toBe(4);
+    expect(getTotalBars(s)).toBe(8);
+    expect(s.chords).toHaveLength(8);
+
+    const duped = duplicateBarRange(0, 3, s);
+    expect(duped).toBe(4);
+    expect(getTotalBars(s)).toBe(12);
+
+    expect(removeLastBars(4, s)).toBe(4);
+    expect(getTotalBars(s)).toBe(8);
+
+    setSectionAtBar(0, 'Intro', '#5A9BD4', s);
+    setSectionAtBar(4, 'Chorus', '#E05A3A', s);
+    expect(s.sections.some((sec) => sec.name === 'Chorus' && sec.bar === 4)).toBe(true);
+
+    setLoopRange(4, 7, true, s);
+    expect(getLoopRange(s)).toEqual({ startBar: 4, endBar: 7 });
+
+    buildFullSongArrangement(s);
+    expect(getTotalBars(s)).toBe(16);
+    expect(s.sections).toHaveLength(4);
+    expect(s.tracks.melody.notes.some((n) => n.startTick >= 8 * BAR_TICKS)).toBe(true);
+
+    expect(undo(s)).toBe(true);
+    expect(getTotalBars(s)).toBe(8);
+  });
+
+  it('supports copying/pasting bars, chord progression templates, and extra layered tracks in MIDI & linter', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    addBars(4, s);
+
+    expect(applyChordProgression('jazz', 4, s)).toBe(true);
+    expect(s.chords[4].root).toBe('D');
+    expect(s.chords[4].quality).toBe('min7');
+
+    copyBar(4, s);
+    expect(pasteBar(0, s)).toBe(true);
+    expect(s.chords[0].root).toBe('D');
+
+    const extra = addExtraTrack('piccolo', 'PICCOLO LEAD', s);
+    expect(extra).not.toBeNull();
+    const extraKey = getTrackKey(extra!);
+    extra!.notes.push({ id: 'low-picc', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.8 });
+
+    const issues = runLinter(s);
+    const piccIssue = issues.find((i) => i.type === 'range' && i.trackId === extraKey);
+    expect(piccIssue).toBeDefined();
+    applyLinterFix(piccIssue!, s);
+    expect(extra!.notes[0].pitchMidi).toBe(84);
+
+    // Multi-track MIDI export includes 4 base + 1 extra = 5 tracks
+    const midi = buildMidiBytes(s);
+    expect(midi[11]).toBe(5);
+
+    expect(getAllTracks(s)).toHaveLength(5);
+    expect(removeExtraTrack(extraKey, s)).toBe(true);
+    expect(getAllTracks(s)).toHaveLength(4);
+  });
+
+  it('generates Euclidean rhythms and applies pro MIDI transforms accurately', () => {
+    expect(generateEuclideanPattern(4, 16, 0)).toEqual([0, 4, 8, 12]);
+    expect(generateEuclideanPattern(5, 16, 0)).toHaveLength(5);
+    expect(generateEuclideanPattern(3, 8, 1)).toHaveLength(3);
+
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(applyEuclideanDrumRow(37, 5, 16, 0, 0, s)).toBe(5);
+
+    // Inject unquantized & out-of-key note
+    s.tracks.melody.notes = [
+      { id: 't1', pitchMidi: 61, startTick: 17, durationTicks: 100, velocity: 0.8 },
+      { id: 't2', pitchMidi: 64, startTick: 480, durationTicks: 200, velocity: 0.8 },
+    ];
+    expect(quantizeTrackNotes('melody', 120, undefined, s)).toBe(1);
+    expect(s.tracks.melody.notes[0].startTick).toBe(0);
+    expect(scaleSnapTrackNotes('melody', undefined, s)).toBe(1);
+    expect([60, 62]).toContain(s.tracks.melody.notes[0].pitchMidi);
+    expect(legatoTrackNotes('melody', undefined, s)).toBe(2);
+    expect(s.tracks.melody.notes[0].durationTicks).toBe(480);
+    expect(humanizeTrackNotes('melody', undefined, s)).toBe(2);
+    expect(shiftTrackOctave('melody', 1, undefined, s)).toBe(2);
+    expect(s.tracks.melody.notes[1].pitchMidi).toBe(76);
+  });
+
+  it('covers all 6 synth engines, random patch generation, delay timing, WAV encoding, and v2 JSON round-trip', () => {
+    const enginesPresent = new Set(INSTRUMENTS.map((i) => i.patch.engine ?? 'analog'));
+    expect(enginesPresent).toEqual(new Set(['analog', 'fm', 'additive', 'pluck', 'formant', 'pad']));
+    expect(INSTRUMENTS.length).toBeGreaterThanOrEqual(55);
+
+    const rngPatch = generateRandomSynthPatch('fm', () => 0.42);
+    expect(rngPatch.engine).toBe('fm');
+    expect(rngPatch.fmDepth).toBeGreaterThan(0);
+
+    expect(getDelaySeconds('1/4', 120)).toBeCloseTo(0.5, 4);
+    expect(getDelaySeconds('1/8d', 120)).toBeCloseTo(0.375, 4);
+
+    // Stereo 16-bit PCM WAV header sanity check
+    const left = new Float32Array([0, 0.5, -0.5, 0]);
+    const right = new Float32Array([0, -0.5, 0.5, 0]);
+    const wav = encodeWavBytes([left, right], 44100);
+    expect(String.fromCharCode(...wav.slice(0, 4))).toBe('RIFF');
+    expect(String.fromCharCode(...wav.slice(8, 12))).toBe('WAVE');
+    expect(wav.length).toBe(44 + 4 * 2 * 2);
+
+    // Full v2 JSON round-trip
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    addBars(4, s);
+    s.drumKit = '808';
+    s.master.reverbType = 'cathedral';
+    getTrackMixer(s.tracks.melody).delaySend = 44;
+    getTrackArp(s.tracks.harmony).mode = 'up';
+    addExtraTrack('kalimba', 'KALIMBA', s);
+    setLoopRange(2, 6, true, s);
+
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.totalBars).toBe(8);
+    expect(validated.drumKit).toBe('808');
+    expect(validated.master?.reverbType).toBe('cathedral');
+    expect(validated.mixers?.melody?.delaySend).toBe(44);
+    expect(validated.arps?.harmony?.mode).toBe('up');
+    expect(validated.extraTracks).toHaveLength(1);
+    expect(validated.loopEnabled).toBe(true);
+    expect(validated.loopStartBar).toBe(2);
+    expect(validated.loopEndBar).toBe(6);
+  });
+});
+
+describe('Full Composition Suite: Time Signatures, Accidentals, Articulations, Repeats & MusicXML', () => {
+  it('supports global and mid-piece time signature changes with exact bar ticks & step grouping', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(getSongTotalTicks(s)).toBe(4 * 1920);
+    expect(getTimeSigStepCount({ numerator: 4, denominator: 4 })).toBe(16);
+    expect(getTimeSigStepCount({ numerator: 3, denominator: 4 })).toBe(12);
+    expect(getTimeSigStepCount({ numerator: 6, denominator: 8 })).toBe(12);
+    expect(getTimeSigStepCount({ numerator: 7, denominator: 8 })).toBe(14);
+    expect(getStepGroupSizes({ numerator: 6, denominator: 8 })).toEqual([6, 6]);
+    expect(getStepGroupSizes({ numerator: 7, denominator: 8 })).toEqual([4, 4, 6]);
+
+    // Change Bar 2 onward to 3/4 (1440 ticks) and Bar 4 to 6/8 (1440 ticks)
+    setTimeSignature({ numerator: 3, denominator: 4 }, 1, s);
+    setTimeSignature({ numerator: 6, denominator: 8 }, 3, s);
+    expect(getBarTimeSig(0, s)).toEqual({ numerator: 4, denominator: 4 });
+    expect(getBarTimeSig(1, s)).toEqual({ numerator: 3, denominator: 4 });
+    expect(getBarDurationTicks(0, s)).toBe(1920);
+    expect(getBarDurationTicks(1, s)).toBe(1440);
+    expect(getBarStartTick(2, s)).toBe(1920 + 1440);
+    expect(getSongTotalTicks(s)).toBe(1920 + 1440 + 1440 + 1440);
+
+    // Undo restores 4/4 everywhere
+    expect(undo(s)).toBe(true);
+    expect(undo(s)).toBe(true);
+    expect(getSongTotalTicks(s)).toBe(4 * 1920);
+  });
+
+  it('supports explicit accidentals, double-sharps/flats, enharmonic respelling & bar-local accidental memory', () => {
+    const barAlts = new Map<number, number>();
+    // First F#4 in C Major shows '#'
+    const sp1 = spellMidiForKey(66, 'C Major', { explicitAccidental: '#', barAlterations: barAlts });
+    expect(sp1.accidental).toBe('#');
+    // Second F#4 in same bar suppresses redundant accidental!
+    const sp2 = spellMidiForKey(66, 'C Major', { barAlterations: barAlts });
+    expect(sp2.accidental).toBe('');
+    // F natural later in same bar displays courtesy natural 'n'!
+    const sp3 = spellMidiForKey(65, 'C Major', { barAlterations: barAlts });
+    expect(sp3.accidental).toBe('n');
+
+    // Explicit double-sharp & double-flat pitch math
+    expect(applyAccidentalToMidi(60, '##', 'C Major').pitchMidi).toBe(62);
+    expect(applyAccidentalToMidi(62, 'bb', 'C Major').pitchMidi).toBe(60);
+
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    const n0 = s.tracks.melody.notes[0]; // E4 (64)
+    const ids = new Set([n0.id]);
+    setNoteAccidental(ids, '#', s);
+    expect(n0.pitchMidi).toBe(65); // E#4 = MIDI 65
+    expect(n0.accidental).toBe('#');
+    toggleEnharmonicSpelling(ids, s);
+    expect(n0.preferredSpelling).toBe('flat');
+  });
+
+  it('supports extended chords (20 qualities), slash bass notes, and multiple chords per bar', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(formatChordSymbol({ id: 'x', bar: 0, root: 'C', quality: 'maj9', voicing: 'close', inversion: 0, strum: 0 })).toBe('Cmaj9');
+    expect(formatChordSymbol({ id: 'x', bar: 0, root: 'B', quality: 'm7b5', voicing: 'close', inversion: 0, strum: 0 })).toBe('Bø7');
+    expect(formatChordSymbol({ id: 'x', bar: 0, root: 'C', quality: 'maj', voicing: 'close', inversion: 0, strum: 0, bassNote: 'E' })).toBe('C/E');
+    expect(buildChordPitches({ id: 'x', bar: 0, root: 'C', quality: '5', voicing: 'close', inversion: 0, strum: 0 }, 3)).toEqual([48, 55]);
+
+    const added = addChordAtBarBeat(0, 960, { root: 'F', quality: 'maj7', bassNote: 'A' }, s);
+    expect(getChordsForBar(0, s)).toHaveLength(2);
+    expect(formatChordSymbol(added)).toBe('Fmaj7/A');
+  });
+
+  it('supports dots, triplets, ties, slurs, articulations, ornaments, lyrics, clipboard & harmonize', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    const n0 = s.tracks.melody.notes[0];
+    const origDur = n0.durationTicks;
+    const ids = new Set([n0.id]);
+
+    toggleNoteDot(ids, s);
+    expect(n0.durationTicks).toBe(Math.round(origDur * 1.5));
+    toggleNoteDot(ids, s);
+    expect(n0.durationTicks).toBe(origDur);
+
+    toggleNoteTriplet(ids, s);
+    expect(n0.tuplet).toEqual({ actual: 3, normal: 2 });
+
+    toggleNoteTie(ids, s);
+    expect(n0.tied).toBe(true);
+    toggleNoteSlur(ids, s);
+    expect(n0.slurStart).toBe(true);
+    toggleNoteArticulation(ids, 'staccato', s);
+    toggleNoteArticulation(ids, 'accent', s);
+    expect(n0.articulations).toEqual(['staccato', 'accent']);
+    setNoteOrnament(ids, 'trill', s);
+    expect(n0.ornament).toBe('trill');
+    setNoteLyric(n0.id, 'la', s);
+    expect(n0.lyric).toBe('la');
+
+    expect(copyNotes(ids, s)).toBe(1);
+    const pasted = pasteNotes(1920, 'melody', s);
+    expect(pasted).toHaveLength(1);
+    const duped = duplicateNotes(ids, s);
+    expect(duped).toHaveLength(1);
+    const harm = harmonizeSelectedNotes(ids, 2, s);
+    expect(harm).toHaveLength(1);
+    scaleSelectedRhythm(ids, 2, s);
+    expect(n0.durationTicks).toBeGreaterThan(origDur * 0.9);
+  });
+
+  it('supports repeats, voltas, D.C. al Fine, dynamics/hairpins, tempo changes, insert/delete bar, and clefs', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+
+    // Repeat bars 0..1 once (0,1,0,1,2,3)
+    toggleRepeatStart(0, s);
+    setBarline(1, 'repeat-end', s);
+    expect(expandPlaybackBarOrder(s)).toEqual([0, 1, 0, 1, 2, 3]);
+
+    // 1st ending on bar 1 skipped on second pass
+    setVolta(1, 1, s);
+    expect(expandPlaybackBarOrder(s)).toEqual([0, 1, 0, 2, 3]);
+
+    // D.C. al Fine
+    const s2 = createInitialState();
+    loadBlueprintIntoState('bright', false, s2);
+    setNavMarker(1, 'fine', s2);
+    setNavMarker(3, 'dc-al-fine', s2);
+    expect(expandPlaybackBarOrder(s2)).toEqual([0, 1, 2, 3, 0, 1]);
+
+    // Dynamics & hairpins
+    addDynamicMark(0, 0, 'pp', 'all', s);
+    addHairpin(0, 0, 0, 4, 'crescendo', 'all', s);
+    const vStart = getDynamicVelocityAtTick(0, 'melody', s)!;
+    const vEnd = getDynamicVelocityAtTick(1440, 'melody', s)!;
+    expect(vEnd).toBeGreaterThan(vStart);
+
+    // Tempo change, key change, clef override, insert/delete bar
+    setTempoChange(2, 132, 'Allegro', undefined, s);
+    expect(getBarTempo(2, s)).toBe(132);
+    setKeySignatureChange(2, 'G Major', s);
+    expect(s.keyChanges[2]).toBe('G Major');
+    setTrackClef('harmony', 'alto', s);
+    expect(s.tracks.harmony.clef).toBe('alto');
+
+    expect(insertBarAt(1, s)).toBe(true);
+    expect(getTotalBars(s)).toBe(5);
+    expect(deleteBarAt(1, s)).toBe(true);
+    expect(getTotalBars(s)).toBe(4);
+  });
+
+  it('round-trips MIDI export/import with meter/tempo meta events and generates valid MusicXML 3.1', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.metadata.title = 'Symphony No. 1';
+    s.metadata.composer = 'Test Composer';
+    setTimeSignature({ numerator: 3, denominator: 4 }, 0, s);
+    setTempoChange(2, 124, undefined, undefined, s);
+    setNoteLyric(s.tracks.melody.notes[0].id, 'hello', s);
+    toggleNoteTie(new Set([s.tracks.melody.notes[0].id]), s);
+    addDynamicMark(0, 0, 'f', 'all', s);
+
+    // MIDI export -> import round-trip
+    const midiBytes = buildMidiBytes(s);
+    const imported = parseMidiBytes(midiBytes);
+    expect(imported.timeSignature).toEqual({ numerator: 3, denominator: 4 });
+    expect(imported.bpm).toBe(108);
+    expect(imported.tracks.melody.length).toBeGreaterThan(0);
+
+    // MusicXML export sanity checks
+    const xml = buildMusicXml(s);
+    expect(xml).toContain('<score-partwise version="3.1">');
+    expect(xml).toContain('<work-title>Symphony No. 1</work-title>');
+    expect(xml).toContain('<creator type="composer">Test Composer</creator>');
+    expect(xml).toContain('<beats>3</beats><beat-type>4</beat-type>');
+    expect(xml).toContain('<lyric number="1"><text>hello</text></lyric>');
+    expect(xml).toContain('<tie type="start"/>');
+    expect(xml).toContain('<dynamics><f/></dynamics>');
+    expect(xml).toContain('<harmony>');
+
+    // v3 JSON round-trip preserves meter, metadata, barlines, dynamics
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.version).toBe(3);
+    expect(validated.timeSignature).toEqual({ numerator: 3, denominator: 4 });
+    expect(validated.metadata?.title).toBe('Symphony No. 1');
+    expect(validated.dynamics).toHaveLength(1);
   });
 });

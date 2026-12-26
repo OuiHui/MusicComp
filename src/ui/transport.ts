@@ -1,7 +1,28 @@
 import { audioEngine } from '../audio/engine';
-import { downloadJSON, downloadMIDI, validateProjectJSON } from '../core/io';
-import { applySerializedProject, loadBlueprintIntoState, redo, saveSnapshot, state, undo } from '../core/state';
+import { midiInput } from '../audio/midiInput';
+import { TIME_SIGNATURE_PRESETS } from '../core/constants';
+import {
+  downloadJSON,
+  downloadMIDI,
+  downloadMusicXml,
+  downloadScoreSVG,
+  downloadWAV,
+  parseMidiBytes,
+  parseMusicXml,
+  validateProjectJSON,
+} from '../core/io';
+import { formatTimeSig, getBarTimeSig, normalizeTimeSig } from '../core/meter';
+import {
+  applySerializedProject,
+  loadBlueprintIntoState,
+  redo,
+  saveSnapshot,
+  setTimeSignature,
+  state,
+  undo,
+} from '../core/state';
 import { updatePianoRollPlayhead } from '../renderers/pianoRoll';
+import { openPrintableScore } from '../renderers/printScore';
 import { updateScorePlayhead } from '../renderers/scoreSvg';
 import { highlightPlayingStep } from '../renderers/stepGrid';
 import { markGuideStep } from './guide';
@@ -18,6 +39,11 @@ export function getTempoFeelLabel(bpm: number): string {
 export function updateTempoFeelUI(): void {
   const feel = document.getElementById('lcd-tempo-feel');
   if (feel) feel.textContent = getTempoFeelLabel(state.bpm);
+}
+
+export function updateTimeSigButtonUI(): void {
+  const btn = document.getElementById('btn-time-sig');
+  if (btn) btn.textContent = formatTimeSig(getBarTimeSig(state.selectedChordBar, state));
 }
 
 export function updatePlayButtonUI(playing: boolean): void {
@@ -54,44 +80,171 @@ export function closeFileMenu(): void {
   document.getElementById('btn-file-menu')?.setAttribute('aria-expanded', 'false');
 }
 
+export function openMeterModal(): void {
+  const modal = document.getElementById('meter-modal');
+  if (!modal) return;
+  const targetLbl = document.getElementById('meter-target-bar');
+  if (targetLbl) targetLbl.textContent = String(state.selectedChordBar + 1);
+  const cur = getBarTimeSig(state.selectedChordBar, state);
+  const numInp = document.getElementById('meter-custom-num') as HTMLInputElement | null;
+  const denSel = document.getElementById('meter-custom-den') as HTMLSelectElement | null;
+  if (numInp) numInp.value = String(cur.numerator);
+  if (denSel) denSel.value = String(cur.denominator);
+  modal.classList.remove('hidden');
+}
+
+export function closeMeterModal(): void {
+  document.getElementById('meter-modal')?.classList.add('hidden');
+}
+
+export function openMetaModal(): void {
+  const modal = document.getElementById('meta-modal');
+  if (!modal) return;
+  (document.getElementById('meta-title') as HTMLInputElement).value = state.metadata.title;
+  (document.getElementById('meta-subtitle') as HTMLInputElement).value = state.metadata.subtitle;
+  (document.getElementById('meta-composer') as HTMLInputElement).value = state.metadata.composer;
+  (document.getElementById('meta-copyright') as HTMLInputElement).value = state.metadata.copyright;
+  modal.classList.remove('hidden');
+}
+
+export function closeMetaModal(): void {
+  document.getElementById('meta-modal')?.classList.add('hidden');
+}
+
+let tapTimes: number[] = [];
+
 export function bindTransportEvents(onChange: () => void): void {
   document.getElementById('btn-play')?.addEventListener('click', () => {
     updatePlayButtonUI(audioEngine.toggle());
   });
 
+  document.getElementById('btn-rec')?.addEventListener('click', (e) => {
+    state.recording = !state.recording;
+    (e.currentTarget as HTMLButtonElement).classList.toggle('rec-armed', state.recording);
+    showToast(
+      state.recording
+        ? 'Record ARMED — press Play and play A–K or MIDI keyboard!'
+        : 'Record disarmed.'
+    );
+  });
+
   document.getElementById('btn-metro')?.addEventListener('click', (e) => {
     state.metronome = !state.metronome;
     (e.currentTarget as HTMLButtonElement).classList.toggle('active', state.metronome);
-    showToast(state.metronome ? 'Metronome tick turned ON.' : 'Metronome tick turned OFF.');
+    showToast(state.metronome ? 'Metronome ON' : 'Metronome OFF');
   });
 
+  // Time Signature button + chord header meter click + modal
+  document.getElementById('btn-time-sig')?.addEventListener('click', openMeterModal);
+  document.getElementById('chord-header-meter')?.addEventListener('click', openMeterModal);
+  document.getElementById('btn-close-meter')?.addEventListener('click', closeMeterModal);
+  document.getElementById('meter-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeMeterModal();
+  });
+
+  const presetsEl = document.getElementById('meter-presets');
+  if (presetsEl) {
+    presetsEl.innerHTML = TIME_SIGNATURE_PRESETS.map(
+      (ts) => `<button type="button" data-ts="${ts.numerator}/${ts.denominator}" class="hw-btn py-1.5 font-mono-tech font-semibold text-[12px]">${ts.numerator}/${ts.denominator}</button>`
+    ).join('');
+    presetsEl.querySelectorAll<HTMLButtonElement>('[data-ts]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [n, d] = b.dataset.ts!.split('/').map(Number);
+        (document.getElementById('meter-custom-num') as HTMLInputElement).value = String(n);
+        (document.getElementById('meter-custom-den') as HTMLSelectElement).value = String(d);
+        setTimeSignature({ numerator: n, denominator: d as 2 | 4 | 8 | 16 }, 0);
+        closeMeterModal();
+        onChange();
+        showToast(`Time signature changed to ${n}/${d}.`);
+      })
+    );
+  }
+
+  document.getElementById('btn-meter-apply-global')?.addEventListener('click', () => {
+    const num = Number((document.getElementById('meter-custom-num') as HTMLInputElement).value);
+    const den = Number((document.getElementById('meter-custom-den') as HTMLSelectElement).value);
+    const ts = normalizeTimeSig({ numerator: num, denominator: den as 2 | 4 | 8 | 16 });
+    setTimeSignature(ts, 0);
+    closeMeterModal();
+    onChange();
+    showToast(`All bars set to ${formatTimeSig(ts)}.`);
+  });
+
+  document.getElementById('btn-meter-apply-bar')?.addEventListener('click', () => {
+    const num = Number((document.getElementById('meter-custom-num') as HTMLInputElement).value);
+    const den = Number((document.getElementById('meter-custom-den') as HTMLSelectElement).value);
+    const ts = normalizeTimeSig({ numerator: num, denominator: den as 2 | 4 | 8 | 16 });
+    setTimeSignature(ts, state.selectedChordBar);
+    closeMeterModal();
+    onChange();
+    showToast(`Changed meter to ${formatTimeSig(ts)} from Bar ${state.selectedChordBar + 1}.`);
+  });
+
+  // Score Metadata modal
+  document.getElementById('btn-score-meta')?.addEventListener('click', openMetaModal);
+  document.getElementById('btn-close-meta')?.addEventListener('click', closeMetaModal);
+  document.getElementById('meta-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeMetaModal();
+  });
+  document.getElementById('btn-save-meta')?.addEventListener('click', () => {
+    saveSnapshot();
+    state.metadata = {
+      title: (document.getElementById('meta-title') as HTMLInputElement).value.trim() || 'Untitled Composition',
+      subtitle: (document.getElementById('meta-subtitle') as HTMLInputElement).value.trim(),
+      composer: (document.getElementById('meta-composer') as HTMLInputElement).value.trim(),
+      copyright: (document.getElementById('meta-copyright') as HTMLInputElement).value.trim(),
+    };
+    closeMetaModal();
+    onChange();
+    showToast('Saved score details.');
+  });
+
+  // Web MIDI Keyboard connect
+  document.getElementById('btn-midi-connect')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const ok = await midiInput.connect(
+      (midiNote, vel) => {
+        const lane = state.mode === 'soundlab' ? state.soundLabLane : state.drawerTab === 'pr' ? state.activePrLane : 'melody';
+        audioEngine.auditionNote(lane, midiNote, 0.5, vel);
+        if (state.recording && audioEngine.isPlaying) {
+          if (audioEngine.recordLiveNote(lane, midiNote, vel)) onChange();
+        }
+      },
+      (msg) => showToast(msg)
+    );
+    btn.classList.toggle('active', ok);
+  });
+
+  // BPM + Tap Tempo
   const applyBpm = (next: number) => {
-    state.bpm = Math.max(60, Math.min(180, next));
+    state.bpm = Math.max(40, Math.min(240, next));
     const inp = document.getElementById('input-bpm') as HTMLInputElement | null;
     if (inp) inp.value = String(state.bpm);
+    audioEngine.syncMasterFX();
     updateTempoFeelUI();
     onChange();
   };
 
   document.getElementById('input-bpm')?.addEventListener('change', (e) => {
-    const inp = e.target as HTMLInputElement;
-    applyBpm(Number(inp.value) || 108);
+    applyBpm(Number((e.target as HTMLInputElement).value) || 108);
   });
-
-  document.getElementById('btn-bpm-down')?.addEventListener('click', (e) => {
-    applyBpm(state.bpm - (e.shiftKey ? 10 : 2));
-  });
-
-  document.getElementById('btn-bpm-up')?.addEventListener('click', (e) => {
-    applyBpm(state.bpm + (e.shiftKey ? 10 : 2));
+  document.getElementById('btn-bpm-down')?.addEventListener('click', (e) => applyBpm(state.bpm - (e.shiftKey ? 10 : 2)));
+  document.getElementById('btn-bpm-up')?.addEventListener('click', (e) => applyBpm(state.bpm + (e.shiftKey ? 10 : 2)));
+  document.getElementById('btn-tap-tempo')?.addEventListener('click', () => {
+    const now = performance.now();
+    if (tapTimes.length && now - tapTimes[tapTimes.length - 1] > 2200) tapTimes = [];
+    tapTimes.push(now);
+    if (tapTimes.length >= 2) {
+      const recent = tapTimes.slice(-5);
+      const avgMs = (recent[recent.length - 1] - recent[0]) / (recent.length - 1);
+      applyBpm(Math.round(60000 / Math.max(250, avgMs)));
+    }
   });
 
   document.getElementById('input-swing')?.addEventListener('input', (e) => {
     state.swing = Number((e.target as HTMLInputElement).value);
     const d = document.getElementById('val-swing-drawer');
-    const lcd = document.getElementById('lcd-swing');
     if (d) d.textContent = `${state.swing}%`;
-    if (lcd) lcd.textContent = `${state.swing}%`;
   });
 
   document.getElementById('input-master-vol')?.addEventListener('input', (e) => {
@@ -107,19 +260,12 @@ export function bindTransportEvents(onChange: () => void): void {
   });
 
   document.getElementById('btn-undo')?.addEventListener('click', () => {
-    if (undo()) {
-      onChange();
-      showToast('Undid last change.');
-    }
+    if (undo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); onChange(); showToast('Undid last change.'); }
   });
   document.getElementById('btn-redo')?.addEventListener('click', () => {
-    if (redo()) {
-      onChange();
-      showToast('Redid change.');
-    }
+    if (redo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); onChange(); showToast('Redid change.'); }
   });
 
-  // Save / Load dropdown menu
   const menuBtn = document.getElementById('btn-file-menu');
   const menu = document.getElementById('file-menu');
   menuBtn?.addEventListener('click', (e) => {
@@ -131,22 +277,47 @@ export function bindTransportEvents(onChange: () => void): void {
   });
   document.addEventListener('click', (e) => {
     if (!menu || menu.classList.contains('hidden')) return;
-    const target = e.target as Node;
-    if (!menu.contains(target) && !menuBtn?.contains(target)) {
-      closeFileMenu();
+    if (!menu.contains(e.target as Node) && !menuBtn?.contains(e.target as Node)) closeFileMenu();
+  });
+
+  document.getElementById('btn-export-wav')?.addEventListener('click', async () => {
+    closeFileMenu();
+    showToast(`Rendering ${state.totalBars}-bar WAV mixdown…`);
+    try {
+      await downloadWAV(state);
+      showToast('Exported WAV mixdown!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'WAV export failed.', true);
     }
   });
 
   document.getElementById('btn-export-midi')?.addEventListener('click', () => {
     downloadMIDI(state);
     closeFileMenu();
-    showToast(`Downloaded MIDI: cadencelab-${state.activeBlueprint}.mid`);
+    showToast(`Downloaded MIDI (${state.totalBars} bars, meters/keys/tempos/lyrics).`);
+  });
+
+  document.getElementById('btn-export-musicxml')?.addEventListener('click', () => {
+    downloadMusicXml(state);
+    closeFileMenu();
+    showToast('Exported MusicXML (.musicxml)!');
+  });
+
+  document.getElementById('btn-print-score')?.addEventListener('click', () => {
+    closeFileMenu();
+    openPrintableScore(state);
+  });
+
+  document.getElementById('btn-export-svg')?.addEventListener('click', () => {
+    downloadScoreSVG(state);
+    closeFileMenu();
+    showToast('Downloaded SVG score.');
   });
 
   document.getElementById('btn-export-json')?.addEventListener('click', () => {
     downloadJSON(state);
     closeFileMenu();
-    showToast(`Saved project: cadencelab-${state.activeBlueprint}.json`);
+    showToast('Saved full project backup (.json).');
   });
 
   const fileInput = document.getElementById('input-import-json') as HTMLInputElement | null;
@@ -158,15 +329,23 @@ export function bindTransportEvents(onChange: () => void): void {
     const file = fileInput.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const validated = validateProjectJSON(text);
+      const lower = file.name.toLowerCase();
+      let validated;
+      if (lower.endsWith('.mid') || lower.endsWith('.midi')) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        validated = parseMidiBytes(buf);
+      } else if (lower.endsWith('.musicxml') || lower.endsWith('.xml')) {
+        validated = parseMusicXml(await file.text());
+      } else {
+        validated = validateProjectJSON(await file.text());
+      }
       saveSnapshot();
       applySerializedProject(validated);
       audioEngine.syncAllLaneReverbs();
       onChange();
-      showToast(`Opened project: ${file.name}`);
+      showToast(`Imported ${file.name} (${state.totalBars} bars).`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not open that file.', true);
+      showToast(err instanceof Error ? err.message : 'Could not import that file.', true);
     } finally {
       fileInput.value = '';
     }
@@ -176,6 +355,6 @@ export function bindTransportEvents(onChange: () => void): void {
     loadBlueprintIntoState('bright', true);
     closeFileMenu();
     onChange();
-    showToast('Reset to the starter pop song (Undo restores your previous notes).');
+    showToast('Reset to starter 4-bar song (Undo restores).');
   });
 }

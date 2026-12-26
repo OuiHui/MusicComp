@@ -41,16 +41,25 @@ export function pruneSelection(): void {
   (['melody', 'harmony', 'bass', 'rhythm'] as TrackRole[]).forEach((role) => {
     state.tracks[role].notes.forEach((n) => alive.add(n.id));
   });
+  state.extraTracks.forEach((t) => {
+    t.notes.forEach((n) => alive.add(n.id));
+  });
   for (const id of [...selectedNoteIds]) {
     if (!alive.has(id)) selectedNoteIds.delete(id);
   }
 }
 
-export function getSelectedNotes(): Array<{ role: TrackRole; note: NoteEvent }> {
-  const out: Array<{ role: TrackRole; note: NoteEvent }> = [];
+export function getSelectedNotes(): Array<{ role: TrackRole; trackId: string; note: NoteEvent }> {
+  const out: Array<{ role: TrackRole; trackId: string; note: NoteEvent }> = [];
   (['melody', 'harmony', 'bass', 'rhythm'] as TrackRole[]).forEach((role) => {
     state.tracks[role].notes.forEach((note) => {
-      if (selectedNoteIds.has(note.id)) out.push({ role, note });
+      if (selectedNoteIds.has(note.id)) out.push({ role, trackId: role, note });
+    });
+  });
+  state.extraTracks.forEach((t) => {
+    const tid = t.id ?? t.role;
+    t.notes.forEach((note) => {
+      if (selectedNoteIds.has(note.id)) out.push({ role: t.role, trackId: tid, note });
     });
   });
   return out;
