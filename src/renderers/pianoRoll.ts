@@ -1,4 +1,12 @@
 import { audioEngine } from '../audio/engine';
+import {
+  AUTO_PARAMS,
+  clearAutomationLane,
+  getAutoParamMeta,
+  getAutomationLane,
+  removeAutomationPoint,
+  upsertAutomationPoint,
+} from '../core/automation';
 import { SCALES } from '../core/constants';
 import { formatRangeLabel, isMidiInRange, isMidiInSweetSpot } from '../core/instruments';
 import {
@@ -31,7 +39,7 @@ import {
   state,
 } from '../core/state';
 import { isPitchInKey, midiToName, uid } from '../core/theory';
-import type { NoteEvent, PitchedTrack } from '../core/types';
+import type { AutomationParam, NoteEvent, PitchedTrack } from '../core/types';
 import { markGuideStep } from '../ui/guide';
 
 const BASE_MIN_MIDI = 36;
@@ -40,8 +48,12 @@ const KEY_COL_W = 54;
 const ROW_H = 14;
 const HEADER_H = 20;
 const VEL_LANE_H = 42;
+const AUTO_BAR_H = 20;
+const AUTO_LANE_H = 48;
 
 let lastScrollContext = '';
+let bottomLaneMode: 'vel' | 'auto' = 'vel';
+let activeAutoParam: AutomationParam = 'cutoff';
 
 function laneColor(t: PitchedTrack): string {
   return t.color ?? (t.role === 'melody' ? '#5A9BD4' : t.role === 'harmony' ? '#E5A23A' : '#4FA88B');
@@ -206,23 +218,163 @@ export function renderPianoRoll(onChange: () => void): void {
     html += `</div></div>`;
   });
 
-  const velBars = activeTrack.notes
-    .filter((n) => !n.isRest)
-    .map((n) => {
-      const leftPct = (n.startTick / totalTicks) * 100;
-      const hPct = Math.max(10, Math.round(n.velocity * 100));
-      return `<div class="vel-lane-bar" data-vel-id="${n.id}" style="left:${leftPct}%; height:${hPct}%; background:${activeColor}" title="Velocity: ${hPct}% — drag up/down"></div>`;
-    })
-    .join('');
-  html += `<div class="sticky bottom-0 z-10 flex border-t border-[#3B3F47] bg-[#101113]" style="height:${VEL_LANE_H}px; width:${KEY_COL_W + trackW}px">
-    <div style="width:${KEY_COL_W}px" class="sticky left-0 z-20 shrink-0 bg-[#101113] border-r border-[#3B3F47] flex items-center justify-center font-mono-tech text-[8.5px] text-[#A6A196]">VEL</div>
-    <div class="relative shrink-0 bg-[#0D0E10]" style="width:${trackW}px">${velBars}</div>
-  </div>`;
+  const bottomH = bottomLaneMode === 'auto' ? AUTO_BAR_H + AUTO_LANE_H : VEL_LANE_H;
+  const meta = getAutoParamMeta(activeAutoParam);
+  const autoLane = getAutomationLane(state, activeKey, activeAutoParam);
+  const autoPts = autoLane?.points ?? [];
+
+  if (bottomLaneMode === 'vel') {
+    const velBars = activeTrack.notes
+      .filter((n) => !n.isRest)
+      .map((n) => {
+        const leftPct = (n.startTick / totalTicks) * 100;
+        const hPct = Math.max(10, Math.round(n.velocity * 100));
+        return `<div class="vel-lane-bar" data-vel-id="${n.id}" style="left:${leftPct}%; height:${hPct}%; background:${activeColor}" title="Velocity: ${hPct}% — drag up/down"></div>`;
+      })
+      .join('');
+    html += `<div class="sticky bottom-0 z-10 flex border-t border-[#3B3F47] bg-[#101113]" style="height:${VEL_LANE_H}px; width:${KEY_COL_W + trackW}px">
+      <div style="width:${KEY_COL_W}px" class="sticky left-0 z-20 shrink-0 bg-[#101113] border-r border-[#3B3F47] flex flex-col items-center justify-center gap-0.5 px-1">
+        <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn w-full py-0 rounded-[2px] font-mono-tech text-[8px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">VEL</button>
+        <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn w-full py-0 rounded-[2px] font-mono-tech text-[8px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">AUTO</button>
+      </div>
+      <div class="relative shrink-0 bg-[#0D0E10]" style="width:${trackW}px">${velBars}</div>
+    </div>`;
+  } else {
+    const valToY = (v: number) => {
+      const norm = Math.max(0, Math.min(1, (v - meta.min) / Math.max(0.0001, meta.max - meta.min)));
+      return +(AUTO_LANE_H - 5 - norm * (AUTO_LANE_H - 10)).toFixed(1);
+    };
+    const tickToX = (t: number) => +((Math.max(0, Math.min(totalTicks, t)) / Math.max(1, totalTicks)) * trackW).toFixed(1);
+    const polyPts = autoPts.length
+      ? (autoPts.length === 1
+          ? `0,${valToY(autoPts[0].value)} ${trackW},${valToY(autoPts[0].value)}`
+          : `0,${valToY(autoPts[0].value)} ${autoPts.map((pt) => `${tickToX(pt.tick)},${valToY(pt.value)}`).join(' ')} ${trackW},${valToY(autoPts[autoPts.length - 1].value)}`)
+      : '';
+    const areaPts = polyPts ? `0,${AUTO_LANE_H} ${polyPts} ${trackW},${AUTO_LANE_H}` : '';
+    const circlesHtml = autoPts
+      .map((pt, i) => `<circle class="auto-pt" data-auto-idx="${i}" cx="${tickToX(pt.tick)}" cy="${valToY(pt.value)}" r="4.5" fill="${meta.color}" stroke="#101113" stroke-width="1.5" style="cursor:grab"><title>${meta.label}: ${meta.format(pt.value)} — drag to edit, double-click to remove</title></circle>`)
+      .join('');
+    const barDivs = barInfos
+      .map((bi) => `<line x1="${tickToX(bi.startTick)}" y1="0" x2="${tickToX(bi.startTick)}" y2="${AUTO_LANE_H}" stroke="#2A2E37" stroke-width="1"/>`)
+      .join('');
+
+    html += `<div class="sticky bottom-0 z-10 flex flex-col border-t border-[#3B3F47] bg-[#101113]" style="height:${bottomH}px; width:${KEY_COL_W + trackW}px">
+      <div class="flex items-center border-b border-[#252830] bg-[#13151A]" style="height:${AUTO_BAR_H}px; width:${KEY_COL_W + trackW}px">
+        <div class="sticky left-0 z-20 shrink-0 flex items-center gap-1.5 px-1.5 bg-[#13151A] border-r border-[#3B3F47] h-full" style="min-width:${KEY_COL_W + 250}px">
+          <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn px-1.5 py-0 rounded-[2px] font-mono-tech text-[8px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">VEL</button>
+          <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn px-1.5 py-0 rounded-[2px] font-mono-tech text-[8px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">AUTO</button>
+          <select id="pr-auto-param" class="hw-select py-0 px-1 text-[9px] h-[15px]">
+            ${AUTO_PARAMS.map((p) => `<option value="${p.id}"${p.id === activeAutoParam ? ' selected' : ''}>${p.label}</option>`).join('')}
+          </select>
+          <button type="button" id="btn-auto-clear" class="hw-btn py-0 px-1.5 text-[8.5px] h-[15px]">Clear</button>
+          <span id="pr-auto-readout" class="font-mono-tech text-[8.5px] text-[#8C8880]">${autoPts.length ? `${autoPts.length} pts` : 'Click lane to draw'}</span>
+        </div>
+      </div>
+      <div class="flex" style="height:${AUTO_LANE_H}px">
+        <div style="width:${KEY_COL_W}px" class="sticky left-0 z-20 shrink-0 bg-[#101113] border-r border-[#3B3F47] flex flex-col justify-between items-end pr-1 py-0.5 font-mono-tech text-[7.5px] text-[#787C86]">
+          <span>${meta.format(meta.max)}</span>
+          <span>${meta.format(meta.min)}</span>
+        </div>
+        <svg id="pr-auto-svg" width="${trackW}" height="${AUTO_LANE_H}" viewBox="0 0 ${trackW} ${AUTO_LANE_H}" class="shrink-0 bg-[#0D0E10] cursor-crosshair block">
+          ${barDivs}
+          <line x1="0" y1="${AUTO_LANE_H / 2}" x2="${trackW}" y2="${AUTO_LANE_H / 2}" stroke="#1E2128" stroke-dasharray="3 3" stroke-width="1"/>
+          ${areaPts ? `<polygon points="${areaPts}" fill="${meta.color}" fill-opacity="0.14"/>` : ''}
+          ${polyPts ? `<polyline points="${polyPts}" fill="none" stroke="${meta.color}" stroke-width="1.8"/>` : ''}
+          ${circlesHtml}
+        </svg>
+      </div>
+    </div>`;
+  }
 
   html += `<div id="pr-marquee" class="pr-marquee hidden"></div>`;
   html += `<div id="pr-playhead" class="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-[#E05A3A] opacity-0" style="left:${KEY_COL_W}px;"></div>`;
 
   container.innerHTML = html;
+
+  container.querySelectorAll<HTMLButtonElement>('.pr-lane-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = btn.dataset.bottomMode as 'vel' | 'auto';
+      if (next && next !== bottomLaneMode) {
+        bottomLaneMode = next;
+        onChange();
+      }
+    });
+  });
+
+  document.getElementById('pr-auto-param')?.addEventListener('change', (e) => {
+    activeAutoParam = (e.target as HTMLSelectElement).value as AutomationParam;
+    onChange();
+  });
+
+  document.getElementById('btn-auto-clear')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    saveSnapshot();
+    clearAutomationLane(state, activeKey, activeAutoParam);
+    onChange();
+  });
+
+  const autoSvg = document.getElementById('pr-auto-svg') as SVGSVGElement | null;
+  if (autoSvg) {
+    const xyToTickVal = (clientX: number, clientY: number) => {
+      const r = autoSvg.getBoundingClientRect();
+      const rx = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      const ry = Math.max(0, Math.min(1, (clientY - r.top - 5) / Math.max(1, r.height - 10)));
+      const rawTick = rx * totalTicks;
+      const tick = Math.max(0, Math.min(totalTicks, Math.round(rawTick / 30) * 30));
+      const val = meta.min + (1 - ry) * (meta.max - meta.min);
+      return { tick, val };
+    };
+
+    autoSvg.addEventListener('mousedown', (e) => {
+      if ((e.target as Element).classList.contains('auto-pt')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      saveSnapshot();
+      const { tick, val } = xyToTickVal(e.clientX, e.clientY);
+      upsertAutomationPoint(state, activeKey, activeAutoParam, tick, val);
+      onChange();
+    });
+
+    autoSvg.querySelectorAll<SVGCircleElement>('.auto-pt').forEach((ptEl) => {
+      const idx = Number(ptEl.dataset.autoIdx);
+      ptEl.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        saveSnapshot();
+        removeAutomationPoint(state, activeKey, activeAutoParam, idx);
+        onChange();
+      });
+      ptEl.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const lane = getAutomationLane(state, activeKey, activeAutoParam);
+        const pt = lane?.points[idx];
+        if (!lane || !pt) return;
+        saveSnapshot();
+        const readout = document.getElementById('pr-auto-readout');
+        const onMove = (me: MouseEvent) => {
+          const { tick, val } = xyToTickVal(me.clientX, me.clientY);
+          pt.tick = tick;
+          pt.value = Math.max(meta.min, Math.min(meta.max, val));
+          const cx = (pt.tick / Math.max(1, totalTicks)) * trackW;
+          const norm = (pt.value - meta.min) / Math.max(0.0001, meta.max - meta.min);
+          const cy = AUTO_LANE_H - 5 - norm * (AUTO_LANE_H - 10);
+          ptEl.setAttribute('cx', cx.toFixed(1));
+          ptEl.setAttribute('cy', cy.toFixed(1));
+          if (readout) readout.textContent = `${meta.label}: ${meta.format(pt.value)}`;
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          lane.points.sort((a, b) => a.tick - b.tick);
+          onChange();
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    });
+  }
 
   container.querySelectorAll<HTMLDivElement>('.vel-lane-bar').forEach((bar) => {
     const noteId = bar.dataset.velId!;
@@ -374,7 +526,7 @@ export function renderPianoRoll(onChange: () => void): void {
 
       const onMove = (me: MouseEvent) => {
         const curX = Math.max(KEY_COL_W, Math.min(contRect.width, me.clientX - contRect.left));
-        const curY = Math.max(HEADER_H, Math.min(contRect.height - VEL_LANE_H, me.clientY - contRect.top));
+        const curY = Math.max(HEADER_H, Math.min(contRect.height - bottomH, me.clientY - contRect.top));
         if (!boxDragging && Math.hypot(curX - startX, curY - startY) > 5) {
           boxDragging = true;
           marq?.classList.remove('hidden');

@@ -10,8 +10,8 @@
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet"
   />
-  <script type="module" crossorigin src="/assets/index-DqumrhTF.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-DLmNEjyI.css">
+  <script type="module" crossorigin src="/assets/index-Di6Xx2eA.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-v8-f4vig.css">
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
   <!-- Toast Status Notification Stack -->
@@ -200,6 +200,10 @@
           <button id="btn-export-wav" class="dropdown-item" role="menuitem">
             <span>Bounce Audio Mixdown (.wav)</span>
             <small>Offline renders full song with FX &amp; drums</small>
+          </button>
+          <button id="btn-export-stems" class="dropdown-item" role="menuitem">
+            <span>Export Individual Stems (.wav)</span>
+            <small>Bounces each audible track with FX &amp; sidechain</small>
           </button>
           <button id="btn-export-midi" class="dropdown-item" role="menuitem">
             <span>Download Multi-Track MIDI (.mid)</span>
@@ -573,26 +577,36 @@
             </div>
           </div>
 
-          <!-- Right: 6-Engine Synth Core + Filter + ADSR + LFO -->
+          <!-- Right: 8-Engine Synth Core + Filter + ADSR + Dual LFO + Mod Matrix -->
           <div class="xl:col-span-7 bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] p-2.5 flex flex-col gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#2C2F35] pb-1.5">
               <span class="micro-label text-[#E8E4DA]">Synthesis Engine</span>
               <div class="flex flex-wrap gap-1" id="engine-selector">
                 <button data-engine="analog" class="eng-btn hw-btn active py-0.5 px-2 text-[10px]">Analog</button>
+                <button data-engine="wavetable" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Wavetable</button>
+                <button data-engine="fm4" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">FM 4-Op</button>
                 <button data-engine="fm" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">FM Bell</button>
                 <button data-engine="additive" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Additive</button>
                 <button data-engine="pluck" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Pluck</button>
                 <button data-engine="formant" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Formant</button>
                 <button data-engine="pad" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Shimmer</button>
+                <button data-engine="sampler" class="eng-btn hw-btn py-0.5 px-2 text-[10px]">Sampler</button>
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <!-- Block 1: Dynamic Engine Controls -->
+              <!-- Block 1: Dynamic Engine Controls + Wavefolder / Ring Mod / Voice Mode -->
               <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2 flex flex-col gap-1.5">
-                <div class="flex justify-between items-center">
+                <div class="flex justify-between items-center gap-1">
                   <span class="micro-label text-[#E8E4DA]">1 · Oscillator / Engine</span>
-                  <span id="sl-engine-badge" class="font-mono-tech text-[9px] text-[#E5A23A] uppercase">Analog</span>
+                  <div class="flex items-center gap-1">
+                    <select id="synth-voice-mode" class="hw-select py-0 px-1 text-[9px]" title="Voice Mode">
+                      <option value="poly">Poly</option>
+                      <option value="mono">Mono</option>
+                      <option value="legato">Legato</option>
+                    </select>
+                    <span id="sl-engine-badge" class="font-mono-tech text-[9px] text-[#E5A23A] uppercase">Analog</span>
+                  </div>
                 </div>
                 <div class="grid grid-cols-4 gap-1" id="wave-selector">
                   <button data-wave="sine" class="wave-btn hw-btn py-1 flex-col gap-0"><span class="text-[9px]">Sine</span></button>
@@ -605,28 +619,44 @@
                 <div id="sl-engine-params" class="flex flex-col gap-1"></div>
 
                 <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                  <div><div class="flex justify-between text-[9.5px]"><span>Detune</span><span id="val-detune" class="font-mono-tech">8ct</span></div><input id="synth-detune" type="range" min="0" max="45" value="8" class="hw-slider w-full" /></div>
-                  <div><div class="flex justify-between text-[9.5px]"><span>Glide</span><span id="val-glide" class="font-mono-tech">0.00s</span></div><input id="synth-glide" type="range" min="0" max="0.35" step="0.01" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Detune</span><span id="val-detune" class="font-mono-tech">8ct</span></div><input id="synth-detune" type="range" min="0" max="45" value="8" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Glide</span><span id="val-glide" class="font-mono-tech">0.00s</span></div><input id="synth-glide" type="range" min="0" max="0.35" step="0.01" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Wavefold</span><span id="val-wavefold" class="font-mono-tech text-[#E5A23A]">0%</span></div><input id="synth-wavefold" type="range" min="0" max="100" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Ring Mod</span><span id="val-ringmod" class="font-mono-tech">0%</span></div><input id="synth-ringmod" type="range" min="0" max="100" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>RM Ratio</span><span id="val-rmratio" class="font-mono-tech">2.0x</span></div><input id="synth-rmratio" type="range" min="0.5" max="8" step="0.5" value="2" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Vel Sens</span><span id="val-velsens" class="font-mono-tech">85%</span></div><input id="synth-velsens" type="range" min="0" max="100" value="85" class="hw-slider w-full" /></div>
                 </div>
               </div>
 
-              <!-- Block 2: Multi-Mode Filter & Pitch Punch -->
+              <!-- Block 2: Multi-Mode 12/24dB Filter, Pre/Post Drive & Envelopes -->
               <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2 flex flex-col gap-1.5">
-                <div class="flex justify-between items-center">
-                  <span class="micro-label text-[#E8E4DA]">2 · Multi-Mode Filter</span>
-                  <select id="synth-filter-type" class="hw-select py-0.5 px-1 text-[9.5px]">
-                    <option value="lowpass">Lowpass</option>
-                    <option value="highpass">Highpass</option>
-                    <option value="bandpass">Bandpass</option>
-                    <option value="notch">Notch</option>
-                    <option value="peaking">Peaking</option>
-                  </select>
+                <div class="flex justify-between items-center gap-1">
+                  <span class="micro-label text-[#E8E4DA]">2 · Filter &amp; Drive</span>
+                  <div class="flex items-center gap-1">
+                    <select id="synth-filter-slope" class="hw-select py-0 px-1 text-[9px]" title="Filter Slope">
+                      <option value="12">12dB</option>
+                      <option value="24">24dB</option>
+                    </select>
+                    <select id="synth-drive-pos" class="hw-select py-0 px-1 text-[9px]" title="Drive position relative to filter">
+                      <option value="post">Post</option>
+                      <option value="pre">Pre</option>
+                    </select>
+                    <select id="synth-filter-type" class="hw-select py-0 px-1 text-[9px]">
+                      <option value="lowpass">LP</option>
+                      <option value="highpass">HP</option>
+                      <option value="bandpass">BP</option>
+                      <option value="notch">Notch</option>
+                      <option value="peaking">Peak</option>
+                    </select>
+                  </div>
                 </div>
                 <div><div class="flex justify-between text-[9.5px]"><span>Cutoff</span><span id="val-cutoff" class="font-mono-tech">2800 Hz</span></div><input id="synth-cutoff" type="range" min="120" max="15000" value="2800" class="hw-slider w-full" /></div>
                 <div><div class="flex justify-between text-[9.5px]"><span>Resonance (Q)</span><span id="val-res" class="font-mono-tech">1.8</span></div><input id="synth-res" type="range" min="0.5" max="15" step="0.1" value="1.8" class="hw-slider w-full" /></div>
-                <div class="grid grid-cols-2 gap-x-2">
-                  <div><div class="flex justify-between text-[9.5px]"><span>Env Amt</span><span id="val-fenv" class="font-mono-tech">0.0</span></div><input id="synth-fenv" type="range" min="0" max="4" step="0.1" value="0" class="hw-slider w-full" /></div>
-                  <div><div class="flex justify-between text-[9.5px]"><span>Pitch Punch</span><span id="val-penv" class="font-mono-tech">0st</span></div><input id="synth-penv" type="range" min="-24" max="24" step="1" value="0" class="hw-slider w-full" /></div>
+                <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                  <div><div class="flex justify-between text-[9px]"><span>Flt Env</span><span id="val-fenv" class="font-mono-tech">0.0</span></div><input id="synth-fenv" type="range" min="-4" max="4" step="0.1" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Flt Dec</span><span id="val-fenv-dec" class="font-mono-tech">0.25s</span></div><input id="synth-fenv-dec" type="range" min="0.03" max="2.0" step="0.02" value="0.25" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Pitch Env</span><span id="val-penv" class="font-mono-tech">0st</span></div><input id="synth-penv" type="range" min="-24" max="24" step="1" value="0" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Pitch Dec</span><span id="val-penv-dec" class="font-mono-tech">0.05s</span></div><input id="synth-penv-dec" type="range" min="0.01" max="0.4" step="0.01" value="0.05" class="hw-slider w-full" /></div>
                 </div>
               </div>
 
@@ -642,21 +672,65 @@
                 </div>
               </div>
 
-              <!-- Block 4: LFO & Noise -->
-              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2 flex flex-col gap-1.5">
+              <!-- Block 4: Dual LFO (BPM-Sync + S&H) & Colored Noise -->
+              <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2 flex flex-col gap-1">
                 <div class="flex items-center justify-between gap-1">
-                  <span class="micro-label text-[#E8E4DA]">4 · LFO &amp; Texture</span>
+                  <span class="micro-label text-[#E8E4DA]">4 · LFO 1 / 2 &amp; Noise</span>
                   <div class="flex gap-1">
-                    <select id="synth-lfo-wave" class="hw-select text-[9.5px] py-0.5 px-1"><option value="sine">Sin</option><option value="triangle">Tri</option><option value="sawtooth">Saw</option><option value="square">Sq</option></select>
-                    <select id="synth-lfo-target" class="hw-select text-[9.5px] py-0.5 px-1"><option value="filter">→Filter</option><option value="pitch">→Pitch</option><option value="amp">→Amp</option></select>
+                    <select id="synth-lfo-wave" class="hw-select text-[9px] py-0 px-1"><option value="sine">Sin</option><option value="triangle">Tri</option><option value="sawtooth">Saw</option><option value="square">Sq</option><option value="sh">S&amp;H</option></select>
+                    <select id="synth-lfo-target" class="hw-select text-[9px] py-0 px-1"><option value="filter">→Filter</option><option value="pitch">→Pitch</option><option value="amp">→Amp</option><option value="pan">→Pan</option><option value="wtPos">→WT</option><option value="pwm">→PWM</option><option value="vowel">→Vowel</option></select>
+                    <button id="btn-lfo1-sync" type="button" class="hw-btn py-0 px-1 text-[9px]" title="Sync LFO 1 to song BPM">Sync</button>
                   </div>
                 </div>
-                <div><div class="flex justify-between text-[9.5px]"><span>LFO Rate</span><span id="val-lfo-rate" class="font-mono-tech">3.2 Hz</span></div><input id="synth-lfo-rate" type="range" min="0.2" max="14" step="0.1" value="3.2" class="hw-slider w-full" /></div>
-                <div><div class="flex justify-between text-[9.5px]"><span>LFO Depth</span><span id="val-lfo-depth" class="font-mono-tech">20%</span></div><input id="synth-lfo-depth" type="range" min="0" max="100" value="20" class="hw-slider w-full" /></div>
-                <div><div class="flex justify-between text-[9.5px]"><span>Breath / Noise</span><span id="val-noise" class="font-mono-tech">0%</span></div><input id="synth-noise" type="range" min="0" max="40" step="1" value="0" class="hw-slider w-full" /></div>
+                <div class="grid grid-cols-2 gap-x-2">
+                  <div><div class="flex justify-between text-[9px]"><span>LFO1 <span id="val-lfo-rate" class="font-mono-tech">3.2Hz</span></span><select id="synth-lfo-div" class="hidden bg-[#0E0F12] border border-[#2C2F35] rounded text-[8.5px] px-0.5"><option value="1/1">1/1</option><option value="1/2">1/2</option><option value="1/4" selected>1/4</option><option value="1/8">1/8</option><option value="1/8d">1/8D</option><option value="1/16">1/16</option><option value="1/4t">1/4T</option><option value="1/8t">1/8T</option></select></div><input id="synth-lfo-rate" type="range" min="0.2" max="14" step="0.1" value="3.2" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[9px]"><span>Depth</span><span id="val-lfo-depth" class="font-mono-tech">20%</span></div><input id="synth-lfo-depth" type="range" min="0" max="100" value="20" class="hw-slider w-full" /></div>
+                </div>
+                <div class="grid grid-cols-3 gap-1 pt-0.5 border-t border-[#23262E]">
+                  <select id="synth-lfo2-wave" class="hw-select text-[8.5px] py-0 px-1" title="LFO 2 wave (route via Mod Matrix)"><option value="sine">L2 Sin</option><option value="triangle">L2 Tri</option><option value="sawtooth">L2 Saw</option><option value="square">L2 Sq</option><option value="sh">L2 S&amp;H</option></select>
+                  <button id="btn-lfo2-sync" type="button" class="hw-btn py-0 px-1 text-[8.5px]">L2 Sync</button>
+                  <select id="synth-lfo2-div" class="hw-select text-[8.5px] py-0 px-1"><option value="1/1">1/1</option><option value="1/2">1/2</option><option value="1/4" selected>1/4</option><option value="1/8">1/8</option><option value="1/8d">1/8D</option><option value="1/16">1/16</option><option value="1/4t">1/4T</option><option value="1/8t">1/8T</option></select>
+                </div>
+                <div class="grid grid-cols-2 gap-x-2">
+                  <div><div class="flex justify-between text-[8.5px]"><span>LFO2 Rate</span><span id="val-lfo2-rate" class="font-mono-tech">1.5Hz</span></div><input id="synth-lfo2-rate" type="range" min="0.2" max="14" step="0.1" value="1.5" class="hw-slider w-full" /></div>
+                  <div><div class="flex justify-between text-[8.5px]"><span>LFO2 Amt</span><span id="val-lfo2-depth" class="font-mono-tech">0%</span></div><input id="synth-lfo2-depth" type="range" min="0" max="100" value="0" class="hw-slider w-full" /></div>
+                </div>
+                <div class="flex items-center gap-1 pt-0.5 border-t border-[#23262E]">
+                  <span class="text-[9px] text-[#A6A196] shrink-0">Noise <span id="val-noise" class="font-mono-tech">0%</span></span>
+                  <input id="synth-noise" type="range" min="0" max="40" step="1" value="0" class="hw-slider flex-1" />
+                  <select id="synth-noise-color" class="hw-select text-[8.5px] py-0 px-1"><option value="white">White</option><option value="pink">Pink</option><option value="brown">Brown</option></select>
+                  <button id="btn-noise-cont" type="button" class="hw-btn py-0 px-1 text-[8.5px]" title="Continuous noise vs attack burst">Burst</button>
+                </div>
               </div>
             </div>
+
+            <!-- Block 5: Flexible Modulation Matrix (up to 4 routes) -->
+            <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] p-2 flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="micro-label text-[#7CC4FA]">5 · Modulation Matrix</span>
+                <button id="btn-mod-add" type="button" class="hw-btn py-0 px-2 text-[9px]">+ Route</button>
+              </div>
+              <div id="sl-mod-matrix" class="flex flex-col gap-1 text-[9.5px]"></div>
+            </div>
           </div>
+        </div>
+
+        <!-- User Patch Library -->
+        <div class="bg-[#1B1D20] border border-[#3B3F47] rounded-[3px] px-3 py-2 flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="micro-label text-[#E8E4DA]">User Patch Library</span>
+              <span id="sl-patch-count" class="font-mono-tech text-[9px] text-[#8C8880]">0 saved</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input id="sl-patch-name" type="text" maxlength="36" placeholder="Patch name…" class="hw-select py-0.5 px-2 text-[10px] w-[140px]" />
+              <button id="btn-patch-save" type="button" class="hw-btn py-0.5 px-2 text-[10px] border-[#4FA88B]/60 text-[#9FE4CB]">Save Patch</button>
+              <button id="btn-patch-export" type="button" class="hw-btn py-0.5 px-2 text-[10px]">Export Bank</button>
+              <button id="btn-patch-import" type="button" class="hw-btn py-0.5 px-2 text-[10px]">Import Bank</button>
+              <input id="input-import-patchbank" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+          <div id="sl-patch-list" class="flex flex-wrap gap-1.5 text-[10px]"></div>
         </div>
       </section>
 
@@ -864,6 +938,7 @@
           <span id="val-swing-drawer" class="font-mono-tech text-[10px] w-[26px]">12%</span>
         </div>
         <button id="btn-toggle-euc" class="hw-btn py-0.5 text-[10px] text-[#7CC4FA]" title="Euclidean rhythm generator">Euclidean</button>
+        <button id="btn-toggle-drumsynth" class="hw-btn py-0.5 text-[10px] text-[#F6CB7A]" title="Per-pad Drum Synth Editor (tune, decay, tone, drive, gain)">Drum Synth</button>
         <button id="btn-copy-bar" class="hw-btn py-0.5 text-[10px]" title="Copy current bar">Copy</button>
         <button id="btn-paste-bar" class="hw-btn py-0.5 text-[10px]" title="Paste copied bar">Paste</button>
         <button id="btn-gen-fill" class="hw-btn py-0.5 text-[10px] text-[#E05A3A] border-[#E05A3A]/55">Fill</button>
@@ -900,14 +975,28 @@
       <span class="font-semibold text-[#7CC4FA]">Euclidean Generator:</span>
       <select id="euc-drum" class="hw-select py-0.5 text-[10px]">
         <option value="36">Kick</option><option value="38">Snare</option><option value="39">Clap</option>
-        <option value="42">Hi-Hat</option><option value="46">Open HH</option><option value="37" selected>Rim/Perc</option>
-        <option value="50">Hi Tom</option><option value="45">Low Tom</option>
+        <option value="42">Hi-Hat</option><option value="46">Open HH</option><option value="49">Crash</option>
+        <option value="51">Ride</option><option value="56">Cowbell</option><option value="70">Shaker</option>
+        <option value="37" selected>Rim/Perc</option><option value="50">Hi Tom</option><option value="45">Low Tom</option>
       </select>
       <label class="flex items-center gap-1">Hits <input id="euc-hits" type="number" min="0" max="16" value="5" class="bpm-input w-[32px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-0.5" /></label>
       <label class="flex items-center gap-1">Steps <input id="euc-steps" type="number" min="2" max="16" value="16" class="bpm-input w-[32px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-0.5" /></label>
       <label class="flex items-center gap-1">Rotate <input id="euc-rot" type="number" min="0" max="15" value="0" class="bpm-input w-[32px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-0.5" /></label>
       <button id="btn-euc-apply" class="hw-btn py-0.5 px-2 text-[10px] border-[#5A9BD4]/60 text-[#C8E1F8]">Apply Pattern</button>
       <span class="text-[#8C8880]">Try: Bossa (5,16) · Tresillo (3,8) · House (4,16) · Afrobeat (7,16)</span>
+    </div>
+
+    <!-- Collapsible Per-Pad Drum Synth Editor Bar -->
+    <div id="drumsynth-bar" class="hidden shrink-0 bg-[#1B1813] border-b border-[#4A3B23] px-3 py-1 flex flex-wrap items-center gap-2.5 text-[10px]">
+      <span class="font-semibold text-[#F6CB7A]">Drum Synth:</span>
+      <select id="ds-pad" class="hw-select py-0.5 text-[10px]"></select>
+      <label class="flex items-center gap-1">Tune <input id="ds-pitch" type="range" min="-12" max="12" step="1" value="0" class="hw-slider w-[64px]" /><span id="val-ds-pitch" class="font-mono-tech w-[28px]">0st</span></label>
+      <label class="flex items-center gap-1">Decay <input id="ds-decay" type="range" min="0.25" max="2.5" step="0.05" value="1" class="hw-slider w-[64px]" /><span id="val-ds-decay" class="font-mono-tech w-[28px]">1.0x</span></label>
+      <label class="flex items-center gap-1">Tone <input id="ds-tone" type="range" min="0.4" max="2.0" step="0.05" value="1" class="hw-slider w-[64px]" /><span id="val-ds-tone" class="font-mono-tech w-[28px]">1.0x</span></label>
+      <label class="flex items-center gap-1">Drive <input id="ds-drive" type="range" min="0" max="100" step="2" value="0" class="hw-slider vermilion w-[60px]" /><span id="val-ds-drive" class="font-mono-tech w-[28px]">0%</span></label>
+      <label class="flex items-center gap-1">Gain <input id="ds-gain" type="range" min="0.1" max="1.5" step="0.05" value="1" class="hw-slider w-[60px]" /><span id="val-ds-gain" class="font-mono-tech w-[32px]">100%</span></label>
+      <button id="btn-ds-test" type="button" class="hw-btn py-0.5 px-2 text-[9.5px] border-[#E5A23A]/60 text-[#F6CB7A]">Test</button>
+      <button id="btn-ds-reset" type="button" class="hw-btn py-0.5 px-2 text-[9.5px]">Reset Pad</button>
     </div>
 
     <!-- Drawer Body: 8-Voice Drum Sequencer -->

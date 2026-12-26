@@ -6,6 +6,7 @@ import {
   downloadMIDI,
   downloadMusicXml,
   downloadScoreSVG,
+  downloadStemWAV,
   downloadWAV,
   parseMidiBytes,
   parseMusicXml,
@@ -14,6 +15,8 @@ import {
 import { formatTimeSig, getBarTimeSig, normalizeTimeSig } from '../core/meter';
 import {
   applySerializedProject,
+  getAllTracks,
+  getTrackKey,
   loadBlueprintIntoState,
   redo,
   saveSnapshot,
@@ -288,6 +291,23 @@ export function bindTransportEvents(onChange: () => void): void {
       showToast('Exported WAV mixdown!');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'WAV export failed.', true);
+    }
+  });
+
+  document.getElementById('btn-export-stems')?.addEventListener('click', async () => {
+    closeFileMenu();
+    const tracks = getAllTracks(state);
+    const anySolo = tracks.some((t) => t.solo);
+    const audible = tracks.filter((t) => (anySolo ? t.solo : !t.muted));
+    if (!audible.length) { showToast('No unmuted tracks to export.', true); return; }
+    showToast(`Rendering ${audible.length} WAV stem(s)…`);
+    try {
+      for (const tr of audible) {
+        await downloadStemWAV(state, getTrackKey(tr));
+      }
+      showToast(`Exported ${audible.length} WAV stem(s)!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Stem export failed.', true);
     }
   });
 

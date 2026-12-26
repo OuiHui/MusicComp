@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import { computeEqCurvePoints, makeBitcrushCurve, makeDriveCurveByMode } from '../src/audio/fxRack';
 import { encodeWavBytes, getDelaySeconds } from '../src/audio/synthVoices';
-import { BAR_TICKS, PPQ } from '../src/core/constants';
+import { buildWavetableFrames, getLfoRateHz, getMorphedFormants, makeWavefoldCurve } from '../src/audio/wavetables';
+import {
+  AUTO_PARAMS,
+  clearAutomationLane,
+  evaluateAutomation,
+  getAutomationLane,
+  removeAutomationPoint,
+  upsertAutomationPoint,
+} from '../src/core/automation';
+import { BAR_TICKS, DRUM_ROWS, PPQ } from '../src/core/constants';
 import { generateEuclideanPattern, generateRandomSynthPatch } from '../src/core/grooves';
+import {
+  addUserPatch,
+  deleteUserPatch,
+  exportPatchBankJson,
+  importPatchBankJson,
+  loadUserPatches,
+} from '../src/core/patchLibrary';
 import {
   DEFAULT_INSTRUMENT_IDS,
   INSTRUMENTS,
@@ -47,6 +64,7 @@ import {
   fitTrackNotesToRange,
   getAllTracks,
   getChordsForBar,
+  getDrumPadConfig,
   getLoopRange,
   getTotalBars,
   getTrackArp,
@@ -71,6 +89,7 @@ import {
   scaleSnapTrackNotes,
   serializeState,
   setBarline,
+  setDrumPadConfig,
   setKeySignatureChange,
   setLoopRange,
   setNavMarker,
@@ -522,10 +541,10 @@ describe('Pro DAW: Multi-Bar Arrangement, Extra Layers, Synths, FX & WAV', () =>
     expect(s.tracks.melody.notes[1].pitchMidi).toBe(76);
   });
 
-  it('covers all 6 synth engines, random patch generation, delay timing, WAV encoding, and v2 JSON round-trip', () => {
+  it('covers all 8 synth engines, random patch generation, delay timing, WAV encoding, and v2 JSON round-trip', () => {
     const enginesPresent = new Set(INSTRUMENTS.map((i) => i.patch.engine ?? 'analog'));
-    expect(enginesPresent).toEqual(new Set(['analog', 'fm', 'additive', 'pluck', 'formant', 'pad']));
-    expect(INSTRUMENTS.length).toBeGreaterThanOrEqual(55);
+    expect(enginesPresent).toEqual(new Set(['analog', 'wavetable', 'fm4', 'fm', 'additive', 'pluck', 'formant', 'pad']));
+    expect(INSTRUMENTS.length).toBeGreaterThanOrEqual(63);
 
     const rngPatch = generateRandomSynthPatch('fm', () => 0.42);
     expect(rngPatch.engine).toBe('fm');
@@ -748,5 +767,236 @@ describe('Full Composition Suite: Time Signatures, Accidentals, Articulations, R
     expect(validated.timeSignature).toEqual({ numerator: 3, denominator: 4 });
     expect(validated.metadata?.title).toBe('Symphony No. 1');
     expect(validated.dynamics).toHaveLength(1);
+  });
+});
+
+describe('Tier 1 Sound Design: Wavetable, 4-Op FM, Wavefolder, Synced LFO & Mod Matrix', () => {
+  it('generates valid multi-frame wavetables, 3-formant morphs, and wavefold curves', () => {
+    (['vocal', 'glass', 'growl', 'pwm', 'organ', 'digital'] as const).forEach((tbl) => {
+      const frames = buildWavetableFrames(tbl);
+      expect(frames).toHaveLength(4);
+      expect(frames[0].imag.length).toBe(25);
+      expect(frames.some((f) => f.imag.some((v) => Math.abs(v) > 0.05))).toBe(true);
+    });
+
+    const fA = getMorphedFormants(0);
+    const fMid = getMorphedFormants(0.25);
+    const fU = getMorphedFormants(1);
+    expect(fA[0]).toBe(730);
+    expect(fMid[0]).toBe(530);
+    expect(fU[0]).toBe(320);
+
+    const flat = makeWavefoldCurve(0);
+    const folded = makeWavefoldCurve(80);
+    expect(folded.length).toBe(512);
+    expect(flat[256]).toBeCloseTo(0, 1);
+    expect(Math.max(...folded)).toBeLessThanOrEqual(1);
+    expect(Math.min(...folded)).toBeGreaterThanOrEqual(-1);
+  });
+
+  it('computes exact BPM-synced LFO rates across divisions', () => {
+    expect(getLfoRateHz(5, false, '1/4', 120)).toBe(5);
+    expect(getLfoRateHz(5, true, '1/4', 120)).toBeCloseTo(2, 4);
+    expect(getLfoRateHz(5, true, '1/8', 120)).toBeCloseTo(4, 4);
+    expect(getLfoRateHz(5, true, '1/16', 120)).toBeCloseTo(8, 4);
+    expect(getLfoRateHz(5, true, '1/8d', 120)).toBeCloseTo(8 / 3, 4);
+    expect(getLfoRateHz(5, true, '1/4t', 120)).toBeCloseTo(3, 4);
+  });
+
+  it('round-trips wavetable, 4-op FM, wavefolder, ring mod, dual LFO & mod matrix in JSON', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    setTrackInstrument('bass', 'wt-growl-bass', false, s);
+    setTrackInstrument('melody', 'fm4-crystal-ep', false, s);
+    s.tracks.bass.synth.modMatrix = [{ source: 'lfo2', target: 'wavefold', amount: 55 }];
+    s.tracks.bass.synth.noiseColor = 'pink';
+    s.tracks.bass.synth.noiseContinuous = true;
+    s.tracks.bass.synth.ringModMix = 42;
+    s.tracks.bass.synth.filterEnvAmt = -2.4;
+
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.synths?.bass.engine).toBe('wavetable');
+    expect(validated.synths?.bass.wtTable).toBe('growl');
+    expect(validated.synths?.bass.filterSlope).toBe(24);
+    expect(validated.synths?.bass.drivePosition).toBe('pre');
+    expect(validated.synths?.bass.lfoSync).toBe(true);
+    expect(validated.synths?.bass.noiseColor).toBe('pink');
+    expect(validated.synths?.bass.noiseContinuous).toBe(true);
+    expect(validated.synths?.bass.filterEnvAmt).toBe(-2.4);
+    expect(validated.synths?.bass.modMatrix).toEqual([{ source: 'lfo2', target: 'wavefold', amount: 55 }]);
+    expect(validated.synths?.melody.engine).toBe('fm4');
+    expect(validated.synths?.melody.fm4Ops).toHaveLength(4);
+    expect(validated.synths?.melody.fm4Algorithm).toBe('stack2x2');
+  });
+
+  it('generates randomized patches across wavetable & fm4 engines cleanly', () => {
+    const wt = generateRandomSynthPatch('wavetable', () => 0.3);
+    expect(wt.engine).toBe('wavetable');
+    expect(wt.wtTable).toBeDefined();
+    expect(wt.unisonSpread).toBeGreaterThan(0);
+
+    const fm4 = generateRandomSynthPatch('fm4', () => 0.6);
+    expect(fm4.engine).toBe('fm4');
+    expect(fm4.fm4Ops).toHaveLength(4);
+    expect(fm4.fm4Algorithm).toBeDefined();
+  });
+});
+
+describe('Tier 2 Insert FX Rack, Parametric EQ, Ping-Pong Delay & 12-Voice Drum Synth', () => {
+  it('generates distinct drive mode curves and bitcrusher staircase quantization', () => {
+    const soft = makeDriveCurveByMode(60, 'soft');
+    const tube = makeDriveCurveByMode(60, 'tube');
+    const fuzz = makeDriveCurveByMode(60, 'fuzz');
+    const fold = makeDriveCurveByMode(60, 'fold');
+    expect(soft.length).toBe(512);
+    expect(tube[320]).not.toBe(soft[320]);
+    expect(fuzz[400]).not.toBe(fold[400]);
+
+    const bypass = makeBitcrushCurve(16);
+    const crush3 = makeBitcrushCurve(3);
+    expect(bypass[512]).toBeCloseTo(0, 2);
+    const uniqueVals = new Set(Array.from(crush3).map((v) => v.toFixed(3)));
+    expect(uniqueVals.size).toBeLessThan(16);
+  });
+
+  it('computes parametric EQ curve SVG polyline reacting to HPF and band boosts', () => {
+    const flat = computeEqCurvePoints({ low: 0, mid: 0, high: 0 }, 200, 40);
+    const boosted = computeEqCurvePoints({ hpf: 180, low: -6, mid: 8, midFreq: 1000, high: 5 }, 200, 40);
+    expect(flat.split(' ')).toHaveLength(49);
+    expect(boosted).not.toBe(flat);
+  });
+
+  it('supports 12 drum voices, per-pad Drum Synth settings, and full Tier 2 FX JSON round-trip', () => {
+    expect(DRUM_ROWS).toHaveLength(12);
+    expect(DRUM_ROWS.map((r) => r.id)).toEqual(
+      expect.arrayContaining(['crash', 'ride', 'cowbell', 'shaker', 'kick', 'snare'])
+    );
+
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    setDrumPadConfig(36, { pitch: -4, decay: 1.6, tone: 0.8, drive: 35, gain: 1.2 }, s);
+    expect(getDrumPadConfig(36, s).pitch).toBe(-4);
+
+    const m = getTrackMixer(s.tracks.melody);
+    m.driveMode = 'tube';
+    m.bitcrushBits = 6;
+    m.bitcrushMix = 40;
+    m.phaserMix = 55;
+    m.flangerMix = 35;
+    m.tremoloDepth = 28;
+    m.autoPanDepth = 50;
+    m.stereoWidth = 65;
+    m.eqHpf = 140;
+    m.eqMidFreq = 1800;
+    m.compThreshold = -20;
+    m.compRatio = 4;
+    m.sidechainEnabled = true;
+
+    s.master.reverbDecay = 2.8;
+    s.master.reverbPreDelay = 32;
+    s.master.reverbDamping = 0.6;
+    s.master.delayPingPong = true;
+    s.master.sidechainRelease = 0.34;
+
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.drumPads?.[36]).toEqual({ pitch: -4, decay: 1.6, tone: 0.8, drive: 35, gain: 1.2 });
+    expect(validated.mixers?.melody?.driveMode).toBe('tube');
+    expect(validated.mixers?.melody?.bitcrushBits).toBe(6);
+    expect(validated.mixers?.melody?.phaserMix).toBe(55);
+    expect(validated.mixers?.melody?.sidechainEnabled).toBe(true);
+    expect(validated.master?.reverbDecay).toBe(2.8);
+    expect(validated.master?.delayPingPong).toBe(true);
+    expect(validated.master?.sidechainRelease).toBe(0.34);
+  });
+});
+
+describe('Tier 3: Automation Lanes, Sampler Metadata & User Patch Library', () => {
+  it('interpolates, clamps, sorts, updates, and clears automation lanes cleanly', () => {
+    expect(AUTO_PARAMS.map((p) => p.id)).toEqual(['volume', 'pan', 'cutoff', 'reverbSend', 'delaySend']);
+
+    const s = createInitialState();
+    upsertAutomationPoint(s, 'melody', 'cutoff', 1920, 4000);
+    upsertAutomationPoint(s, 'melody', 'cutoff', 0, 1000);
+    upsertAutomationPoint(s, 'melody', 'cutoff', 4000, 99999); // clamped to 15000
+
+    const lane = getAutomationLane(s, 'melody', 'cutoff');
+    expect(lane?.points.map((p) => p.tick)).toEqual([0, 1920, 4000]);
+    expect(lane?.points[2].value).toBe(15000);
+    expect(evaluateAutomation(lane, -10)).toBe(1000);
+    expect(evaluateAutomation(lane, 960)).toBeCloseTo(2500, 4);
+    expect(evaluateAutomation(lane, 5000)).toBe(15000);
+
+    // Upsert within 20 ticks merges instead of duplicating
+    upsertAutomationPoint(s, 'melody', 'cutoff', 1930, 5000);
+    expect(getAutomationLane(s, 'melody', 'cutoff')?.points).toHaveLength(3);
+    expect(evaluateAutomation(getAutomationLane(s, 'melody', 'cutoff'), 1930)).toBe(5000);
+
+    removeAutomationPoint(s, 'melody', 'cutoff', 1);
+    expect(getAutomationLane(s, 'melody', 'cutoff')?.points).toHaveLength(2);
+
+    clearAutomationLane(s, 'melody', 'cutoff');
+    expect(getAutomationLane(s, 'melody', 'cutoff')).toBeUndefined();
+    expect(evaluateAutomation(undefined, 0)).toBeNull();
+  });
+
+  it('round-trips user patch bank JSON via localStorage-backed library helpers', () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    (globalThis as { localStorage?: Storage }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() { return store.size; },
+    };
+    try {
+      const s = createInitialState();
+      const added = addUserPatch('Warm Lead', { ...s.tracks.melody.synth, cutoff: 4321, engine: 'wavetable' });
+      expect(loadUserPatches()).toHaveLength(1);
+      const bankJson = exportPatchBankJson();
+      expect(bankJson).toContain('cadencelab-patch-bank');
+
+      deleteUserPatch(added.id);
+      expect(loadUserPatches()).toHaveLength(0);
+
+      const importedCount = importPatchBankJson(bankJson);
+      expect(importedCount).toBe(1);
+      const restored = loadUserPatches()[0];
+      expect(restored.name).toBe('Warm Lead');
+      expect(restored.patch.cutoff).toBe(4321);
+      expect(restored.patch.engine).toBe('wavetable');
+    } finally {
+      if (prevStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
+      else (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  });
+
+  it('persists automations and sampler metadata across v3 JSON round-trip', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    upsertAutomationPoint(s, 'melody', 'volume', 0, 0.4);
+    upsertAutomationPoint(s, 'melody', 'volume', 1920, 0.9);
+    s.tracks.melody.synth.engine = 'sampler';
+    s.tracks.melody.synth.samplerId = 'smp-test-1';
+    s.tracks.melody.synth.samplerName = 'kalimba.wav';
+    s.tracks.melody.synth.samplerRootMidi = 64;
+    s.tracks.melody.synth.samplerStart01 = 0.1;
+    s.tracks.melody.synth.samplerEnd01 = 0.85;
+    s.tracks.melody.synth.samplerLoop = true;
+    s.tracks.melody.synth.samplerReverse = true;
+
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.automations).toHaveLength(1);
+    expect(validated.automations?.[0].param).toBe('volume');
+    expect(validated.automations?.[0].points).toHaveLength(2);
+    expect(validated.synths?.melody.engine).toBe('sampler');
+    expect(validated.synths?.melody.samplerId).toBe('smp-test-1');
+    expect(validated.synths?.melody.samplerName).toBe('kalimba.wav');
+    expect(validated.synths?.melody.samplerRootMidi).toBe(64);
+    expect(validated.synths?.melody.samplerStart01).toBe(0.1);
+    expect(validated.synths?.melody.samplerEnd01).toBe(0.85);
+    expect(validated.synths?.melody.samplerLoop).toBe(true);
+    expect(validated.synths?.melody.samplerReverse).toBe(true);
   });
 });

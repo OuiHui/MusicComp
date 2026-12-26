@@ -76,7 +76,7 @@ import {
   updateScorePlayhead,
 } from './renderers/scoreSvg';
 import { bindSoundLabEvents, getMiniPianoBaseMidi, highlightMiniPianoKey, syncSoundLabUI } from './renderers/soundLab';
-import { highlightPlayingStep, renderStepGrid } from './renderers/stepGrid';
+import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBar } from './renderers/stepGrid';
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
 import { bindGuideUI, closeHelpModal, isHelpModalOpen, markGuideStep } from './ui/guide';
 import {
@@ -294,6 +294,7 @@ function renderAll(): void {
   renderScoreSVG();
   renderInspector(renderAll);
   renderStepGrid(renderAll);
+  syncDrumSynthBar();
   renderPianoRoll(renderAll);
   syncSoundLabUI();
   if (state.mode === 'mixer') {
@@ -535,6 +536,7 @@ function bindGlobalControls(): void {
     document.getElementById('bar-tabs')?.classList.toggle('hidden', !isGrid);
     document.getElementById('grid-extra-controls')?.classList.toggle('hidden', !isGrid);
     document.getElementById('euc-bar')?.classList.add('hidden');
+    document.getElementById('drumsynth-bar')?.classList.add('hidden');
     document.getElementById('pr-lane-tabs')?.classList.toggle('hidden', isGrid);
     document.getElementById('pr-lane-tabs')?.classList.toggle('flex', !isGrid);
     document.getElementById('pr-extra-controls')?.classList.toggle('hidden', isGrid);
@@ -798,6 +800,7 @@ bindTransportEvents(renderAll);
 bindScoreInteractions(renderAll);
 bindInspectorEvents(renderAll);
 bindSoundLabEvents({ onSynthChange: persistToLocalStorage, onInstrumentChange: renderAll });
+bindDrumSynthBar(persistToLocalStorage);
 bindMixerAddTrackButton(renderAll);
 bindGuideUI({
   onPlayToggle: () => updatePlayButtonUI(audioEngine.toggle()),

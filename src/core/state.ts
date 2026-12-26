@@ -51,6 +51,7 @@ import type {
   ChannelMixer,
   ChordEvent,
   ClefType,
+  DrumPadConfig,
   DynamicLevel,
   HairpinType,
   InstrumentDef,
@@ -222,6 +223,19 @@ export function renameTrack(trackId: string, name: string, targetState: AppState
   track.name = clean.toUpperCase();
 }
 
+export function getDrumPadConfig(midi: number, s: AppState = state): DrumPadConfig {
+  const existing = s.drumPads?.[midi];
+  if (existing) return existing;
+  return { pitch: 0, decay: 1.0, tone: 1.0, drive: 0, gain: 1.0 };
+}
+
+export function setDrumPadConfig(midi: number, partial: Partial<DrumPadConfig>, s: AppState = state): DrumPadConfig {
+  if (!s.drumPads) s.drumPads = {};
+  const next: DrumPadConfig = { ...getDrumPadConfig(midi, s), ...partial };
+  s.drumPads[midi] = next;
+  return next;
+}
+
 export function getTrackMixer(track: Track): ChannelMixer {
   if (!track.mixer) {
     track.mixer = makeDefaultMixer(track.role === 'rhythm' ? 10 : track.synth.macros.space);
@@ -239,6 +253,8 @@ export function clonePatch(patch: SynthPatch): SynthPatch {
     ...patch,
     macros: { ...patch.macros },
     ...(patch.drawbars ? { drawbars: [...patch.drawbars] as [number, number, number, number, number, number] } : {}),
+    ...(patch.fm4Ops ? { fm4Ops: patch.fm4Ops.map((op) => ({ ...op })) as SynthPatch['fm4Ops'] } : {}),
+    ...(patch.modMatrix ? { modMatrix: patch.modMatrix.map((r) => ({ ...r })) } : {}),
   };
 }
 
@@ -1461,6 +1477,8 @@ export function serializeState(targetState: AppState = state): string {
     loopStartBar: targetState.loopStartBar,
     loopEndBar: targetState.loopEndBar,
     drumKit: targetState.drumKit,
+    drumPads: targetState.drumPads ? { ...targetState.drumPads } : undefined,
+    automations: targetState.automations ? targetState.automations.map((l) => ({ ...l, points: l.points.map((p) => ({ ...p })) })) : undefined,
     sections: targetState.sections.map((s) => ({ ...s })),
     master: { ...targetState.master },
     chords: targetState.chords,
@@ -1535,6 +1553,15 @@ export function applySerializedProject(data: SerializedProject, targetState: App
   }
   if (data.activeBlueprint) targetState.activeBlueprint = data.activeBlueprint;
   if (data.drumKit) targetState.drumKit = data.drumKit;
+  if (data.drumPads) targetState.drumPads = { ...data.drumPads };
+  if (Array.isArray(data.automations)) {
+    targetState.automations = data.automations.map((l) => ({
+      ...l,
+      points: (l.points ?? []).map((p) => ({ ...p })).sort((a, b) => a.tick - b.tick),
+    }));
+  } else {
+    targetState.automations = [];
+  }
   if (data.master) targetState.master = { ...makeDefaultMaster(), ...data.master };
 
   targetState.chords = data.chords.slice(0, MAX_BARS * 4).map((c, i) => ({

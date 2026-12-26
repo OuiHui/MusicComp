@@ -48,7 +48,7 @@ interface PatchOpts {
   dec: number;
   sus: number;
   rel: number;
-  lfoWave?: WaveformType;
+  lfoWave?: SynthPatch['lfoWave'];
   lfoTarget?: LfoTarget;
   lfoRate?: number;
   lfoDepth?: number;
@@ -66,6 +66,29 @@ interface PatchOpts {
   drawbars?: [number, number, number, number, number, number];
   pluckDamping?: number;
   formantVowel?: SynthPatch['formantVowel'];
+  vowelMorph?: number;
+  unisonSpread?: number;
+  pulseWidth?: number;
+  voiceMode?: SynthPatch['voiceMode'];
+  filterSlope?: SynthPatch['filterSlope'];
+  drivePosition?: SynthPatch['drivePosition'];
+  wtTable?: SynthPatch['wtTable'];
+  wtPosition?: number;
+  fm4Algorithm?: SynthPatch['fm4Algorithm'];
+  fm4Feedback?: number;
+  fm4Ops?: SynthPatch['fm4Ops'];
+  wavefold?: number;
+  ringModMix?: number;
+  ringModRatio?: number;
+  noiseColor?: SynthPatch['noiseColor'];
+  lfoSync?: boolean;
+  lfoDivision?: SynthPatch['lfoDivision'];
+  lfo2Wave?: SynthPatch['lfo2Wave'];
+  lfo2Rate?: number;
+  lfo2Depth?: number;
+  lfo2Sync?: boolean;
+  lfo2Division?: SynthPatch['lfo2Division'];
+  modMatrix?: SynthPatch['modMatrix'];
   drive?: number;
   chorus?: number;
   delaySend?: number;
@@ -113,6 +136,29 @@ function makePatch(o: PatchOpts): SynthPatch {
     ...(o.drawbars ? { drawbars: o.drawbars } : {}),
     ...(o.pluckDamping !== undefined ? { pluckDamping: o.pluckDamping } : {}),
     ...(o.formantVowel ? { formantVowel: o.formantVowel } : {}),
+    ...(o.vowelMorph !== undefined ? { vowelMorph: o.vowelMorph } : {}),
+    ...(o.unisonSpread !== undefined ? { unisonSpread: o.unisonSpread } : {}),
+    ...(o.pulseWidth !== undefined ? { pulseWidth: o.pulseWidth } : {}),
+    ...(o.voiceMode ? { voiceMode: o.voiceMode } : {}),
+    ...(o.filterSlope ? { filterSlope: o.filterSlope } : {}),
+    ...(o.drivePosition ? { drivePosition: o.drivePosition } : {}),
+    ...(o.wtTable ? { wtTable: o.wtTable } : {}),
+    ...(o.wtPosition !== undefined ? { wtPosition: o.wtPosition } : {}),
+    ...(o.fm4Algorithm ? { fm4Algorithm: o.fm4Algorithm } : {}),
+    ...(o.fm4Feedback !== undefined ? { fm4Feedback: o.fm4Feedback } : {}),
+    ...(o.fm4Ops ? { fm4Ops: o.fm4Ops } : {}),
+    ...(o.wavefold ? { wavefold: o.wavefold } : {}),
+    ...(o.ringModMix ? { ringModMix: o.ringModMix } : {}),
+    ...(o.ringModRatio !== undefined ? { ringModRatio: o.ringModRatio } : {}),
+    ...(o.noiseColor ? { noiseColor: o.noiseColor } : {}),
+    ...(o.lfoSync ? { lfoSync: o.lfoSync } : {}),
+    ...(o.lfoDivision ? { lfoDivision: o.lfoDivision } : {}),
+    ...(o.lfo2Wave ? { lfo2Wave: o.lfo2Wave } : {}),
+    ...(o.lfo2Rate !== undefined ? { lfo2Rate: o.lfo2Rate } : {}),
+    ...(o.lfo2Depth !== undefined ? { lfo2Depth: o.lfo2Depth } : {}),
+    ...(o.lfo2Sync ? { lfo2Sync: o.lfo2Sync } : {}),
+    ...(o.lfo2Division ? { lfo2Division: o.lfo2Division } : {}),
+    ...(o.modMatrix ? { modMatrix: o.modMatrix } : {}),
     ...(o.drive ? { drive: o.drive } : {}),
     ...(o.chorus ? { chorus: o.chorus } : {}),
     ...(o.delaySend ? { delaySend: o.delaySend } : {}),
@@ -1047,10 +1093,155 @@ export const INSTRUMENTS: InstrumentDef[] = [
     description: 'Wide atmospheric fifth-and-octave shimmer pad for filmic soundscapes.',
     patch: makePatch({
       engine: 'pad', wave: 'sawtooth', wave2: 'triangle', detune: 24,
-      cutoff: 2600, res: 1.5,
+      unisonSpread: 82, cutoff: 2600, res: 1.5,
       att: 0.45, dec: 0.85, sus: 0.88, rel: 1.45,
       lfoWave: 'sine', lfoTarget: 'filter', lfoRate: 0.6, lfoDepth: 34,
       space: 78, chorus: 55, delaySend: 38,
+    }),
+  },
+  // Tier 1 Showcase Presets
+  {
+    id: 'wt-vocal-pad',
+    name: 'Wavetable Vocal Morph',
+    family: 'synth',
+    clef: 'treble',
+    recommendedRoles: ['harmony', 'melody'],
+    range: { minMidi: 36, maxMidi: 96, sweetMinMidi: 48, sweetMaxMidi: 79 },
+    gmProgram: 54,
+    description: 'Morphing formant wavetable sweeping smoothly across vowel harmonics.',
+    patch: makePatch({
+      engine: 'wavetable', wtTable: 'vocal', wtPosition: 0.35, unisonVoices: 3, unisonSpread: 70,
+      wave: 'sawtooth', detune: 14, filterSlope: 24, cutoff: 3400, res: 2.0,
+      att: 0.22, dec: 0.55, sus: 0.84, rel: 0.9,
+      lfoWave: 'sine', lfoTarget: 'wtPos', lfoSync: true, lfoDivision: '1/2', lfoDepth: 55,
+      space: 62, chorus: 38,
+    }),
+  },
+  {
+    id: 'wt-growl-bass',
+    name: 'Wavetable Wobble Bass',
+    family: 'synth',
+    clef: 'bass',
+    recommendedRoles: ['bass'],
+    range: { minMidi: 24, maxMidi: 60, sweetMinMidi: 28, sweetMaxMidi: 48 },
+    gmProgram: 39,
+    description: 'Aggressive BPM-synced growl bass with 24dB filter wobble and pre-drive.',
+    patch: makePatch({
+      engine: 'wavetable', wtTable: 'growl', wtPosition: 0.55, unisonVoices: 3, unisonSpread: 38,
+      wave: 'sawtooth', detune: 12, voiceMode: 'mono', glide: 0.05,
+      filterSlope: 24, drivePosition: 'pre', drive: 48, cutoff: 980, res: 5.5,
+      att: 0.008, dec: 0.25, sus: 0.78, rel: 0.16,
+      lfoWave: 'triangle', lfoTarget: 'filter', lfoSync: true, lfoDivision: '1/8', lfoDepth: 72,
+      modMatrix: [{ source: 'lfo1', target: 'wtPos', amount: 65 }],
+      space: 10,
+    }),
+  },
+  {
+    id: 'stereo-supersaw',
+    name: 'Wide Stereo Supersaw',
+    family: 'synth',
+    clef: 'treble',
+    recommendedRoles: ['harmony', 'melody'],
+    range: { minMidi: 36, maxMidi: 96, sweetMinMidi: 48, sweetMaxMidi: 84 },
+    gmProgram: 90,
+    description: '5-voice detuned stereo supersaw lead/chord stack with 24dB polish.',
+    patch: makePatch({
+      engine: 'analog', wave: 'sawtooth', wave2: 'sawtooth', unisonVoices: 5, unisonSpread: 92,
+      detune: 24, filterSlope: 24, cutoff: 6200, res: 1.4,
+      att: 0.015, dec: 0.3, sus: 0.85, rel: 0.45,
+      space: 44, chorus: 42, delaySend: 24,
+    }),
+  },
+  {
+    id: 'pwm-juno-lead',
+    name: 'Vintage PWM Polysynth',
+    family: 'synth',
+    clef: 'treble',
+    recommendedRoles: ['harmony', 'melody'],
+    range: { minMidi: 36, maxMidi: 96, sweetMinMidi: 48, sweetMaxMidi: 84 },
+    gmProgram: 80,
+    description: 'Classic analog pulse-width modulated square wave with warm chorus.',
+    patch: makePatch({
+      engine: 'analog', wave: 'square', pulseWidth: 0.3, unisonVoices: 2, unisonSpread: 55,
+      detune: 9, filterSlope: 24, cutoff: 3400, res: 1.6,
+      att: 0.025, dec: 0.38, sus: 0.72, rel: 0.42,
+      lfoWave: 'triangle', lfoTarget: 'pwm', lfoRate: 1.9, lfoDepth: 52,
+      space: 38, chorus: 50,
+    }),
+  },
+  {
+    id: 'fm4-dx-bass',
+    name: '4-Op FM Crunch Bass',
+    family: 'synth',
+    clef: 'bass',
+    recommendedRoles: ['bass'],
+    range: { minMidi: 24, maxMidi: 60, sweetMinMidi: 28, sweetMaxMidi: 50 },
+    gmProgram: 38,
+    description: 'Punchy 4-operator DX-style bass with self-feedback bite.',
+    patch: makePatch({
+      engine: 'fm4', fm4Algorithm: 'serial', fm4Feedback: 0.35,
+      fm4Ops: [
+        { ratio: 1, level: 1.0, decay: 0.65 },
+        { ratio: 2, level: 0.65, decay: 0.22 },
+        { ratio: 1, level: 0.45, decay: 0.14 },
+        { ratio: 3, level: 0.3, decay: 0.1 },
+      ],
+      voiceMode: 'mono', glide: 0.03, wave: 'sine', detune: 2, cutoff: 4200, res: 1.2,
+      att: 0.005, dec: 0.28, sus: 0.48, rel: 0.18, drive: 18, space: 8,
+    }),
+  },
+  {
+    id: 'fm4-crystal-ep',
+    name: '4-Op DX Crystal Keys',
+    family: 'keys',
+    clef: 'treble',
+    recommendedRoles: ['melody', 'harmony'],
+    range: { minMidi: 36, maxMidi: 96, sweetMinMidi: 48, sweetMaxMidi: 84 },
+    gmProgram: 5,
+    description: 'Classic 80s 2x2 stacked 4-operator FM bell electric piano.',
+    patch: makePatch({
+      engine: 'fm4', fm4Algorithm: 'stack2x2', fm4Feedback: 0.1,
+      fm4Ops: [
+        { ratio: 1, level: 1.0, decay: 1.2 },
+        { ratio: 1, level: 0.4, decay: 0.45 },
+        { ratio: 1, level: 0.35, decay: 0.6 },
+        { ratio: 7, level: 0.55, decay: 0.18 },
+      ],
+      wave: 'sine', detune: 5, cutoff: 7800, res: 1.0,
+      att: 0.005, dec: 0.65, sus: 0.24, rel: 0.62, chorus: 36, space: 48,
+    }),
+  },
+  {
+    id: 'buchla-fold-pluck',
+    name: 'Buchla Wavefold Pluck',
+    family: 'synth',
+    clef: 'treble',
+    recommendedRoles: ['melody', 'bass'],
+    range: { minMidi: 36, maxMidi: 96, sweetMinMidi: 48, sweetMaxMidi: 79 },
+    gmProgram: 98,
+    description: 'West-Coast sine wavefolded timbre with woody, liquid harmonics.',
+    patch: makePatch({
+      engine: 'analog', wave: 'sine', unisonVoices: 1, wavefold: 68,
+      detune: 0, filterSlope: 12, cutoff: 4800, res: 2.0,
+      att: 0.005, dec: 0.28, sus: 0.14, rel: 0.28,
+      filterEnvAmt: 2.2, filterEnvDec: 0.16, delaySend: 32, space: 36,
+    }),
+  },
+  {
+    id: 'ringmod-bell',
+    name: 'Ring-Mod Sci-Fi Bell',
+    family: 'synth',
+    clef: 'treble',
+    recommendedRoles: ['melody'],
+    range: { minMidi: 48, maxMidi: 96, sweetMinMidi: 60, sweetMaxMidi: 88 },
+    gmProgram: 14,
+    description: 'Inharmonic ring-modulated crystalline chime for cinematic tension.',
+    patch: makePatch({
+      engine: 'analog', wave: 'sine', unisonVoices: 2, unisonSpread: 45,
+      ringModMix: 78, ringModRatio: 3.5, detune: 6, cutoff: 9000, res: 1.8,
+      att: 0.005, dec: 0.9, sus: 0.08, rel: 1.1,
+      lfoWave: 'sh', lfoTarget: 'pan', lfoSync: true, lfoDivision: '1/8', lfoDepth: 48,
+      delaySend: 42, space: 64,
     }),
   },
 ];

@@ -916,6 +916,17 @@ export async function downloadWAV(s: AppState): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function downloadStemWAV(s: AppState, trackKey: string): Promise<void> {
+  const bytes = await audioEngine.renderSongToWav(trackKey);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = `${(s.metadata?.title || 'cadencelab').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-stem-${trackKey}.wav`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function downloadJSON(s: AppState): void {
   const blob = new Blob([serializeState(s)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -955,6 +966,8 @@ export function validateProjectJSON(raw: string): SerializedProject {
     loopStartBar: parsed.loopStartBar,
     loopEndBar: parsed.loopEndBar,
     drumKit: parsed.drumKit,
+    drumPads: parsed.drumPads,
+    automations: parsed.automations,
     timeSignature: parsed.timeSignature,
     timeSigChanges: parsed.timeSigChanges,
     keyChanges: parsed.keyChanges,

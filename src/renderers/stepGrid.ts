@@ -7,13 +7,17 @@ import {
   getStepGroupSizes,
   getTimeSigStepCount,
 } from '../core/meter';
-import { getTotalBars, saveSnapshot, state } from '../core/state';
+import { getDrumPadConfig, getTotalBars, saveSnapshot, setDrumPadConfig, state } from '../core/state';
 import { uid } from '../core/theory';
 import { markGuideStep } from '../ui/guide';
 
 const DRUM_HINTS: Record<string, string> = {
+  crash: 'crs',
+  ride: 'rde',
   hat: 'chh',
   openhat: 'ohh',
+  shaker: 'shk',
+  cowbell: 'cwb',
   clap: 'clp',
   perc: 'rim',
   hightom: 'htm',
@@ -21,6 +25,62 @@ const DRUM_HINTS: Record<string, string> = {
   lowtom: 'ltm',
   kick: 'kck',
 };
+
+let selectedPadMidi = 36;
+
+export function syncDrumSynthBar(): void {
+  const padSel = document.getElementById('ds-pad') as HTMLSelectElement | null;
+  if (padSel && !padSel.options.length) {
+    padSel.innerHTML = DRUM_ROWS.map((r) => `<option value="${r.midi}">${r.label}</option>`).join('');
+  }
+  if (padSel) padSel.value = String(selectedPadMidi);
+  const cfg = getDrumPadConfig(selectedPadMidi, state);
+  const set = (id: string, val: number, lid: string, txt: string) => {
+    const inp = document.getElementById(id) as HTMLInputElement | null;
+    const lbl = document.getElementById(lid);
+    if (inp) inp.value = String(val);
+    if (lbl) lbl.textContent = txt;
+  };
+  set('ds-pitch', cfg.pitch, 'val-ds-pitch', `${cfg.pitch > 0 ? '+' : ''}${cfg.pitch}st`);
+  set('ds-decay', cfg.decay, 'val-ds-decay', `${cfg.decay.toFixed(1)}x`);
+  set('ds-tone', cfg.tone, 'val-ds-tone', `${cfg.tone.toFixed(1)}x`);
+  set('ds-drive', cfg.drive, 'val-ds-drive', `${Math.round(cfg.drive)}%`);
+  set('ds-gain', cfg.gain, 'val-ds-gain', `${Math.round(cfg.gain * 100)}%`);
+}
+
+export function bindDrumSynthBar(onPersist: () => void): void {
+  document.getElementById('btn-toggle-drumsynth')?.addEventListener('click', () => {
+    const bar = document.getElementById('drumsynth-bar');
+    if (!bar) return;
+    bar.classList.toggle('hidden');
+    if (!bar.classList.contains('hidden')) syncDrumSynthBar();
+  });
+  document.getElementById('ds-pad')?.addEventListener('change', (e) => {
+    selectedPadMidi = Number((e.target as HTMLSelectElement).value) || 36;
+    syncDrumSynthBar();
+  });
+  const bind = (id: string, key: 'pitch' | 'decay' | 'tone' | 'drive' | 'gain') => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      setDrumPadConfig(selectedPadMidi, { [key]: Number((e.target as HTMLInputElement).value) }, state);
+      syncDrumSynthBar();
+      onPersist();
+    });
+  };
+  bind('ds-pitch', 'pitch');
+  bind('ds-decay', 'decay');
+  bind('ds-tone', 'tone');
+  bind('ds-drive', 'drive');
+  bind('ds-gain', 'gain');
+  document.getElementById('btn-ds-test')?.addEventListener('click', () => {
+    audioEngine.ensureInit();
+    audioEngine.triggerTrackNote(state.tracks.rhythm, selectedPadMidi, audioEngine.audioContext!.currentTime, 0.25, 0.9);
+  });
+  document.getElementById('btn-ds-reset')?.addEventListener('click', () => {
+    setDrumPadConfig(selectedPadMidi, { pitch: 0, decay: 1.0, tone: 1.0, drive: 0, gain: 1.0 }, state);
+    syncDrumSynthBar();
+    onPersist();
+  });
+}
 
 let lastDrawnStep = -1;
 
@@ -165,8 +225,10 @@ export function renderStepGrid(onChange: () => void): void {
 
   container.querySelectorAll<HTMLButtonElement>('[data-preview-drum]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      selectedPadMidi = Number(btn.dataset.previewDrum);
+      syncDrumSynthBar();
       audioEngine.ensureInit();
-      audioEngine.triggerTrackNote(state.tracks.rhythm, Number(btn.dataset.previewDrum), audioEngine.audioContext!.currentTime, 0.2, 0.88);
+      audioEngine.triggerTrackNote(state.tracks.rhythm, selectedPadMidi, audioEngine.audioContext!.currentTime, 0.2, 0.88);
     });
   });
 

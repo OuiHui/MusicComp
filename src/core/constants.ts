@@ -218,8 +218,12 @@ export const CHORD_QUALITY_OPTIONS: Array<{ value: ChordQuality; label: string; 
 ];
 
 export const DRUM_ROWS: DrumRowDef[] = [
+  { id: 'crash',   label: 'CRASH',    midi: 49, staffY: 314, head: 'x' },
+  { id: 'ride',    label: 'RIDE',     midi: 51, staffY: 316, head: 'x' },
   { id: 'hat',     label: 'HI-HAT',   midi: 42, staffY: 318, head: 'x' },
   { id: 'openhat', label: 'OPEN HH',  midi: 46, staffY: 318, head: 'x' },
+  { id: 'shaker',  label: 'SHAKER',   midi: 70, staffY: 322, head: 'x' },
+  { id: 'cowbell', label: 'COWBELL',  midi: 56, staffY: 324, head: 'x' },
   { id: 'clap',    label: 'CLAP',     midi: 39, staffY: 325, head: 'x' },
   { id: 'perc',    label: 'RIM/PERC', midi: 37, staffY: 329, head: 'x' },
   { id: 'hightom', label: 'HI TOM',   midi: 50, staffY: 332, head: 'o' },

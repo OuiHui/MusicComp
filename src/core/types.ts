@@ -59,8 +59,45 @@ export type ChordQuality =
 export type VoicingLayout = 'close' | 'open' | 'spread' | 'drop2';
 
 export type WaveformType = 'sine' | 'triangle' | 'sawtooth' | 'square';
-export type LfoTarget = 'filter' | 'pitch' | 'amp';
-export type SynthEngineType = 'analog' | 'fm' | 'additive' | 'pluck' | 'formant' | 'pad';
+export type LfoWaveType = WaveformType | 'sh';
+export type LfoTarget = 'filter' | 'pitch' | 'amp' | 'pan' | 'wtPos' | 'pwm' | 'vowel';
+export type LfoDivision = '1/1' | '1/2' | '1/4' | '1/8' | '1/8d' | '1/16' | '1/4t' | '1/8t';
+export type SynthEngineType = 'analog' | 'fm' | 'fm4' | 'wavetable' | 'additive' | 'pluck' | 'formant' | 'pad' | 'sampler';
+
+export type AutomationParam = 'volume' | 'pan' | 'cutoff' | 'reverbSend' | 'delaySend';
+
+export interface AutomationPoint {
+  tick: number;
+  value: number; // raw parameter units (e.g. volume 0..1, pan -1..1, cutoff 120..15000, sends 0..100)
+}
+
+export interface AutomationLane {
+  id: string;
+  trackKey: string;
+  param: AutomationParam;
+  points: AutomationPoint[];
+}
+export type WavetableId = 'vocal' | 'glass' | 'growl' | 'pwm' | 'organ' | 'digital';
+export type Fm4Algorithm = 'serial' | 'stack2x2' | 'branched' | 'parallel';
+export type NoiseColor = 'white' | 'pink' | 'brown';
+export type VoiceMode = 'poly' | 'mono' | 'legato';
+export type FilterSlope = 12 | 24;
+export type DrivePosition = 'pre' | 'post';
+export type ModSource = 'lfo1' | 'lfo2' | 'fenv' | 'velocity' | 'keytrack';
+export type ModTarget = 'cutoff' | 'res' | 'pitch' | 'amp' | 'pan' | 'wtPos' | 'fmDepth' | 'wavefold' | 'pwm' | 'vowel';
+
+export interface Fm4OpConfig {
+  ratio: number;  // 0.25..12
+  level: number;  // 0..1
+  decay: number;  // 0.04..2.2 s
+}
+
+export interface ModRoute {
+  source: ModSource;
+  target: ModTarget;
+  amount: number; // -100..+100 %
+}
+
 export type FilterMode = 'lowpass' | 'highpass' | 'bandpass' | 'notch' | 'peaking';
 export type VowelType = 'a' | 'e' | 'i' | 'o' | 'u';
 export type ArpMode = 'off' | 'up' | 'down' | 'updown' | 'random' | 'chord';
@@ -192,49 +229,117 @@ export interface SynthPatch {
   wave2?: WaveformType;     // defaults to wave
   o2Mix?: number;           // 0..1 (defaults to 1 when unison, 0.45 when offset)
   unisonVoices?: number;    // 1..5
+  unisonSpread?: number;    // 0..100 % stereo width for stacked unison voices
+  pulseWidth?: number;      // 0.05..0.95 square PWM duty cycle
   subMix?: number;          // 0..1 (-1 octave sine sub)
   detune: number;           // 0..45 cents
   glide?: number;           // 0..0.35 s portamento
+  voiceMode?: VoiceMode;    // 'poly' | 'mono' | 'legato'
   velSens?: number;         // 0..100 % velocity sensitivity
   filterType?: FilterMode;  // defaults to 'lowpass'
+  filterSlope?: FilterSlope;// 12 | 24 dB/oct
   cutoff: number;           // 120..16000 Hz
   res: number;              // 0.5..16 Q
-  filterEnvAmt?: number;    // 0..4 attack cutoff sweep multiplier
-  filterEnvDec?: number;    // 0.04..1.5 s
+  filterEnvAmt?: number;    // -4..+4 bipolar cutoff sweep multiplier
+  filterEnvDec?: number;    // 0.03..2.0 s
   pitchEnvAmt?: number;     // -24..+24 semitones pitch punch
   pitchEnvDec?: number;     // 0.01..0.4 s
   att: number;              // 0.005..1.5 s
   dec: number;              // 0.03..2.0 s
   sus: number;              // 0.0..1.0
   rel: number;              // 0.04..2.5 s
-  lfoWave: WaveformType;
+  lfoWave: LfoWaveType;
   lfoTarget: LfoTarget;
   lfoRate: number;          // 0.2..16 Hz
   lfoDepth: number;         // 0..100 %
+  lfoSync?: boolean;
+  lfoDivision?: LfoDivision;
+  /** Secondary LFO for modulation matrix */
+  lfo2Wave?: LfoWaveType;
+  lfo2Rate?: number;
+  lfo2Depth?: number;
+  lfo2Sync?: boolean;
+  lfo2Division?: LfoDivision;
+  /** Flexible Modulation Matrix (up to 4 routes) */
+  modMatrix?: ModRoute[];
   o2Semitones?: number;
   noiseAmount?: number;
+  noiseColor?: NoiseColor;
   noiseContinuous?: boolean;
+  /** 2-op FM parameters (engine === 'fm') */
   fmRatio?: number;
   fmDepth?: number;
   fmDecay?: number;
+  /** 4-op DX-style FM parameters (engine === 'fm4') */
+  fm4Algorithm?: Fm4Algorithm;
+  fm4Feedback?: number;     // 0..1 self-feedback on Op4
+  fm4Ops?: [Fm4OpConfig, Fm4OpConfig, Fm4OpConfig, Fm4OpConfig];
+  /** Wavetable synthesis parameters (engine === 'wavetable') */
+  wtTable?: WavetableId;
+  wtPosition?: number;      // 0..1 frame morph position
+  /** Wavefolder (West-Coast Buchla fold) 0..100 % */
+  wavefold?: number;
+  /** Ring modulator mix 0..100 % and carrier frequency ratio (0.5..8) */
+  ringModMix?: number;
+  ringModRatio?: number;
   drawbars?: [number, number, number, number, number, number];
   pluckDamping?: number;
   formantVowel?: VowelType;
+  /** Continuous A→E→I→O→U vowel morph 0..100 (overrides discrete vowel when used) */
+  vowelMorph?: number;
+  /** Sampler parameters (engine === 'sampler') */
+  samplerId?: string;
+  samplerName?: string;
+  samplerRootMidi?: number; // default 60 (C4)
+  samplerStart01?: number;  // 0..1 trim start
+  samplerEnd01?: number;    // 0..1 trim end
+  samplerLoop?: boolean;
+  samplerReverse?: boolean;
   drive?: number;
+  drivePosition?: DrivePosition; // 'pre' | 'post' filter
   chorus?: number;
   delaySend?: number;
   macros: SynthMacros;
 }
 
+export type DriveMode = 'soft' | 'tube' | 'fuzz' | 'fold';
+
+export interface DrumPadConfig {
+  pitch: number;   // -12..+12 semitones
+  decay: number;   // 0.25..2.5 multiplier
+  tone: number;    // 0.4..2.0 multiplier
+  drive: number;   // 0..100 %
+  gain: number;    // 0..1.5 multiplier
+}
+
 export interface ChannelMixer {
   pan: number;        // -1..1
+  eqHpf?: number;     // 20..400 Hz high-pass cut
   eqLow: number;      // -12..12 dB
   eqMid: number;      // -12..12 dB
+  eqMidFreq?: number; // 300..4000 Hz
+  eqMidQ?: number;    // 0.4..6
   eqHigh: number;     // -12..12 dB
   reverbSend: number; // 0..100
   delaySend: number;  // 0..100
   chorusSend: number; // 0..100
   drive: number;      // 0..100
+  driveMode?: DriveMode;
+  bitcrushBits?: number;     // 2..16 (16 = bypass)
+  bitcrushMix?: number;      // 0..100
+  phaserMix?: number;        // 0..100
+  phaserRate?: number;       // 0.1..6 Hz
+  flangerMix?: number;       // 0..100
+  flangerRate?: number;      // 0.1..4 Hz
+  flangerFeedback?: number;  // 0..85 %
+  tremoloDepth?: number;     // 0..100
+  tremoloRate?: number;      // 0.5..14 Hz
+  autoPanDepth?: number;     // 0..100
+  autoPanRate?: number;      // 0.2..8 Hz
+  stereoWidth?: number;      // 0..100 % Haas widener
+  compThreshold?: number;    // -40..0 dB
+  compRatio?: number;        // 1..12
+  sidechainEnabled?: boolean;
 }
 
 export interface ArpConfig {
@@ -251,12 +356,17 @@ export interface MasterBusSettings {
   compThreshold: number;
   compRatio: number;
   reverbType: ReverbType;
+  reverbDecay?: number;     // 0.3..5.0 s
+  reverbPreDelay?: number;  // 0..120 ms
+  reverbDamping?: number;   // 0.15..1.0
   reverbReturn: number;
   delayDivision: DelayDivision;
+  delayPingPong?: boolean;
   delayFeedback: number;
   delayTone: number;
   delayReturn: number;
   limiterCeiling: number;
+  sidechainRelease?: number; // 0.05..0.6 s
 }
 
 export interface SongSection {
@@ -341,6 +451,8 @@ export interface AppState {
   prZoom: number;           // px per 4/4 bar in piano roll (160..420)
   prSnapTicks: number;      // 30 | 60 | 80 | 120 | 160 | 240 | 480
   drumKit: DrumKitId;
+  drumPads?: Record<number, DrumPadConfig>;
+  automations?: AutomationLane[];
   recording: boolean;
   activeBar: number;        // 0..totalBars-1 or -1 (ALL)
   activePrLane: string;
@@ -372,6 +484,8 @@ export interface SerializedProject {
   loopStartBar?: number;
   loopEndBar?: number;
   drumKit?: DrumKitId;
+  drumPads?: Record<number, DrumPadConfig>;
+  automations?: AutomationLane[];
   timeSignature?: TimeSignature;
   timeSigChanges?: Record<number, TimeSignature>;
   keyChanges?: Record<number, string>;
@@ -438,7 +552,7 @@ export interface LinterIssue {
 }
 
 export interface DrumRowDef {
-  id: 'hat' | 'openhat' | 'clap' | 'perc' | 'hightom' | 'lowtom' | 'snare' | 'kick';
+  id: 'hat' | 'openhat' | 'crash' | 'ride' | 'clap' | 'cowbell' | 'shaker' | 'perc' | 'hightom' | 'lowtom' | 'snare' | 'kick';
   label: string;
   midi: number;
   staffY: number;
