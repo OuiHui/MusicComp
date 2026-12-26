@@ -1,0 +1,21 @@
+{
+  "name": "cadencelab",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Notation-first music composition studio powered by a canonical 480 PPQ engine and Web Audio API.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}
