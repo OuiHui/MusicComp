@@ -75,5 +75,21 @@ export function extractTrackIdFromRequest(request: Request): string {
   const queryId = url.searchParams.get('id');
   if (queryId) return queryId.trim();
   const segments = url.pathname.split('/').filter(Boolean);
+  // Handles /api/tracks/:id and /api/tracks/:id/versions...
+  const tracksIdx = segments.indexOf('tracks');
+  if (tracksIdx >= 0 && segments[tracksIdx + 1]) {
+    return decodeURIComponent(segments[tracksIdx + 1]).trim();
+  }
   return decodeURIComponent(segments[segments.length - 1] ?? '').trim();
+}
+
+export function extractVersionParamsFromRequest(request: Request): { trackId: string; versionId: string } {
+  const url = new URL(request.url);
+  const trackId = extractTrackIdFromRequest(request);
+  const queryVer = url.searchParams.get('versionId');
+  if (queryVer) return { trackId, versionId: queryVer.trim() };
+  const segments = url.pathname.split('/').filter(Boolean);
+  const verIdx = segments.indexOf('versions');
+  const versionId = verIdx >= 0 && segments[verIdx + 1] ? decodeURIComponent(segments[verIdx + 1]).trim() : '';
+  return { trackId, versionId };
 }

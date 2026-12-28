@@ -1,5 +1,5 @@
 import { MongoClient, type Collection, type Db } from 'mongodb';
-import type { CloudTrackDocument } from './trackValidation.ts';
+import type { CloudTrackDocument, CloudTrackVersionDocument } from './trackValidation.ts';
 
 export class MongoConfigError extends Error {
   constructor(message: string) {
@@ -10,10 +10,12 @@ export class MongoConfigError extends Error {
 
 const DEFAULT_DB_NAME = 'cadencelab';
 const TRACKS_COLLECTION = 'tracks';
+const VERSIONS_COLLECTION = 'track_versions';
 
 interface GlobalMongoCache {
   clientPromise?: Promise<MongoClient>;
-  indexEnsured?: boolean;
+  tracksIndexEnsured?: boolean;
+  versionsIndexEnsured?: boolean;
 }
 
 const globalCache = globalThis as typeof globalThis & { __cadencelabMongo?: GlobalMongoCache };
@@ -58,7 +60,6 @@ export async function getMongoClient(): Promise<MongoClient> {
       socketTimeoutMS: 30_000,
     });
     cache.clientPromise = client.connect().catch((err) => {
-      // Clear failed promise so subsequent requests can retry cleanly
       cache.clientPromise = undefined;
       throw err;
     });
@@ -75,10 +76,20 @@ export async function getTracksCollection(): Promise<Collection<CloudTrackDocume
   const db = await getDb();
   const collection = db.collection<CloudTrackDocument>(TRACKS_COLLECTION);
   const cache = globalCache.__cadencelabMongo!;
-  if (!cache.indexEnsured) {
-    // Primary access pattern: list tracks sorted by most recently updated
+  if (!cache.tracksIndexEnsured) {
     await collection.createIndex({ updatedAt: -1 }, { name: 'idx_updatedAt_desc' });
-    cache.indexEnsured = true;
+    cache.tracksIndexEnsured = true;
+  }
+  return collection;
+}
+
+export async function getTrackVersionsCollection(): Promise<Collection<CloudTrackVersionDocument>> {
+  const db = await getDb();
+  const collection = db.collection<CloudTrackVersionDocument>(VERSIONS_COLLECTION);
+  const cache = globalCache.__cadencelabMongo!;
+  if (!cache.versionsIndexEnsured) {
+    await collection.createIndex({ trackId: 1, version: -1 }, { name: 'idx_trackId_version_desc' });
+    cache.versionsIndexEnsured = true;
   }
   return collection;
 }

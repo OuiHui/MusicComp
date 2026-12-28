@@ -1,11 +1,13 @@
 import { ObjectId } from 'mongodb';
 import { describe, expect, it } from 'vitest';
-import { extractTrackIdFromRequest } from '../api/_lib/http.ts';
+import { extractTrackIdFromRequest, extractVersionParamsFromRequest } from '../api/_lib/http.ts';
 import {
   escapeRegex,
   isValidObjectIdHex,
   sanitizeTags,
+  sanitizeVersionNote,
   toTrackSummary,
+  toVersionSummary,
   validateTrackInput,
 } from '../api/_lib/trackValidation.ts';
 import { GET as listTracksHandler } from '../api/tracks.ts';
@@ -27,6 +29,12 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
     expect(sanitizeTags(many)).toHaveLength(10);
   });
 
+  it('sanitizes version notes and enforces max length', () => {
+    expect(sanitizeVersionNote('  Added bridge melody  ')).toBe('Added bridge melody');
+    expect(sanitizeVersionNote('   ', 'Initial save')).toBe('Initial save');
+    expect(sanitizeVersionNote('x'.repeat(250)).length).toBe(160);
+  });
+
   it('escapes regex metacharacters for safe search queries', () => {
     expect(escapeRegex('C# (m7) + [9]?')).toBe('C# \\(m7\\) \\+ \\[9\\]\\?');
   });
@@ -40,10 +48,12 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
     const validated = validateTrackInput({
       title: '  Moonlight Sketch  ',
       tags: ['Ambient', 'ambient', 'piano'],
+      note: '  Added strings layer  ',
       project,
     });
 
     expect(validated.title).toBe('Moonlight Sketch');
+    expect(validated.note).toBe('Added strings layer');
     expect(validated.project.metadata?.title).toBe('Moonlight Sketch');
     expect(validated.bpm).toBe(s.bpm);
     expect(validated.keyMode).toBe(s.keyMode);
@@ -52,8 +62,30 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
     expect(validated.tags).toEqual(['Ambient', 'piano']);
 
     const oid = new ObjectId();
+    const vid = new ObjectId();
     const now = new Date('2026-12-28T12:00:00Z');
     const summary = toTrackSummary({
+      _id: oid,
+      title: validated.title,
+      bpm: validated.bpm,
+      keyMode: validated.keyMode,
+      totalBars: validated.totalBars,
+      trackCount: validated.trackCount,
+      tags: validated.tags,
+      schemaVersion: 1,
+      latestVersion: 3,
+      versionCount: 3,
+      project: validated.project,
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(summary.id).toBe(oid.toHexString());
+    expect(summary.latestVersion).toBe(3);
+    expect(summary.versionCount).toBe(3);
+    expect(summary.createdAt).toBe('2026-12-28T12:00:00.000Z');
+
+    // Legacy track docs without version counters default cleanly to v1
+    const legacySummary = toTrackSummary({
       _id: oid,
       title: validated.title,
       bpm: validated.bpm,
@@ -66,8 +98,25 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
       createdAt: now,
       updatedAt: now,
     });
-    expect(summary.id).toBe(oid.toHexString());
-    expect(summary.createdAt).toBe('2026-12-28T12:00:00.000Z');
+    expect(legacySummary.latestVersion).toBe(1);
+    expect(legacySummary.versionCount).toBe(1);
+
+    const verSummary = toVersionSummary({
+      _id: vid,
+      trackId: oid,
+      version: 2,
+      note: 'Chorus update',
+      bpm: validated.bpm,
+      keyMode: validated.keyMode,
+      totalBars: validated.totalBars,
+      trackCount: validated.trackCount,
+      project: validated.project,
+      createdAt: now,
+    });
+    expect(verSummary.id).toBe(vid.toHexString());
+    expect(verSummary.trackId).toBe(oid.toHexString());
+    expect(verSummary.version).toBe(2);
+    expect(verSummary.note).toBe('Chorus update');
   });
 
   it('rejects malformed track payloads', () => {
@@ -77,11 +126,23 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
     expect(() => validateTrackInput({ project: { chords: [{ bar: 0 }], tracks: {} } })).toThrow();
   });
 
-  it('extracts track IDs cleanly from pathname or query string', () => {
+  it('extracts track and version IDs cleanly from flat and nested URLs', () => {
     const req1 = new Request('https://example.com/api/tracks/507f1f77bcf86cd799439011');
     expect(extractTrackIdFromRequest(req1)).toBe('507f1f77bcf86cd799439011');
+
     const req2 = new Request('https://example.com/api/tracks/item?id=507f1f77bcf86cd799439022');
     expect(extractTrackIdFromRequest(req2)).toBe('507f1f77bcf86cd799439022');
+
+    const req3 = new Request('https://example.com/api/tracks/507f1f77bcf86cd799439011/versions');
+    expect(extractTrackIdFromRequest(req3)).toBe('507f1f77bcf86cd799439011');
+
+    const req4 = new Request(
+      'https://example.com/api/tracks/507f1f77bcf86cd799439011/versions/507f1f77bcf86cd799439033'
+    );
+    expect(extractVersionParamsFromRequest(req4)).toEqual({
+      trackId: '507f1f77bcf86cd799439011',
+      versionId: '507f1f77bcf86cd799439033',
+    });
   });
 
   it('formats relative timestamps concisely', () => {

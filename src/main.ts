@@ -79,6 +79,7 @@ import {
 import { bindSoundLabEvents, getMiniPianoBaseMidi, highlightMiniPianoKey, syncSoundLabUI } from './renderers/soundLab';
 import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBar } from './renderers/stepGrid';
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
+import { bindBottomDrawerResize } from './ui/drawerResize';
 import { bindGuideUI, closeHelpModal, isHelpModalOpen, markGuideStep } from './ui/guide';
 import {
   bindInspectorEvents,
@@ -822,6 +823,7 @@ bindInspectorEvents(renderAll);
 bindSoundLabEvents({ onSynthChange: () => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); }, onInstrumentChange: renderAll });
 bindDrumSynthBar(() => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); });
 bindMixerAddTrackButton(renderAll);
+bindBottomDrawerResize();
 bindTrackLibraryEvents(renderAll);
 bindGuideUI({
   onPlayToggle: () => updatePlayButtonUI(audioEngine.toggle()),

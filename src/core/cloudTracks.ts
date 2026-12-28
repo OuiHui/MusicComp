@@ -10,14 +10,29 @@ export interface CloudTrackSummary {
   totalBars: number;
   trackCount: number;
   tags: string[];
+  latestVersion: number;
+  versionCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CloudTrackVersionSummary {
+  id: string;
+  trackId: string;
+  version: number;
+  note: string;
+  bpm: number;
+  keyMode: string;
+  totalBars: number;
+  trackCount: number;
+  createdAt: string;
 }
 
 export interface ActiveCloudTrackRef {
   id: string;
   title: string;
   tags: string[];
+  latestVersion: number;
   updatedAt: string;
 }
 
@@ -60,6 +75,7 @@ function loadActiveCloudTrack(): ActiveCloudTrackRef | null {
         id: parsed.id,
         title: parsed.title,
         tags: Array.isArray(parsed.tags) ? parsed.tags : [],
+        latestVersion: typeof parsed.latestVersion === 'number' && parsed.latestVersion >= 1 ? parsed.latestVersion : 1,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
       };
     }
@@ -161,11 +177,12 @@ export async function getCloudTrack(id: string): Promise<{ track: CloudTrackSumm
 export async function createCloudTrack(
   title: string,
   project: SerializedProject,
-  tags: string[] = []
+  tags: string[] = [],
+  note = ''
 ): Promise<CloudTrackSummary> {
   const data = await requestJson<{ track: CloudTrackSummary }>('/api/tracks', {
     method: 'POST',
-    body: JSON.stringify({ title, tags, project }),
+    body: JSON.stringify({ title, tags, note, project }),
   });
   return data.track;
 }
@@ -174,11 +191,12 @@ export async function updateCloudTrack(
   id: string,
   title: string,
   project: SerializedProject,
-  tags: string[] = []
+  tags: string[] = [],
+  note = ''
 ): Promise<CloudTrackSummary> {
   const data = await requestJson<{ track: CloudTrackSummary }>(`/api/tracks/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify({ title, tags, project }),
+    body: JSON.stringify({ title, tags, note, project }),
   });
   return data.track;
 }
@@ -201,6 +219,43 @@ export async function deleteCloudTrack(id: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/tracks/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export async function listTrackVersions(trackId: string): Promise<{
+  track: CloudTrackSummary;
+  versions: CloudTrackVersionSummary[];
+}> {
+  return requestJson<{ track: CloudTrackSummary; versions: CloudTrackVersionSummary[] }>(
+    `/api/tracks/${encodeURIComponent(trackId)}/versions`
+  );
+}
+
+export async function restoreTrackVersion(
+  trackId: string,
+  versionId: string,
+  note = ''
+): Promise<{ track: CloudTrackSummary; project: SerializedProject; restoredFromVersion: number }> {
+  return requestJson<{ track: CloudTrackSummary; project: SerializedProject; restoredFromVersion: number }>(
+    `/api/tracks/${encodeURIComponent(trackId)}/versions`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'restore', versionId, note }),
+    }
+  );
+}
+
+export async function copyTrackFromVersion(
+  trackId: string,
+  versionId: string,
+  title?: string
+): Promise<{ track: CloudTrackSummary; project: SerializedProject }> {
+  return requestJson<{ track: CloudTrackSummary; project: SerializedProject }>(
+    `/api/tracks/${encodeURIComponent(trackId)}/versions`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'copy', versionId, title }),
+    }
+  );
 }
 
 export function parseTagsInput(raw: string): string[] {

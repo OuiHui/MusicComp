@@ -188,6 +188,9 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
         const baseX = xForBarTick(tick);
         let prevStep = -999;
         let prevShifted = false;
+        let chordMinY = Infinity;
+        let chordMaxY = -Infinity;
+        let chordCls: ReturnType<typeof classifyDurationTicks> | null = null;
         group.forEach((n) => {
           if (n.isRest) {
             parts.push(drawRestGlyph(baseX, staffTop, n.durationTicks, baseColor));
@@ -197,23 +200,37 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
           }
           const spelled = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
           const shifted = spelled.diatonicStep - prevStep === 1 && !prevShifted;
-          const x = shifted ? baseX + 8.5 : baseX;
+          const x = shifted ? baseX + 9.2 : baseX;
           const y = staffTop + 36 - (spelled.diatonicStep - ref) * STEP_PX;
+          chordMinY = Math.min(chordMinY, y);
+          chordMaxY = Math.max(chordMaxY, y);
           renderedNotes.push({ id: n.id, trackKey: key, x, y });
           noteCoords.set(n.id, { x, y, stemUp: y >= staffTop + 18 });
           parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
           if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
           else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
           const acc = accidentalGlyph(spelled.accidental);
-          if (acc) parts.push(`<text x="${baseX - 12.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
+          if (acc) parts.push(`<text x="${baseX - 13.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
           const cls = classifyDurationTicks(n.durationTicks);
+          if (!chordCls) chordCls = cls;
           const hollow = cls.type === 'whole' || cls.type === 'half';
-          parts.push(`<ellipse cx="${x}" cy="${y}" rx="4.5" ry="3.2" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#17191C' : baseColor}" stroke="${baseColor}" stroke-width="1.35" pointer-events="none" />`);
-          if (cls.dotted) parts.push(`<circle cx="${x + 7.2}" cy="${y - 1}" r="1.4" fill="${baseColor}" pointer-events="none"/>`);
+          const rx = cls.type === 'whole' ? 5.4 : cls.type === 'half' ? 5.0 : 4.6;
+          const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
+          const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
+          parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : baseColor}" stroke="${baseColor}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
+          if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${baseColor}" pointer-events="none"/>`);
           parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8" fill="transparent" />`);
           prevStep = spelled.diatonicStep;
           prevShifted = shifted;
         });
+        if (chordCls && (chordCls as ReturnType<typeof classifyDurationTicks>).type !== 'whole' && Number.isFinite(chordMinY)) {
+          const avgChordY = (chordMinY + chordMaxY) / 2;
+          const stemUp = avgChordY >= staffTop + 18;
+          const sx = stemUp ? baseX + 4.5 : baseX - 4.5;
+          const sy1 = stemUp ? chordMaxY : chordMinY;
+          const sy2 = stemUp ? chordMinY - 18 : chordMaxY + 18;
+          parts.push(`<line x1="${sx}" y1="${sy1}" x2="${sx}" y2="${sy2}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
+        }
         if (showNoteNames) {
           const pitched = group.filter((g) => !g.isRest);
           if (pitched.length) {
@@ -312,20 +329,23 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
         parts.push(drawOrnament(x, staffTop, n.ornament, '#E5A23A'));
       }
 
-      parts.push(`<ellipse cx="${x}" cy="${y}" rx="4.5" ry="3.2" transform="rotate(-18 ${x} ${y})" fill="${hollow ? '#17191C' : ink}" stroke="${ink}" stroke-width="1.35" pointer-events="none" />`);
-      if (cls.dotted) parts.push(`<circle cx="${x + 7.2}" cy="${y - 1}" r="1.45" fill="${ink}" pointer-events="none"/>`);
+      const rx = cls.type === 'whole' ? 5.4 : cls.type === 'half' ? 5.0 : 4.6;
+      const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
+      const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
+      parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : ink}" stroke="${ink}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
+      if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${ink}" pointer-events="none"/>`);
 
       const up = beamedStemDir.get(n.id) ?? (n.voice === 2 ? false : n.voice === 1 ? true : y >= staffTop + 18);
       noteCoords.set(n.id, { x, y, stemUp: up });
 
       if (cls.type !== 'whole' && !beamedIds.has(n.id)) {
-        const sx = up ? x + 4.2 : x - 4.2;
-        const sy2 = up ? y - 20 : y + 20;
-        parts.push(`<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${ink}" stroke-width="1.2" pointer-events="none" />`);
+        const sx = up ? x + (hollow ? 4.6 : 4.2) : x - (hollow ? 4.6 : 4.2);
+        const sy2 = up ? y - 21 : y + 21;
+        parts.push(`<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${ink}" stroke-width="1.25" pointer-events="none" />`);
         if (cls.type === 'eighth' || cls.type === '16th' || cls.type === '32nd') {
-          parts.push(`<path d="M${sx} ${sy2} q 6 ${up ? 4 : -4} 4 ${up ? 10 : -10}" fill="none" stroke="${ink}" stroke-width="1.3" pointer-events="none" />`);
-          if (cls.type === '16th' || cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 4.5 : -4.5)} q 6 ${up ? 4 : -4} 4 ${up ? 9 : -9}" fill="none" stroke="${ink}" stroke-width="1.2" pointer-events="none" />`);
-          if (cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 8.5 : -8.5)} q 6 ${up ? 4 : -4} 4 ${up ? 8 : -8}" fill="none" stroke="${ink}" stroke-width="1.1" pointer-events="none" />`);
+          parts.push(`<path d="M${sx} ${sy2} q 7 ${up ? 4 : -4} 5 ${up ? 11 : -11}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />`);
+          if (cls.type === '16th' || cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 5 : -5)} q 7 ${up ? 4 : -4} 5 ${up ? 10 : -10}" fill="none" stroke="${ink}" stroke-width="1.45" stroke-linecap="round" pointer-events="none" />`);
+          if (cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 9.5 : -9.5)} q 7 ${up ? 4 : -4} 5 ${up ? 9 : -9}" fill="none" stroke="${ink}" stroke-width="1.3" stroke-linecap="round" pointer-events="none" />`);
         }
       }
       if (n.tuplet && !beamedIds.has(n.id)) parts.push(`<text x="${x}" y="${up ? y - 24 : y + 29}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#E8E4DA" pointer-events="none">${n.tuplet.actual}</text>`);
@@ -450,8 +470,9 @@ export function renderScoreSVG(): void {
       const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
       p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
     }
+    const padLeft = isTimeSigChangeBar(b, state) || isKeyChangeBar(b, state) ? 22 : 12;
     for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
-      const bx = bg.x + (bt / bg.durTicks) * bg.w;
+      const bx = bg.x + padLeft + (bt / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
       p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
     }
   });

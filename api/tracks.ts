@@ -1,6 +1,6 @@
 import type { Filter, Sort } from 'mongodb';
 import { handleApiError, jsonResponse, optionsResponse, readJsonBody } from './_lib/http.ts';
-import { getTracksCollection } from './_lib/mongodb.ts';
+import { getTrackVersionsCollection, getTracksCollection } from './_lib/mongodb.ts';
 import {
   escapeRegex,
   toTrackSummary,
@@ -78,6 +78,8 @@ export async function POST(request: Request): Promise<Response> {
       trackCount: validated.trackCount,
       tags: validated.tags,
       schemaVersion: 1,
+      latestVersion: 1,
+      versionCount: 1,
       project: validated.project,
       createdAt: now,
       updatedAt: now,
@@ -85,6 +87,18 @@ export async function POST(request: Request): Promise<Response> {
 
     const collection = await getTracksCollection();
     const result = await collection.insertOne(doc);
+    const versions = await getTrackVersionsCollection();
+    await versions.insertOne({
+      trackId: result.insertedId,
+      version: 1,
+      note: validated.note || 'Initial save',
+      bpm: validated.bpm,
+      keyMode: validated.keyMode,
+      totalBars: validated.totalBars,
+      trackCount: validated.trackCount,
+      project: validated.project,
+      createdAt: now,
+    });
     const summary = toTrackSummary({ ...doc, _id: result.insertedId });
 
     return jsonResponse(request, { id: summary.id, track: summary }, 201);

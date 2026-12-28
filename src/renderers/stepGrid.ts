@@ -7,7 +7,7 @@ import {
   getStepGroupSizes,
   getTimeSigStepCount,
 } from '../core/meter';
-import { getDrumPadConfig, getTotalBars, saveSnapshot, setDrumPadConfig, state } from '../core/state';
+import { addBars, getDrumPadConfig, getTotalBars, removeLastBars, saveSnapshot, setDrumPadConfig, state } from '../core/state';
 import { uid } from '../core/theory';
 import { markGuideStep } from '../ui/guide';
 
@@ -104,6 +104,9 @@ export function syncBarTabButtons(onChange?: () => void): void {
     `;
   }
   html += `<button data-bar="-1" class="bar-tab hw-btn py-1 px-3 text-[12px]${isAll ? ' active' : ''}" title="Edit all ${total} bars together">All ${total}</button>`;
+  html += `<span class="w-[1px] h-5 bg-[#2C2F35] mx-0.5"></span>`;
+  html += `<button data-bar-resize="-1" class="hw-btn py-1 px-2 min-w-[28px] text-[13px]" title="Remove last bar" ${total <= 1 ? 'disabled' : ''}>−</button>`;
+  html += `<button data-bar-resize="1" class="hw-btn py-1 px-2 min-w-[28px] text-[13px] text-[#9FE4CB] border-[#4FA88B]/50" title="Add 1 bar" ${total >= 64 ? 'disabled' : ''}>+</button>`;
   container.innerHTML = html;
 
   container.querySelectorAll<HTMLButtonElement>('.bar-tab').forEach((b) =>
@@ -118,6 +121,14 @@ export function syncBarTabButtons(onChange?: () => void): void {
       const d = Number(b.dataset.barNav);
       state.activeBar = ((isAll ? 0 : curBar) + d + total) % total;
       state.selectedChordBar = state.activeBar;
+      if (onChange) onChange();
+    })
+  );
+  container.querySelectorAll<HTMLButtonElement>('[data-bar-resize]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const delta = Number(b.dataset.barResize);
+      if (delta > 0) addBars(1);
+      else removeLastBars(1);
       if (onChange) onChange();
     })
   );

@@ -1,7 +1,7 @@
 import { audioEngine } from '../audio/engine';
 import { DRUM_ROWS, PPQ, SCALES, STEP_TICKS } from '../core/constants';
 import { formatRangeLabel, isMidiInRange } from '../core/instruments';
-import { getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick, getEffectiveEntryDuration } from '../core/meter';
+import { classifyDurationTicks, getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick, getEffectiveEntryDuration } from '../core/meter';
 import {
   clearSelection,
   getNextDrumMidi,
@@ -99,7 +99,9 @@ export function bindScoreInteractions(onChange: () => void): void {
           const inst = getTrackInstrument(found.trackKey);
           if (!isMidiInRange(found.note.pitchMidi, inst.range)) rangeWarn = ` [Out of ${inst.name} range ${formatRangeLabel(inst)}]`;
         }
-        readout.textContent = `${found.track.name} · ${pitchTxt} · Bar ${bar + 1}, Beat ${beat}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
+        const durCls = classifyDurationTicks(found.note.durationTicks);
+        const durLabel = `${durCls.dotted ? 'Dotted ' : ''}${durCls.triplet ? 'Triplet ' : ''}${durCls.type}`;
+        readout.textContent = `${found.track.name} · ${pitchTxt} · ${durLabel} (${found.note.durationTicks}t) · Bar ${bar + 1}, Beat ${beat}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
       }
       return;
     }

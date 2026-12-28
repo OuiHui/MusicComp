@@ -752,3 +752,41 @@
 .guide-spotlight {
   animation: guide-pulse 0.85s ease-in-out 2;
 }
+
+/* Resizable bottom drum / piano roll drawer handle */
+.drawer-resizer {
+  position: relative;
+  height: 7px;
+  background: #101113;
+  border-top: 1px solid #25282F;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.drawer-resizer:hover,
+.drawer-resizer.is-dragging {
+  background: #1B2734;
+  border-top-color: var(--cobalt);
+}
+.drawer-resizer-grip {
+  width: 44px;
+  height: 3px;
+  border-radius: 9999px;
+  background: #3B3F47;
+  transition: background-color 0.12s ease, width 0.12s ease;
+}
+.drawer-resizer:hover .drawer-resizer-grip,
+.drawer-resizer.is-dragging .drawer-resizer-grip {
+  width: 64px;
+  background: var(--cobalt);
+}
+#bottom-drawer.drawer-collapsed #panel-grid,
+#bottom-drawer.drawer-collapsed #panel-pr,
+#bottom-drawer.drawer-collapsed #euc-bar,
+#bottom-drawer.drawer-collapsed #drumsynth-bar {
+  display: none !important;
+}

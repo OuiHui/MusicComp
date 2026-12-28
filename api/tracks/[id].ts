@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { extractTrackIdFromRequest, handleApiError, jsonResponse, optionsResponse, readJsonBody } from '../_lib/http.ts';
-import { getTracksCollection } from '../_lib/mongodb.ts';
+import { getTrackVersionsCollection, getTracksCollection } from '../_lib/mongodb.ts';
 import {
   MAX_TITLE_LENGTH,
   isValidObjectIdHex,
@@ -58,6 +58,52 @@ export async function PUT(request: Request): Promise<Response> {
   try {
     const now = new Date();
     const collection = await getTracksCollection();
+    const versions = await getTrackVersionsCollection();
+
+    // Determine next version number cleanly (handles legacy docs without latestVersion/versionCount)
+    const existing = await collection.findOne(
+      { _id: idOrRes },
+      { projection: { latestVersion: 1, versionCount: 1, project: 1, bpm: 1, keyMode: 1, totalBars: 1, trackCount: 1, createdAt: 1 } }
+    );
+    if (!existing) {
+      return jsonResponse(request, { error: 'Track not found.' }, 404);
+    }
+
+    const existingVerCount = await versions.countDocuments({ trackId: idOrRes });
+    // Backfill legacy v1 snapshot once if this track was created before version history existed
+    if (existingVerCount === 0 && existing.project) {
+      await versions.insertOne({
+        trackId: idOrRes,
+        version: 1,
+        note: 'Initial save (before edit)',
+        bpm: existing.bpm,
+        keyMode: existing.keyMode,
+        totalBars: existing.totalBars,
+        trackCount: existing.trackCount,
+        project: existing.project,
+        createdAt: existing.createdAt instanceof Date ? existing.createdAt : now,
+      });
+    }
+
+    const prevLatest = Math.max(
+      typeof existing.latestVersion === 'number' ? existing.latestVersion : 1,
+      existingVerCount > 0 ? existingVerCount : 1
+    );
+    const nextVersion = prevLatest + 1;
+    const nextCount = (existingVerCount > 0 ? existingVerCount : 1) + 1;
+
+    await versions.insertOne({
+      trackId: idOrRes,
+      version: nextVersion,
+      note: validated.note,
+      bpm: validated.bpm,
+      keyMode: validated.keyMode,
+      totalBars: validated.totalBars,
+      trackCount: validated.trackCount,
+      project: validated.project,
+      createdAt: now,
+    });
+
     const updated = await collection.findOneAndUpdate(
       { _id: idOrRes },
       {
@@ -68,6 +114,8 @@ export async function PUT(request: Request): Promise<Response> {
           totalBars: validated.totalBars,
           trackCount: validated.trackCount,
           tags: validated.tags,
+          latestVersion: nextVersion,
+          versionCount: nextCount,
           project: validated.project,
           updatedAt: now,
         },
@@ -80,6 +128,7 @@ export async function PUT(request: Request): Promise<Response> {
     return jsonResponse(request, {
       id: updated._id.toHexString(),
       track: toTrackSummary({ ...updated, _id: updated._id }),
+      version: nextVersion,
     });
   } catch (err) {
     return handleApiError(request, err);
@@ -143,6 +192,9 @@ export async function DELETE(request: Request): Promise<Response> {
     if (res.deletedCount === 0) {
       return jsonResponse(request, { error: 'Track not found.' }, 404);
     }
+    // Remove all stored version snapshots for the deleted track
+    const versions = await getTrackVersionsCollection();
+    await versions.deleteMany({ trackId: idOrRes });
     return jsonResponse(request, { deleted: true, id: idOrRes.toHexString() });
   } catch (err) {
     return handleApiError(request, err);

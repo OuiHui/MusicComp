@@ -10,8 +10,8 @@
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet"
   />
-  <script type="module" crossorigin src="./assets/index-7X2QlDsu.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CivTlmV7.css">
+  <script type="module" crossorigin src="./assets/index-fzSEoifw.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C52Je-FX.css">
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
   <!-- Toast Status Notification Stack -->
@@ -37,13 +37,19 @@
     </div>
   </div>
 
-  <!-- CLOUD TRACK LIBRARY MODAL (MONGODB) -->
+  <!-- CLOUD TRACK LIBRARY & VERSION HISTORY MODAL (MONGODB) -->
   <div id="library-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
-    <div class="modal-card p-5 flex flex-col gap-3 max-w-[640px]">
+    <div class="modal-card p-5 flex flex-col gap-3 max-w-[680px]">
       <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-2.5">
-        <div>
-          <h2 id="library-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">My Tracks</h2>
-          <p class="text-[11.5px] text-[#A6A196] mt-0.5">Store, reopen, rename, and edit your composed tracks in MongoDB.</p>
+        <div class="flex items-center gap-3 flex-wrap">
+          <div>
+            <h2 id="library-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">My Tracks</h2>
+            <p class="text-[11.5px] text-[#A6A196] mt-0.5">Save, switch between, restore versions, and copy tracks in MongoDB.</p>
+          </div>
+          <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[4px]">
+            <button id="lib-tab-tracks" type="button" class="px-3 py-1 text-[12px] font-semibold rounded-[3px] bg-[#E8E4DA] text-[#141517] cursor-pointer">Tracks</button>
+            <button id="lib-tab-history" type="button" class="px-3 py-1 text-[12px] font-semibold rounded-[3px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer">History</button>
+          </div>
         </div>
         <button id="btn-close-library" class="hw-btn px-2.5 py-1 text-[12px]" aria-label="Close track library">✕</button>
       </div>
@@ -52,39 +58,52 @@
         <span>Connecting to MongoDB…</span>
       </div>
 
-      <!-- Save Current Composition -->
-      <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-3 flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="micro-label">Save Current Composition</span>
-          <span id="lib-active-label" class="text-[11px] font-mono-tech text-[#A6A196] hidden"></span>
+      <!-- TRACKS TAB PANEL -->
+      <div id="lib-panel-tracks" class="flex flex-col gap-3">
+        <!-- Save Current Composition -->
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="micro-label">Save Current Composition</span>
+            <span id="lib-active-label" class="text-[11px] font-mono-tech text-[#A6A196] hidden"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="lib-save-title" type="text" maxlength="100" class="hw-select flex-1 min-w-[190px]" placeholder="Track title…" aria-label="Track title" />
+            <input id="lib-save-tags" type="text" class="hw-select w-[160px]" placeholder="Tags (e.g. lo-fi, waltz)" aria-label="Tags" />
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="lib-save-note" type="text" maxlength="160" class="hw-select flex-1 min-w-[190px] text-[11.5px]" placeholder="Version note (optional, e.g. Added bridge)" aria-label="Version note" />
+            <button id="btn-lib-update-current" class="hw-btn border-[#4FA88B]/60 text-[#BFE6D7] hidden">Save v2</button>
+            <button id="btn-lib-save-new" class="hw-btn primary-active px-3.5">Save as New</button>
+          </div>
         </div>
+
+        <!-- Search & Sort -->
         <div class="flex flex-wrap items-center gap-2">
-          <input id="lib-save-title" type="text" maxlength="100" class="hw-select flex-1 min-w-[190px]" placeholder="Track title…" aria-label="Track title" />
-          <input id="lib-save-tags" type="text" class="hw-select w-[160px]" placeholder="Tags (e.g. lo-fi, waltz)" aria-label="Tags" />
+          <input id="lib-search" type="search" class="hw-select flex-1 min-w-[180px]" placeholder="Search by title, key, or tag…" aria-label="Search saved tracks" />
+          <select id="lib-sort" class="hw-select" aria-label="Sort saved tracks">
+            <option value="updated">Recently Updated</option>
+            <option value="created">Newest First</option>
+            <option value="title">Title (A–Z)</option>
+            <option value="bpm">Tempo (BPM)</option>
+          </select>
         </div>
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <button id="btn-lib-update-current" class="hw-btn border-[#4FA88B]/60 text-[#BFE6D7] hidden">Update Current</button>
-          <button id="btn-lib-save-new" class="hw-btn primary-active px-3.5">Save as New</button>
-        </div>
+
+        <!-- Saved Track Rows -->
+        <div id="lib-track-list" class="flex flex-col gap-1.5 max-h-[280px] overflow-y-auto pr-0.5"></div>
       </div>
 
-      <!-- Search & Sort -->
-      <div class="flex flex-wrap items-center gap-2">
-        <input id="lib-search" type="search" class="hw-select flex-1 min-w-[180px]" placeholder="Search by title, key, or tag…" aria-label="Search saved tracks" />
-        <select id="lib-sort" class="hw-select" aria-label="Sort saved tracks">
-          <option value="updated">Recently Updated</option>
-          <option value="created">Newest First</option>
-          <option value="title">Title (A–Z)</option>
-          <option value="bpm">Tempo (BPM)</option>
-        </select>
+      <!-- VERSION HISTORY TAB PANEL -->
+      <div id="lib-panel-history" class="hidden flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2 bg-[#141517] border border-[#2C2F35] rounded-[4px] px-3 py-2">
+          <span id="lib-history-track-title" class="text-[12px] font-medium text-[#E8E4DA]">Version History</span>
+          <span class="text-[11px] text-[#8C8880]">Restore is non-destructive · saves a new version</span>
+        </div>
+        <div id="lib-history-list" class="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto pr-0.5"></div>
       </div>
-
-      <!-- Saved Track Rows -->
-      <div id="lib-track-list" class="flex flex-col gap-1.5 max-h-[300px] overflow-y-auto pr-0.5"></div>
 
       <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
         <button id="btn-lib-new-song" class="hw-btn text-[11.5px]">New Starter Song</button>
-        <span class="text-[11px] text-[#78746C] font-mono-tech">Ctrl/Cmd+S to quick-save</span>
+        <span class="text-[11px] text-[#78746C] font-mono-tech">Ctrl/Cmd+S saves a new version</span>
       </div>
     </div>
   </div>
@@ -240,10 +259,15 @@
       </button>
       <div class="w-[1px] h-6 bg-[#2C2F35]"></div>
       <button id="btn-midi-connect" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Connect USB/Bluetooth MIDI Keyboard">MIDI</button>
-      <button id="btn-library" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Cloud Track Library (MongoDB)">
-        <span id="lib-status-dot" class="w-2 h-2 rounded-full bg-[#5B606A]"></span>
-        <span>Library</span>
-      </button>
+      <div class="flex items-center gap-0.5">
+        <button id="btn-tracks-sidebar" class="hw-btn h-[36px] px-2 text-[12px]" title="Toggle Saved Tracks sidebar">Tracks</button>
+        <button id="btn-track-prev" class="hw-btn h-[36px] px-1.5 text-[13px]" title="Previous saved track" disabled>‹</button>
+        <button id="btn-library" class="hw-btn h-[36px] px-2.5 text-[12px] max-w-[165px]" title="Cloud Track Library (MongoDB)">
+          <span id="lib-status-dot" class="w-2 h-2 rounded-full bg-[#5B606A] shrink-0"></span>
+          <span id="lib-btn-label" class="truncate">Library</span>
+        </button>
+        <button id="btn-track-next" class="hw-btn h-[36px] px-1.5 text-[13px]" title="Next saved track" disabled>›</button>
+      </div>
       <button id="btn-score-meta" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Score Title, Composer &amp; Copyright">Info</button>
       <button id="btn-help" class="hw-btn h-[36px] px-3 border-[#5A9BD4]/50 text-[#C8E1F8] font-bold" title="Studio Guide &amp; Shortcuts">?</button>
 
@@ -320,6 +344,30 @@
        MIDDLE SPLIT WORKSPACE
        ========================================================================= -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
+    <!-- COLLAPSIBLE LEFT SAVED TRACKS SIDEBAR -->
+    <aside id="tracks-sidebar" class="hidden w-[224px] shrink-0 bg-[#15171A] border-r border-[#2C2F35] flex-col min-h-0 overflow-hidden">
+      <div class="px-2.5 py-2 border-b border-[#2C2F35] flex items-center justify-between gap-1">
+        <span class="micro-label text-[#E8E4DA]">Saved Tracks</span>
+        <div class="flex items-center gap-0.5">
+          <button id="btn-sidebar-refresh" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]" title="Refresh from MongoDB">↻</button>
+          <button id="btn-close-sidebar" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]" title="Close sidebar">✕</button>
+        </div>
+      </div>
+      <div class="p-2 border-b border-[#2C2F35] flex flex-col gap-1.5 bg-[#121417]">
+        <div id="sidebar-active-info" class="text-[11px] font-mono-tech text-[#B8B3A8] truncate">Unsaved track</div>
+        <input id="sidebar-save-note" type="text" maxlength="160" class="hw-select !min-h-[26px] !py-0.5 text-[11px] w-full" placeholder="Version note (optional)" aria-label="Save version note" />
+        <div class="grid grid-cols-3 gap-1">
+          <button id="btn-sidebar-save" type="button" class="hw-btn primary-active !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]" title="Save new version (Ctrl+S)">Save</button>
+          <button id="btn-sidebar-history" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]" title="Open version history" disabled>Hist</button>
+          <button id="btn-sidebar-new" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]" title="Start a new track">+ New</button>
+        </div>
+      </div>
+      <div class="p-2 border-b border-[#25282F]">
+        <input id="sidebar-search" type="search" class="hw-select !min-h-[26px] !py-0.5 text-[11px] w-full" placeholder="Filter tracks…" aria-label="Filter saved tracks" />
+      </div>
+      <div id="sidebar-track-list" class="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5"></div>
+    </aside>
+
     <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#141517]">
 
       <!-- VIEW 1: COMPOSE & LEARN SCORE STAGE -->
@@ -425,13 +473,13 @@
         <div class="shrink-0 min-h-[40px] bg-[#15171B] border-b border-[#252932] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="micro-label text-[#E8E4DA]">Song <span id="arr-bar-count" class="font-mono-tech text-[#5A9BD4]">4 Bars</span></span>
-            <button id="btn-add-1bar" class="hw-btn px-2.5 text-[12px]" title="Append 1 bar">+1</button>
+            <button id="btn-add-1bar" class="hw-btn px-2.5 text-[12px] border-[#4FA88B]/55 text-[#9FE4CB]" title="Append 1 bar">+1 Bar</button>
             <button id="btn-add-4bars" class="hw-btn px-2.5 text-[12px]" title="Append 4 bars">+4</button>
+            <button id="btn-remove-bar" class="hw-btn px-2.5 text-[12px] text-[#F2B3A4]" title="Remove the last bar">−1 Bar</button>
             <button id="btn-insert-bar" class="hw-btn px-2.5 text-[12px]" title="Insert new bar at selected bar">Ins Bar</button>
             <button id="btn-dup-4bars" class="hw-btn px-2.5 text-[12px]" title="Duplicate the last 4 bars">Dup 4</button>
             <button id="btn-del-bar" class="hw-btn px-2.5 text-[12px]" title="Delete the selected bar">Del Bar</button>
             <button id="btn-clear-bar" class="hw-btn px-2.5 text-[12px]" title="Clear all notes in selected bar">Clear Bar</button>
-            <button id="btn-remove-bar" class="hidden hw-btn px-2.5 text-[12px]">− Bar</button>
             <button id="btn-build-song" class="hw-btn px-3 text-[12px] border-[#4FA88B]/60 text-[#9FE4CB]" title="Expand into a full 16-bar Intro / Verse / Chorus / Bridge song!">Build 16</button>
             <div class="w-[1px] h-5 bg-[#2C2F35]"></div>
             <button id="btn-loop-toggle" class="hw-btn px-2.5 text-[12px]" title="Loop only the selected bar range">Loop: OFF</button>
@@ -976,10 +1024,15 @@
     </aside>
   </div>
 
+  <!-- Drag Handle to Resize Bottom Drum / Piano Roll Panel -->
+  <div id="drawer-resizer" class="drawer-resizer shrink-0" role="separator" aria-orientation="horizontal" aria-label="Drag to resize bottom drum and piano roll panel" title="Drag up/down to resize · Double-click to reset height">
+    <span class="drawer-resizer-grip"></span>
+  </div>
+
   <!-- =========================================================================
-       BOTTOM 308PX DOCKED DRAWER (8-VOICE DRUMS + EUCLIDEAN | PIANO ROLL + VELOCITY)
+       BOTTOM RESIZABLE DOCKED DRAWER (8-VOICE DRUMS + EUCLIDEAN | PIANO ROLL + VELOCITY)
        ========================================================================= -->
-  <footer class="h-[308px] shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
+  <footer id="bottom-drawer" style="height: 308px;" class="shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
     <div class="min-h-[46px] shrink-0 bg-[#141517] border-b border-[#2C2F35] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex bg-[#0D0E10] p-[3px] border border-[#2C2F35] rounded-[4px]">
@@ -1032,6 +1085,13 @@
           <button data-sel-act="delete" class="sel-act-btn hw-btn px-2.5 text-[12px] text-[#FFB4A2] border-[#E05A3A]/60">Del</button>
         </div>
         <span id="pr-hint-text" class="hidden"></span>
+      </div>
+
+      <!-- Always-visible panel height / collapse controls -->
+      <div class="flex items-center gap-0.5 pl-1.5 border-l border-[#2C2F35] shrink-0">
+        <button id="btn-drawer-up" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[11px]" title="Make bottom panel taller (move up)">↑</button>
+        <button id="btn-drawer-down" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[11px]" title="Make bottom panel shorter (move down)">↓</button>
+        <button id="btn-drawer-collapse" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" title="Collapse / expand bottom panel">▾</button>
       </div>
     </div>
 
