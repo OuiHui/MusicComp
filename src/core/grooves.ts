@@ -1,3 +1,4 @@
+import { computeMacrosFromPatch } from './constants';
 import type {
   ArpConfig,
   ChannelMixer,
@@ -124,10 +125,7 @@ export function generateRandomSynthPatch(
   const detune = Math.round(between(2, engine === 'pad' ? 28 : 16));
   const lfoDepth = Math.round(seedRand() > 0.25 ? between(6, 48) : 0);
   const space = Math.round(between(12, isPad ? 72 : 48));
-
-  const brightness = Math.round(Math.max(0, Math.min(100, (Math.log(Math.max(200, cutoff) / 200) / Math.log(55)) * 100)));
-  const tightness = Math.round(Math.max(0, Math.min(100, ((0.24 - Math.min(0.24, att)) / 0.23) * 100)));
-  const warmth = Math.round(Math.max(0, Math.min(100, (detune / 26) * 100)));
+  const macros = computeMacrosFromPatch({ cutoff, att, detune, lfoDepth }, space);
 
   return {
     engine,
@@ -195,6 +193,6 @@ export function generateRandomSynthPatch(
     drivePosition: seedRand() > 0.5 ? 'pre' : 'post',
     chorus: Math.round(seedRand() > 0.5 ? between(12, 55) : 0),
     delaySend: Math.round(seedRand() > 0.45 ? between(10, 42) : 0),
-    macros: { brightness, tightness, warmth, motion: lfoDepth, space },
+    macros,
   };
 }

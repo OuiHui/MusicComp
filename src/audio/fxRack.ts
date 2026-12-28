@@ -82,7 +82,7 @@ export interface ChannelFXNodes {
  * Drive -> Bitcrusher -> 4-stage Phaser -> Flanger -> HPF + 3-Band EQ -> Compressor
  * -> Tremolo -> Auto-Pan -> Stereo Widener (Haas) -> Main Pan -> output
  */
-export function buildChannelFXRack(ctx: BaseAudioContext, isLive: boolean): ChannelFXNodes {
+export function buildChannelFXRack(ctx: BaseAudioContext): ChannelFXNodes {
   const input = ctx.createGain();
   const drive = ctx.createWaveShaper();
 
@@ -227,7 +227,6 @@ export function buildChannelFXRack(ctx: BaseAudioContext, isLive: boolean): Chan
   merger.connect(pan);
   pan.connect(output);
 
-  void isLive;
   return {
     input, output, drive, crushDry, crushWet, crushWs,
     phaserDry, phaserWet, phaserLfo, phaserLfoGain,

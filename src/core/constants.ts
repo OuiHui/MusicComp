@@ -1,23 +1,21 @@
 import type {
-  ArticulationType,
   ChordQuality,
   ClefType,
   DrumRowDef,
   DynamicLevel,
   PitchedRole,
   ScaleDef,
+  SynthMacros,
   SynthPatch,
   TimeSignature,
+  TrackRole,
 } from './types';
 
 export const PPQ = 480;
-export const BEATS_PER_BAR = 4;
+const BEATS_PER_BAR = 4;
 export const BAR_TICKS = PPQ * BEATS_PER_BAR;   // 1920 (default 4/4 bar)
-export const TOTAL_BARS = 4;
 export const MAX_BARS = 64;
-export const TOTAL_TICKS = BAR_TICKS * TOTAL_BARS; // 7680
 export const STEP_TICKS = PPQ / 4;              // 120 (16th note)
-export const TOTAL_STEPS = TOTAL_BARS * 16;     // 64
 export const MAX_EXTRA_TRACKS = 6;
 
 export const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
@@ -53,15 +51,6 @@ export const DYNAMIC_VELOCITY: Record<DynamicLevel, number> = {
 };
 
 export const DYNAMIC_LEVELS: DynamicLevel[] = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'];
-
-export const ARTICULATION_LIST: Array<{ id: ArticulationType; label: string; symbol: string }> = [
-  { id: 'staccato',      label: 'Staccato',      symbol: '•' },
-  { id: 'staccatissimo', label: 'Staccatissimo', symbol: '▾' },
-  { id: 'tenuto',        label: 'Tenuto',        symbol: '–' },
-  { id: 'accent',        label: 'Accent',        symbol: '>' },
-  { id: 'marcato',       label: 'Marcato',       symbol: '^' },
-  { id: 'fermata',       label: 'Fermata',       symbol: '𝄐' },
-];
 
 export const CLEF_OPTIONS: Array<{ id: ClefType; label: string; short: string }> = [
   { id: 'treble',    label: 'Treble (G)',     short: 'Treble' },
@@ -282,7 +271,24 @@ export const CHORD_PROGRESSIONS: Array<{
   { id: 'blues',     label: 'Bluesy Groove (I7–IV7–I7–V7)',   mood: 'Groovy',    chords: [{ root: 'C', quality: 'dom7' }, { root: 'F', quality: 'dom7' }, { root: 'C', quality: 'dom7' }, { root: 'G', quality: 'dom7' }] },
 ];
 
-export const TRACK_ROLES: PitchedRole[] = ['melody', 'harmony', 'bass'];
+export function computeMacrosFromPatch(
+  p: { cutoff: number; att: number; detune: number; lfoDepth?: number },
+  space?: number
+): SynthMacros {
+  const clamp = (v: number) => Math.round(Math.max(0, Math.min(100, v)));
+  return {
+    brightness: clamp((Math.log(Math.max(200, p.cutoff) / 200) / Math.log(55)) * 100),
+    tightness: clamp(((0.24 - Math.min(0.24, p.att)) / 0.23) * 100),
+    warmth: clamp((p.detune / 26) * 100),
+    motion: clamp(p.lfoDepth ?? 0),
+    space: clamp(space ?? 24),
+  };
+}
+
+export function getTrackColor(track: { role: TrackRole; color?: string }): string {
+  if (track.role === 'rhythm') return '#E8E4DA';
+  return track.color ?? (track.role === 'melody' ? '#5A9BD4' : track.role === 'harmony' ? '#E5A23A' : '#4FA88B');
+}
 
 /** Default synth patch factory for each pitched lane */
 export function makeSynthPatch(role: PitchedRole): SynthPatch {
@@ -336,75 +342,6 @@ export function makeSynthPatch(role: PitchedRole): SynthPatch {
     macros: { brightness: 64, tightness: 60, warmth: 23, motion: 14, space: 28 },
   };
 }
-
-export interface SynthPreset {
-  id: string;
-  label: string;
-  patch: SynthPatch;
-}
-
-export const SYNTH_PRESETS: SynthPreset[] = [
-  {
-    id: 'ep-warm',
-    label: 'Warm Electric Piano',
-    patch: {
-      wave: 'triangle', detune: 6, cutoff: 3400, res: 1.5,
-      att: 0.01, dec: 0.34, sus: 0.38, rel: 0.36,
-      lfoWave: 'sine', lfoTarget: 'amp', lfoRate: 4.6, lfoDepth: 16,
-      macros: { brightness: 62, tightness: 56, warmth: 23, motion: 16, space: 32 },
-    },
-  },
-  {
-    id: 'glass-bell',
-    label: 'Archival Glass Bell',
-    patch: {
-      wave: 'sine', detune: 14, cutoff: 7600, res: 2.8,
-      att: 0.005, dec: 0.68, sus: 0.12, rel: 0.75,
-      lfoWave: 'sine', lfoTarget: 'pitch', lfoRate: 5.5, lfoDepth: 8,
-      macros: { brightness: 84, tightness: 35, warmth: 54, motion: 8, space: 58 },
-    },
-  },
-  {
-    id: 'tape-pad',
-    label: 'Lo-Fi Tape Pad',
-    patch: {
-      wave: 'sawtooth', detune: 18, cutoff: 1400, res: 1.2,
-      att: 0.18, dec: 0.55, sus: 0.78, rel: 0.85,
-      lfoWave: 'triangle', lfoTarget: 'pitch', lfoRate: 1.4, lfoDepth: 22,
-      macros: { brightness: 38, tightness: 15, warmth: 69, motion: 22, space: 56 },
-    },
-  },
-  {
-    id: 'acid-pluck',
-    label: 'Analog Pluck',
-    patch: {
-      wave: 'square', detune: 4, cutoff: 2600, res: 4.8,
-      att: 0.006, dec: 0.18, sus: 0.2, rel: 0.16,
-      lfoWave: 'sawtooth', lfoTarget: 'filter', lfoRate: 6.2, lfoDepth: 28,
-      macros: { brightness: 54, tightness: 86, warmth: 15, motion: 28, space: 18 },
-    },
-  },
-  {
-    id: 'deep-sub',
-    label: 'Deep Sub Bass',
-    patch: {
-      wave: 'sine', detune: 2, cutoff: 380, res: 0.8,
-      att: 0.008, dec: 0.18, sus: 0.82, rel: 0.16,
-      lfoWave: 'sine', lfoTarget: 'filter', lfoRate: 1.2, lfoDepth: 0,
-      macros: { brightness: 12, tightness: 78, warmth: 8, motion: 0, space: 0 },
-    },
-  },
-  {
-    id: 'brass-lead',
-    label: 'Muted Synth Brass',
-    patch: {
-      wave: 'sawtooth', detune: 12, cutoff: 2200, res: 2.0,
-      att: 0.06, dec: 0.26, sus: 0.7, rel: 0.28,
-      lfoWave: 'sine', lfoTarget: 'pitch', lfoRate: 5.0, lfoDepth: 10,
-      macros: { brightness: 52, tightness: 50, warmth: 46, motion: 10, space: 26 },
-    },
-  },
-];
 
 /** Computer keyboard to MIDI mapping (C4 row) */
 export const KEYBOARD_NOTE_MAP: Record<string, number> = {

@@ -18,11 +18,11 @@ export function formatTimeSig(ts: TimeSignature): string {
   return `${ts.numerator}/${ts.denominator}`;
 }
 
-export function getTimeSigTicks(ts: TimeSignature): number {
+function getTimeSigTicks(ts: TimeSignature): number {
   return Math.round(ts.numerator * ((PPQ * 4) / ts.denominator));
 }
 
-export function isCompoundMeter(ts: TimeSignature): boolean {
+function isCompoundMeter(ts: TimeSignature): boolean {
   return ts.denominator === 8 && ts.numerator >= 6 && ts.numerator % 3 === 0;
 }
 
@@ -134,13 +134,6 @@ export function getBarStartTick(
   return acc;
 }
 
-export function getBarEndTick(
-  bar: number,
-  s: Pick<AppState, 'timeSignature' | 'timeSigChanges'>
-): number {
-  return getBarStartTick(bar, s) + getBarDurationTicks(bar, s);
-}
-
 export function getSongTotalTicks(
   s: Pick<AppState, 'totalBars' | 'chords' | 'timeSignature' | 'timeSigChanges'>
 ): number {
@@ -163,13 +156,6 @@ export function getBarAtTick(
     acc += dur;
   }
   return n - 1;
-}
-
-export function getBarStepCount(
-  bar: number,
-  s: Pick<AppState, 'timeSignature' | 'timeSigChanges'>
-): number {
-  return getTimeSigStepCount(getBarTimeSig(bar, s));
 }
 
 export function tickToBarBeatSub(

@@ -7,7 +7,7 @@ import {
   removeAutomationPoint,
   upsertAutomationPoint,
 } from '../core/automation';
-import { SCALES } from '../core/constants';
+import { SCALES, getTrackColor } from '../core/constants';
 import { formatRangeLabel, isMidiInRange, isMidiInSweetSpot } from '../core/instruments';
 import {
   formatTimeSig,
@@ -55,10 +55,6 @@ let lastScrollContext = '';
 let bottomLaneMode: 'vel' | 'auto' = 'vel';
 let activeAutoParam: AutomationParam = 'cutoff';
 
-function laneColor(t: PitchedTrack): string {
-  return t.color ?? (t.role === 'melody' ? '#5A9BD4' : t.role === 'harmony' ? '#E5A23A' : '#4FA88B');
-}
-
 function getPianoRollBounds(track: PitchedTrack): { minMidi: number; maxMidi: number } {
   const inst = getTrackInstrument(getTrackKey(track));
   let minMidi = Math.min(BASE_MIN_MIDI, Math.floor(inst.range.minMidi / 12) * 12);
@@ -73,7 +69,7 @@ function getPianoRollBounds(track: PitchedTrack): { minMidi: number; maxMidi: nu
   };
 }
 
-export function syncPrLaneButtons(onChange?: () => void): void {
+function syncPrLaneButtons(onChange?: () => void): void {
   const el = document.getElementById('pr-lane-tabs');
   if (!el) return;
   const tracks = getAllPitchedTracks(state);
@@ -83,7 +79,7 @@ export function syncPrLaneButtons(onChange?: () => void): void {
       .map((t) => {
         const key = getTrackKey(t);
         const active = state.activePrLane === key;
-        const c = laneColor(t);
+        const c = getTrackColor(t);
         return `<button data-pr-lane="${key}" class="pr-lane-btn hw-btn py-0.5 px-2 text-[9.5px]${active ? ' active' : ''}">
           <span class="w-2 h-2 rounded-full" style="background:${c}"></span>${t.name}
         </button>`;
@@ -160,7 +156,7 @@ export function renderPianoRoll(onChange: () => void): void {
     </div>
   </div>`;
 
-  const activeColor = laneColor(activeTrack);
+  const activeColor = getTrackColor(activeTrack);
   const otherTracks = getAllPitchedTracks(state).filter((t) => getTrackKey(t) !== activeKey);
   const activeKeyMode = getBarKeyMode(0, state);
 
@@ -190,7 +186,7 @@ export function renderPianoRoll(onChange: () => void): void {
         ${gridLinesHtml}`;
 
     otherTracks.forEach((ot) => {
-      const gc = `${laneColor(ot)}30`;
+      const gc = `${getTrackColor(ot)}30`;
       ot.notes
         .filter((n) => !n.isRest && n.pitchMidi === midi)
         .forEach((n) => {
