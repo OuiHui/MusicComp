@@ -120,7 +120,7 @@ export function renderInspector(onChange: () => void): void {
   if (barChordsEl) {
     barChordsEl.innerHTML = barChords.length <= 1
       ? ''
-      : barChords.map((ch) => `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[9.5px] font-mono-tech ${ch.id === c.id ? 'bg-[#3A404B] text-white' : 'bg-[#141517] text-[#A6A196]'}"><button type="button" data-pick-chord="${ch.id}" class="cursor-pointer">${formatChordSymbol(ch)}</button><button type="button" data-del-chord="${ch.id}" class="opacity-70 hover:opacity-100 cursor-pointer">×</button></span>`).join('');
+      : barChords.map((ch) => `<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] text-[11px] font-mono-tech ${ch.id === c.id ? 'bg-[#3A404B] text-white' : 'bg-[#141517] text-[#A6A196]'}"><button type="button" data-pick-chord="${ch.id}" class="cursor-pointer">${formatChordSymbol(ch)}</button><button type="button" data-del-chord="${ch.id}" class="opacity-70 hover:opacity-100 cursor-pointer text-[13px] leading-none">×</button></span>`).join('');
     barChordsEl.querySelectorAll<HTMLButtonElement>('[data-pick-chord]').forEach((b) =>
       b.addEventListener('click', () => { state.selectedChordId = b.dataset.pickChord; onChange(); })
     );
@@ -149,7 +149,7 @@ export function renderInspector(onChange: () => void): void {
   if (tmList) {
     tmList.innerHTML = state.textMarks
       .filter((t) => t.bar === barIdx)
-      .map((m) => `<button type="button" data-del-tm="${m.id}" class="px-1.5 py-0.5 bg-[#141517] border border-[#2C2F35] rounded text-[9px] text-[#D8D4CA] cursor-pointer">${m.kind === 'rehearsal' ? `[${m.text}]` : m.text} ×</button>`)
+      .map((m) => `<button type="button" data-del-tm="${m.id}" class="px-2 py-1 bg-[#141517] border border-[#2C2F35] rounded text-[11px] text-[#D8D4CA] cursor-pointer">${m.kind === 'rehearsal' ? `[${m.text}]` : m.text} ×</button>`)
       .join('');
     tmList.querySelectorAll<HTMLButtonElement>('[data-del-tm]').forEach((b) =>
       b.addEventListener('click', () => { removeTextMark(b.dataset.delTm!); onChange(); })
@@ -183,15 +183,15 @@ export function renderInspector(onChange: () => void): void {
   const list = document.getElementById('linter-list');
   if (!list) return;
   if (!issues.length) {
-    list.innerHTML = `<div class="p-2 bg-[#141517] border border-[#2C2F35] rounded-[3px] text-[10.5px] text-[#4FA88B]">Clean mix &amp; playable ranges!</div>`;
+    list.innerHTML = `<div class="p-2.5 bg-[#141517] border border-[#2C2F35] rounded-[4px] text-[12px] text-[#4FA88B]">Clean mix &amp; playable ranges!</div>`;
     return;
   }
   list.innerHTML = issues.slice(0, 12).map((iss, idx) => `
-    <div class="p-2 bg-[#141517] border ${iss.severity === 'warn' ? 'border-[#E5A23A]/55' : 'border-[#5A9BD4]/45'} rounded-[3px] flex flex-col gap-1">
-      <span class="text-[10.5px] font-semibold ${iss.severity === 'warn' ? 'text-[#E5A23A]' : 'text-[#5A9BD4]'}">${iss.title}</span>
+    <div class="p-2.5 bg-[#141517] border ${iss.severity === 'warn' ? 'border-[#E5A23A]/55' : 'border-[#5A9BD4]/45'} rounded-[4px] flex flex-col gap-1.5">
+      <span class="text-[12px] font-semibold ${iss.severity === 'warn' ? 'text-[#E5A23A]' : 'text-[#5A9BD4]'}">${iss.title}</span>
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[9.5px] text-[#A6A196] leading-snug">${iss.desc}</span>
-        <button data-issue-idx="${idx}" class="lint-fix hw-btn py-0.5 px-1.5 text-[9.5px] shrink-0">${iss.action}</button>
+        <span class="text-[11px] text-[#A6A196] leading-snug">${iss.desc}</span>
+        <button data-issue-idx="${idx}" class="lint-fix hw-btn py-1 px-2.5 text-[11.5px] shrink-0">${iss.action}</button>
       </div>
     </div>`).join('');
   list.querySelectorAll<HTMLButtonElement>('.lint-fix').forEach((btn) =>
@@ -214,7 +214,7 @@ export function bindInspectorEvents(onChange: () => void): void {
 
   const dynBtns = document.getElementById('dyn-buttons');
   if (dynBtns) {
-    dynBtns.innerHTML = DYNAMIC_LEVELS.map((lv) => `<button data-dyn="${lv}" class="hw-btn py-0.5 text-[11px] italic font-editorial text-[#E5A23A]">${lv}</button>`).join('');
+    dynBtns.innerHTML = DYNAMIC_LEVELS.map((lv) => `<button data-dyn="${lv}" class="hw-btn py-1 text-[13px] italic font-editorial text-[#E5A23A]">${lv}</button>`).join('');
     dynBtns.querySelectorAll<HTMLButtonElement>('[data-dyn]').forEach((b) =>
       b.addEventListener('click', () => {
         const lv = b.dataset.dyn as (typeof DYNAMIC_LEVELS)[number];

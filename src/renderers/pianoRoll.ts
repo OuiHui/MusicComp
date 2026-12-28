@@ -80,7 +80,7 @@ function syncPrLaneButtons(onChange?: () => void): void {
         const key = getTrackKey(t);
         const active = state.activePrLane === key;
         const c = getTrackColor(t);
-        return `<button data-pr-lane="${key}" class="pr-lane-btn hw-btn py-0.5 px-2 text-[9.5px]${active ? ' active' : ''}">
+        return `<button data-pr-lane="${key}" class="pr-lane-btn hw-btn py-1 px-2.5 text-[12px]${active ? ' active' : ''}">
           <span class="w-2 h-2 rounded-full" style="background:${c}"></span>${t.name}
         </button>`;
       })
@@ -230,8 +230,8 @@ export function renderPianoRoll(onChange: () => void): void {
       .join('');
     html += `<div class="sticky bottom-0 z-10 flex border-t border-[#3B3F47] bg-[#101113]" style="height:${VEL_LANE_H}px; width:${KEY_COL_W + trackW}px">
       <div style="width:${KEY_COL_W}px" class="sticky left-0 z-20 shrink-0 bg-[#101113] border-r border-[#3B3F47] flex flex-col items-center justify-center gap-0.5 px-1">
-        <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn w-full py-0 rounded-[2px] font-mono-tech text-[8px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">VEL</button>
-        <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn w-full py-0 rounded-[2px] font-mono-tech text-[8px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">AUTO</button>
+        <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn w-full py-0.5 rounded-[2px] font-mono-tech text-[9.5px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">VEL</button>
+        <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn w-full py-0.5 rounded-[2px] font-mono-tech text-[9.5px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">AUTO</button>
       </div>
       <div class="relative shrink-0 bg-[#0D0E10]" style="width:${trackW}px">${velBars}</div>
     </div>`;
@@ -257,13 +257,13 @@ export function renderPianoRoll(onChange: () => void): void {
     html += `<div class="sticky bottom-0 z-10 flex flex-col border-t border-[#3B3F47] bg-[#101113]" style="height:${bottomH}px; width:${KEY_COL_W + trackW}px">
       <div class="flex items-center border-b border-[#252830] bg-[#13151A]" style="height:${AUTO_BAR_H}px; width:${KEY_COL_W + trackW}px">
         <div class="sticky left-0 z-20 shrink-0 flex items-center gap-1.5 px-1.5 bg-[#13151A] border-r border-[#3B3F47] h-full" style="min-width:${KEY_COL_W + 250}px">
-          <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn px-1.5 py-0 rounded-[2px] font-mono-tech text-[8px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">VEL</button>
-          <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn px-1.5 py-0 rounded-[2px] font-mono-tech text-[8px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">AUTO</button>
-          <select id="pr-auto-param" class="hw-select py-0 px-1 text-[9px] h-[15px]">
+          <button type="button" data-bottom-mode="vel" class="pr-lane-mode-btn px-2 py-0.5 rounded-[2px] font-mono-tech text-[9.5px] text-[#A6A196] hover:text-[#E8E4DA] bg-[#1A1C21] cursor-pointer">VEL</button>
+          <button type="button" data-bottom-mode="auto" class="pr-lane-mode-btn px-2 py-0.5 rounded-[2px] font-mono-tech text-[9.5px] font-semibold bg-[#E8E4DA] text-[#141517] cursor-pointer">AUTO</button>
+          <select id="pr-auto-param" class="hw-select py-0 px-1.5 text-[10.5px] min-h-0 h-[22px]">
             ${AUTO_PARAMS.map((p) => `<option value="${p.id}"${p.id === activeAutoParam ? ' selected' : ''}>${p.label}</option>`).join('')}
           </select>
-          <button type="button" id="btn-auto-clear" class="hw-btn py-0 px-1.5 text-[8.5px] h-[15px]">Clear</button>
-          <span id="pr-auto-readout" class="font-mono-tech text-[8.5px] text-[#8C8880]">${autoPts.length ? `${autoPts.length} pts` : 'Click lane to draw'}</span>
+          <button type="button" id="btn-auto-clear" class="hw-btn py-0 px-2 text-[10px] min-h-0 h-[22px]">Clear</button>
+          <span id="pr-auto-readout" class="font-mono-tech text-[10px] text-[#8C8880]">${autoPts.length ? `${autoPts.length} pts` : 'Click lane to draw'}</span>
         </div>
       </div>
       <div class="flex" style="height:${AUTO_LANE_H}px">

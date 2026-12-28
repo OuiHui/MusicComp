@@ -135,7 +135,7 @@ function renderLaneTabs(onLaneSwitch: () => void): void {
   el.innerHTML = getAllPitchedTracks(state)
     .map((t) => {
       const key = getTrackKey(t);
-      return `<button data-sl-lane="${key}" class="sl-lane-btn hw-btn py-0.5 px-2 text-[10px]${key === state.soundLabLane ? ' active' : ''}">${t.name}</button>`;
+      return `<button data-sl-lane="${key}" class="sl-lane-btn hw-btn py-1 px-2.5 text-[12px]${key === state.soundLabLane ? ' active' : ''}">${t.name}</button>`;
     })
     .join('');
   el.querySelectorAll<HTMLButtonElement>('.sl-lane-btn').forEach((b) =>
@@ -183,17 +183,17 @@ function renderModMatrix(p: SynthPatch, onSynthChange: () => void): void {
   if (!el) return;
   const routes = p.modMatrix ?? [];
   if (!routes.length) {
-    el.innerHTML = `<div class="text-[9.5px] text-[#787C86]">No routes yet — click <strong class="text-[#C8C3B8]">+ Route</strong> to patch LFOs, Velocity, or Keytrack to any target.</div>`;
+    el.innerHTML = `<div class="text-[11px] text-[#787C86]">No routes yet — click <strong class="text-[#C8C3B8]">+ Route</strong> to patch LFOs, Velocity, or Keytrack to any target.</div>`;
     return;
   }
   el.innerHTML = routes.map((r, i) => `
-    <div class="grid grid-cols-[84px_14px_86px_1fr_34px_20px] gap-1 items-center">
-      <select data-mod-src="${i}" class="hw-select py-0 text-[9px]">${MOD_SOURCES.map((s) => `<option value="${s.id}"${s.id === r.source ? ' selected' : ''}>${s.label}</option>`).join('')}</select>
+    <div class="grid grid-cols-[100px_14px_100px_1fr_38px_24px] gap-1.5 items-center">
+      <select data-mod-src="${i}" class="hw-select py-0.5 text-[11px] min-h-[26px]">${MOD_SOURCES.map((s) => `<option value="${s.id}"${s.id === r.source ? ' selected' : ''}>${s.label}</option>`).join('')}</select>
       <span class="text-center text-[#7CC4FA]">→</span>
-      <select data-mod-tgt="${i}" class="hw-select py-0 text-[9px]">${MOD_TARGETS.map((t) => `<option value="${t.id}"${t.id === r.target ? ' selected' : ''}>${t.label}</option>`).join('')}</select>
+      <select data-mod-tgt="${i}" class="hw-select py-0.5 text-[11px] min-h-[26px]">${MOD_TARGETS.map((t) => `<option value="${t.id}"${t.id === r.target ? ' selected' : ''}>${t.label}</option>`).join('')}</select>
       <input data-mod-amt="${i}" type="range" min="-100" max="100" value="${r.amount}" class="hw-slider w-full" />
-      <span class="font-mono-tech text-[9px] text-right">${r.amount > 0 ? '+' : ''}${r.amount}</span>
-      <button data-mod-del="${i}" type="button" class="text-[#A6A196] hover:text-white cursor-pointer">×</button>
+      <span class="font-mono-tech text-[10.5px] text-right">${r.amount > 0 ? '+' : ''}${r.amount}</span>
+      <button data-mod-del="${i}" type="button" class="text-[#A6A196] hover:text-white cursor-pointer text-[14px]">×</button>
     </div>`).join('');
 
   el.querySelectorAll<HTMLSelectElement>('[data-mod-src]').forEach((s) => s.addEventListener('change', () => { routes[Number(s.dataset.modSrc)].source = s.value as ModSource; onSynthChange(); }));

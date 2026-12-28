@@ -94,16 +94,16 @@ export function syncBarTabButtons(onChange?: () => void): void {
   let html = '';
   if (total <= 8) {
     for (let b = 0; b < total; b++) {
-      html += `<button data-bar="${b}" class="bar-tab hw-btn py-0.5 px-1.5 text-[9.5px]${!isAll && state.activeBar === b ? ' active' : ''}">${b + 1}</button>`;
+      html += `<button data-bar="${b}" class="bar-tab hw-btn py-1 px-2.5 min-w-[30px] text-[12px]${!isAll && state.activeBar === b ? ' active' : ''}">${b + 1}</button>`;
     }
   } else {
     html = `
-      <button data-bar-nav="-1" class="hw-btn py-0.5 px-1.5 text-[10px]" title="Previous bar">◀</button>
-      <span class="font-mono-tech text-[10px] text-[#E8E4DA] px-1">${isAll ? 'ALL' : `Bar ${curBar + 1}/${total}`}</span>
-      <button data-bar-nav="1" class="hw-btn py-0.5 px-1.5 text-[10px]" title="Next bar">▶</button>
+      <button data-bar-nav="-1" class="hw-btn py-1 px-2.5 text-[12px]" title="Previous bar">◀</button>
+      <span class="font-mono-tech text-[11.5px] text-[#E8E4DA] px-1.5">${isAll ? 'ALL' : `Bar ${curBar + 1}/${total}`}</span>
+      <button data-bar-nav="1" class="hw-btn py-1 px-2.5 text-[12px]" title="Next bar">▶</button>
     `;
   }
-  html += `<button data-bar="-1" class="bar-tab hw-btn py-0.5 px-2 text-[9.5px]${isAll ? ' active' : ''}" title="Edit all ${total} bars together">All ${total}</button>`;
+  html += `<button data-bar="-1" class="bar-tab hw-btn py-1 px-3 text-[12px]${isAll ? ' active' : ''}" title="Edit all ${total} bars together">All ${total}</button>`;
   container.innerHTML = html;
 
   container.querySelectorAll<HTMLButtonElement>('.bar-tab').forEach((b) =>
@@ -144,7 +144,7 @@ export function renderStepGrid(onChange: () => void): void {
   const stepsInBar = getTimeSigStepCount(barTs);
   const groups = getStepGroupSizes(barTs);
   const barStart = getBarStartTick(displayBar, state);
-  const colTemplate = `96px ${groups.map((sz) => `${sz}fr`).join(' ')}`;
+  const colTemplate = `112px ${groups.map((sz) => `${sz}fr`).join(' ')}`;
 
   let stepCursor = 0;
   const headerGroups = groups
@@ -158,7 +158,7 @@ export function renderStepGrid(onChange: () => void): void {
     })
     .join('');
 
-  let html = `<div class="grid gap-2 items-center text-[9px] font-mono-tech text-[#9A958B]" style="grid-template-columns: ${colTemplate}">
+  let html = `<div class="grid gap-2 items-center text-[10px] font-mono-tech text-[#9A958B]" style="grid-template-columns: ${colTemplate}">
     <div>${isAllMode ? `ALL ${totalBars} BARS` : `BAR ${displayBar + 1} (${formatTimeSig(barTs)})`}</div>
     ${headerGroups}
   </div>`;
@@ -200,7 +200,7 @@ export function renderStepGrid(onChange: () => void): void {
           }
 
           return `
-            <div data-dmidi="${row.midi}" data-dstep="${s}" class="step-pad ${cls}" style="height:22px" title="${cls ? `Click remove · Drag up/down vel (${velPct}%) · Right-click ghost` : `Click to add ${row.label.toLowerCase()}`}">
+            <div data-dmidi="${row.midi}" data-dstep="${s}" class="step-pad ${cls}" style="height:26px" title="${cls ? `Click remove · Drag up/down vel (${velPct}%) · Right-click ghost` : `Click to add ${row.label.toLowerCase()}`}">
               <div class="led-pip"></div>
               <div class="vel-bar" style="height:${velPct}%"></div>
               ${showGhost ? '<div class="ghost-mark" style="font-size:7.5px">g</div>' : ''}
@@ -213,9 +213,9 @@ export function renderStepGrid(onChange: () => void): void {
       .join('');
 
     html += `<div class="grid gap-2 items-center" style="grid-template-columns: ${colTemplate}">
-      <button type="button" data-preview-drum="${row.midi}" class="text-left px-1.5 py-0.5 rounded-[3px] hover:bg-[#1B1E24] transition cursor-pointer flex items-baseline justify-between gap-1" title="Click to preview ${row.label.toLowerCase()}">
-        <span class="font-mono-tech text-[9.5px] font-semibold tracking-wider text-[#E8E4DA]">${row.label}</span>
-        <span class="text-[8.5px] text-[#7D7870]">${hint}</span>
+      <button type="button" data-preview-drum="${row.midi}" class="text-left px-2 py-1 rounded-[3px] hover:bg-[#1B1E24] transition cursor-pointer flex items-baseline justify-between gap-1" title="Click to preview ${row.label.toLowerCase()}">
+        <span class="font-mono-tech text-[10.5px] font-semibold tracking-wider text-[#E8E4DA]">${row.label}</span>
+        <span class="text-[9.5px] text-[#7D7870]">${hint}</span>
       </button>
       ${rowGroups}
     </div>`;

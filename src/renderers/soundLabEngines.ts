@@ -96,15 +96,15 @@ export function renderEngineParams(p: SynthPatch, onSynthChange: () => void): vo
       { id: 'wt-uni', label: 'Unison', min: 1, max: 5, step: 1, val: p.unisonVoices ?? 2, fmt: (v) => `${v}v`, set: (v) => { p.unisonVoices = v; } },
       { id: 'wt-spr', label: 'Spread', min: 0, max: 100, step: 1, val: Math.round(p.unisonSpread ?? 45), fmt: (v) => `${Math.round(v)}%`, set: (v) => { p.unisonSpread = v; } },
     ];
-    box.innerHTML = `<div class="flex items-center gap-1.5 text-[9.5px]"><span class="text-[#A6A196]">Table</span><select id="sl-wt-table" class="hw-select py-0.5 text-[9.5px] flex-1">${WAVETABLE_IDS.map((w) => `<option value="${w.id}"${w.id === tbl ? ' selected' : ''}>${w.label}</option>`).join('')}</select></div>${mountSliders(3, specs)}`;
+    box.innerHTML = `<div class="flex items-center gap-1.5 text-[11px]"><span class="text-[#A6A196]">Table</span><select id="sl-wt-table" class="hw-select py-0.5 text-[11px] flex-1 min-h-[28px]">${WAVETABLE_IDS.map((w) => `<option value="${w.id}"${w.id === tbl ? ' selected' : ''}>${w.label}</option>`).join('')}</select></div>${mountSliders(3, specs)}`;
     box.querySelector('#sl-wt-table')?.addEventListener('change', (e) => { p.wtTable = (e.target as HTMLSelectElement).value as WavetableId; onSynthChange(); });
     bindSliderSpecs(box, specs, onSynthChange);
   } else if (eng === 'fm4') {
     if (!p.fm4Ops) p.fm4Ops = DEFAULT_FM4_OPS.map((o) => ({ ...o })) as SynthPatch['fm4Ops'];
     const ops = p.fm4Ops!, alg = p.fm4Algorithm ?? 'serial', fb = Math.round((p.fm4Feedback ?? 0) * 100);
     box.innerHTML = `
-      <div class="flex items-center gap-1.5 text-[9px]">
-        <select id="sl-fm4-alg" class="hw-select py-0 text-[9px]">
+      <div class="flex items-center gap-1.5 text-[11px]">
+        <select id="sl-fm4-alg" class="hw-select py-0.5 text-[11px] min-h-[26px]">
           ${[['serial', '4→3→2→1'], ['stack2x2', '(4→3)+(2→1)'], ['branched', '(4+3+2)→1'], ['parallel', '4+3+2+1']].map(([k, l]) => `<option value="${k}"${alg === k ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
         <span class="text-[#A6A196]">FB <span id="val-fm4-fb" class="font-mono-tech">${fb}%</span></span>
@@ -156,7 +156,7 @@ export function renderEngineParams(p: SynthPatch, onSynthChange: () => void): vo
     const specs: EngineSliderSpec[] = [
       { id: 'vmorph', label: 'Morph (A→E→I→O→U)', min: 0, max: 100, step: 1, val: Math.round(p.vowelMorph ?? (['a', 'e', 'i', 'o', 'u'].indexOf(cur) * 25)), fmt: (v) => `${Math.round(v)}%`, set: (v) => { p.vowelMorph = v; } },
     ];
-    box.innerHTML = `<div class="flex items-center gap-1"><span class="text-[9px] text-[#A6A196]">Vowel:</span>${(['a', 'e', 'i', 'o', 'u'] as VowelType[]).map((v) => `<button type="button" data-vowel="${v}" class="hw-btn py-0 px-1.5 text-[9.5px] uppercase${cur === v ? ' active' : ''}">${v}</button>`).join('')}</div>${mountSliders(1, specs)}`;
+    box.innerHTML = `<div class="flex items-center gap-1.5"><span class="text-[11px] text-[#A6A196]">Vowel:</span>${(['a', 'e', 'i', 'o', 'u'] as VowelType[]).map((v) => `<button type="button" data-vowel="${v}" class="hw-btn py-1 px-2.5 text-[11.5px] uppercase${cur === v ? ' active' : ''}">${v}</button>`).join('')}</div>${mountSliders(1, specs)}`;
     box.querySelectorAll<HTMLButtonElement>('[data-vowel]').forEach((b) => b.addEventListener('click', () => {
       p.formantVowel = b.dataset.vowel as VowelType; p.vowelMorph = undefined;
       renderEngineParams(p, onSynthChange); onSynthChange();
@@ -168,7 +168,7 @@ export function renderEngineParams(p: SynthPatch, onSynthChange: () => void): vo
     const specs: EngineSliderSpec[] = [
       { id: 'pad-spr', label: 'Spread', min: 0, max: 100, step: 1, val: Math.round(p.unisonSpread ?? 65), fmt: (v) => `${Math.round(v)}%`, set: (v) => { p.unisonSpread = v; } },
     ];
-    box.innerHTML = `<div class="grid grid-cols-2 gap-1.5 text-[9px]"><label class="flex items-center justify-between gap-1"><span class="text-[#A6A196]">Layer</span><select id="sl-pad-w2" class="hw-select py-0 text-[9px]">${['sine', 'triangle', 'sawtooth', 'square'].map((w) => `<option value="${w}"${w2 === w ? ' selected' : ''}>${w[0].toUpperCase()}${w.slice(1, 3)}</option>`).join('')}</select></label>${mountSliders(1, specs)}</div>`;
+    box.innerHTML = `<div class="grid grid-cols-2 gap-1.5 text-[11px]"><label class="flex items-center justify-between gap-1"><span class="text-[#A6A196]">Layer</span><select id="sl-pad-w2" class="hw-select py-0.5 text-[11px] min-h-[26px]">${['sine', 'triangle', 'sawtooth', 'square'].map((w) => `<option value="${w}"${w2 === w ? ' selected' : ''}>${w[0].toUpperCase()}${w.slice(1, 3)}</option>`).join('')}</select></label>${mountSliders(1, specs)}</div>`;
     box.querySelector('#sl-pad-w2')?.addEventListener('change', (e) => { p.wave2 = (e.target as HTMLSelectElement).value as WaveformType; onSynthChange(); });
     bindSliderSpecs(box, specs, onSynthChange);
   } else if (eng === 'sampler') {
@@ -176,9 +176,9 @@ export function renderEngineParams(p: SynthPatch, onSynthChange: () => void): vo
     const rootMidi = p.samplerRootMidi ?? 60, startPct = Math.round((p.samplerStart01 ?? 0) * 100), endPct = Math.round((p.samplerEnd01 ?? 1) * 100);
     const preferFlats = (SCALES[state.keyMode] ?? SCALES['C Major']).preferFlats;
     box.innerHTML = `
-      <div id="sl-sampler-drop" class="flex items-center justify-between gap-1.5 bg-[#101114] border border-dashed border-[#3B3F47] rounded-[3px] px-2 py-1 text-[9px]">
+      <div id="sl-sampler-drop" class="flex items-center justify-between gap-1.5 bg-[#101114] border border-dashed border-[#3B3F47] rounded-[3px] px-2.5 py-1.5 text-[11px]">
         <span class="truncate text-[#C8C3B8]" title="${loadedName}">${hasBuf ? `♪ ${loadedName}` : loadedName}</span>
-        <label class="hw-btn py-0 px-2 text-[9px] shrink-0 cursor-pointer">Load Audio<input id="sl-sampler-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a" class="hidden" /></label>
+        <label class="hw-btn py-1 px-2.5 text-[11px] shrink-0 cursor-pointer">Load Audio<input id="sl-sampler-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a" class="hidden" /></label>
       </div>
       <canvas id="sl-sampler-canvas" width="280" height="44" class="w-full h-[44px] rounded-[2px] border border-[#252830] block"></canvas>
       <div class="grid grid-cols-3 gap-1.5 text-[9px]">
@@ -187,8 +187,8 @@ export function renderEngineParams(p: SynthPatch, onSynthChange: () => void): vo
         <label><div class="flex justify-between"><span>End</span><span id="val-smp-end" class="font-mono-tech">${endPct}%</span></div><input id="sl-smp-end" type="range" min="5" max="100" value="${endPct}" class="hw-slider w-full" /></label>
       </div>
       <div class="flex gap-1.5">
-        <button id="btn-smp-loop" type="button" class="hw-btn py-0.5 px-2 text-[9px] flex-1${p.samplerLoop ? ' active' : ''}">Loop: ${p.samplerLoop ? 'ON' : 'OFF'}</button>
-        <button id="btn-smp-rev" type="button" class="hw-btn py-0.5 px-2 text-[9px] flex-1${p.samplerReverse ? ' active' : ''}">Reverse: ${p.samplerReverse ? 'ON' : 'OFF'}</button>
+        <button id="btn-smp-loop" type="button" class="hw-btn py-1 px-2.5 text-[11px] flex-1${p.samplerLoop ? ' active' : ''}">Loop: ${p.samplerLoop ? 'ON' : 'OFF'}</button>
+        <button id="btn-smp-rev" type="button" class="hw-btn py-1 px-2.5 text-[11px] flex-1${p.samplerReverse ? ' active' : ''}">Reverse: ${p.samplerReverse ? 'ON' : 'OFF'}</button>
       </div>`;
 
     const canvas = box.querySelector('#sl-sampler-canvas') as HTMLCanvasElement | null;

@@ -104,7 +104,7 @@ function syncModeView(mode: AppMode): void {
   state.mode = mode;
   document.querySelectorAll<HTMLButtonElement>('.mode-tab').forEach((b) => {
     const active = b.dataset.mode === mode;
-    b.className = `mode-tab px-2.5 py-1 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
+    b.className = `mode-tab px-3.5 py-1.5 text-[12.5px] font-semibold rounded-[3px] cursor-pointer ${
       active ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'
     }`;
   });
@@ -162,7 +162,7 @@ function syncToolButtons(): void {
   const cur = getPointerTool();
   document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((b) => {
     const active = b.dataset.tool === cur;
-    b.className = `tool-btn px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] cursor-pointer ${
+    b.className = `tool-btn px-2.5 py-1 text-[12px] font-semibold rounded-[3px] cursor-pointer ${
       active ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'
     }`;
   });
@@ -541,8 +541,8 @@ function bindGlobalControls(): void {
     document.getElementById('pr-lane-tabs')?.classList.toggle('flex', !isGrid);
     document.getElementById('pr-extra-controls')?.classList.toggle('hidden', isGrid);
     document.getElementById('pr-extra-controls')?.classList.toggle('flex', !isGrid);
-    if (tabGrid) tabGrid.className = `px-2.5 py-0.5 text-[10.5px] font-semibold rounded-[2px] cursor-pointer ${isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'}`;
-    if (tabPr) tabPr.className = `px-2.5 py-0.5 text-[10.5px] font-semibold rounded-[2px] cursor-pointer ${!isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'}`;
+    if (tabGrid) tabGrid.className = `px-3.5 py-1.5 text-[12px] font-semibold rounded-[3px] cursor-pointer ${isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'}`;
+    if (tabPr) tabPr.className = `px-3.5 py-1.5 text-[12px] font-semibold rounded-[3px] cursor-pointer ${!isGrid ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'}`;
     if (!isGrid) renderPianoRoll(renderAll);
     syncSelectionUI();
   };

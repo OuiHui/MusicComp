@@ -78,48 +78,48 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     ];
 
     return `
-      <div class="mixer-strip" data-strip-key="${key}" style="width:202px; overflow-y:auto;">
+      <div class="mixer-strip" data-strip-key="${key}" style="width:228px; overflow-y:auto;">
         <div class="h-[3px] w-full shrink-0" style="background:${accent}"></div>
-        <div class="p-2 flex flex-col gap-1.5 flex-1">
-          <div class="flex items-start justify-between gap-1">
+        <div class="p-2.5 flex flex-col gap-2 flex-1">
+          <div class="flex items-start justify-between gap-1.5">
             <div class="min-w-0">
-              <div class="text-[10.5px] font-bold tracking-wider text-[#E8E4DA] truncate">${track.name}</div>
-              <div class="text-[9px] text-[#9A958B] truncate">${subtitle}</div>
+              <div class="text-[12px] font-bold tracking-wider text-[#E8E4DA] truncate">${track.name}</div>
+              <div class="text-[10px] text-[#9A958B] truncate">${subtitle}</div>
             </div>
-            <div class="flex items-center gap-0.5 shrink-0">
-              <button type="button" data-mx-sc="${key}" class="px-1 py-0.5 text-[8px] font-mono-tech rounded border cursor-pointer ${scOn ? 'bg-[#5A1E16] border-[#E05A3A] text-[#FFD1C7]' : 'bg-[#141517] border-[#323640] text-[#8C8880]'}" title="Sidechain ducking from Kick">SC</button>
-              ${isRhythm ? '' : `<button type="button" data-mx-edit="${key}" class="px-1 py-0.5 text-[8px] font-mono-tech rounded bg-[#141517] border border-[#323640] text-[#B8B3A8] hover:text-white cursor-pointer" title="Edit sound">SYN</button>`}
-              ${isExtra ? `<button type="button" data-mx-del="${key}" class="px-1 py-0.5 text-[8px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer">×</button>` : ''}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-mx-sc="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded border cursor-pointer ${scOn ? 'bg-[#5A1E16] border-[#E05A3A] text-[#FFD1C7]' : 'bg-[#141517] border-[#323640] text-[#8C8880]'}" title="Sidechain ducking from Kick">SC</button>
+              ${isRhythm ? '' : `<button type="button" data-mx-edit="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded bg-[#141517] border border-[#323640] text-[#B8B3A8] hover:text-white cursor-pointer" title="Edit sound">SYN</button>`}
+              ${isExtra ? `<button type="button" data-mx-del="${key}" class="px-1.5 py-1 text-[10px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer">×</button>` : ''}
             </div>
           </div>
           ${isRhythm ? `<select data-mx-kit class="lane-inst-select" title="Drum Kit Preset">${DRUM_KITS.map((k) => `<option value="${k.id}"${k.id === state.drumKit ? ' selected' : ''}>${k.label}</option>`).join('')}</select>` : ''}
-          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-1.5 flex flex-col gap-1">
-            <div class="flex justify-between items-center"><span class="text-[8.5px] font-semibold uppercase tracking-wider text-[#8C8880]">Parametric EQ</span><span class="text-[8px] font-mono-tech text-[#8C8880]">HPF ${Math.round(m.eqHpf ?? 20)}Hz</span></div>
+          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-2 flex flex-col gap-1">
+            <div class="flex justify-between items-center"><span class="text-[9.5px] font-semibold uppercase tracking-wider text-[#8C8880]">Parametric EQ</span><span class="text-[9px] font-mono-tech text-[#8C8880]">HPF ${Math.round(m.eqHpf ?? 20)}Hz</span></div>
             ${renderEqSvg(key, { hpf: m.eqHpf ?? 20, low: m.eqLow, mid: m.eqMid, midFreq: m.eqMidFreq ?? 1200, midQ: m.eqMidQ ?? 1.0, high: m.eqHigh }, accent)}
             ${renderSliderRows('data-mx-eq', `data-mx-key="${key}"`, eqRows)}
           </div>
-          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-1.5 flex flex-col gap-1">
+          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-2 flex flex-col gap-1">
             <div class="flex justify-between items-center">
-              <span class="text-[8.5px] font-semibold uppercase tracking-wider text-[#7CC4FA]">Insert FX Rack</span>
-              <select data-mx-drvmode="${key}" class="bg-[#0D0E10] border border-[#2C2F35] rounded text-[8.5px] px-1 text-[#E8E4DA]">
+              <span class="text-[9.5px] font-semibold uppercase tracking-wider text-[#7CC4FA]">Insert FX Rack</span>
+              <select data-mx-drvmode="${key}" class="bg-[#0D0E10] border border-[#2C2F35] rounded text-[10px] px-1.5 py-0.5 text-[#E8E4DA]">
                 ${(['soft', 'tube', 'fuzz', 'fold'] as const).map((dm) => `<option value="${dm}"${(m.driveMode ?? 'soft') === dm ? ' selected' : ''}>${dm[0].toUpperCase()}${dm.slice(1)}</option>`).join('')}
               </select>
             </div>
             ${renderSliderRows('data-mx-fx', `data-mx-key="${key}"`, fxRows)}
           </div>
-          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-1.5 flex flex-col gap-1">
-            <span class="text-[8.5px] font-semibold uppercase tracking-wider text-[#8C8880]">FX Sends</span>
+          <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-2 flex flex-col gap-1">
+            <span class="text-[9.5px] font-semibold uppercase tracking-wider text-[#8C8880]">FX Sends</span>
             ${renderSliderRows('data-mx-fx', `data-mx-key="${key}"`, sendRows)}
           </div>
-          <div class="px-0.5"><div class="flex justify-between text-[9px] text-[#A6A196]"><span>PAN</span><span class="mx-pan-val font-mono-tech text-[#E8E4DA]">${fmtPan(m.pan)}</span></div><input data-mx-pan="${key}" type="range" min="-1" max="1" step="0.02" value="${m.pan}" class="hw-slider w-full" /></div>
-          <div class="flex items-center gap-2 bg-[#111215] border border-[#24272D] rounded-[3px] px-2 py-1.5 min-h-[70px]">
+          <div class="px-0.5"><div class="flex justify-between text-[10.5px] text-[#A6A196]"><span>PAN</span><span class="mx-pan-val font-mono-tech text-[#E8E4DA]">${fmtPan(m.pan)}</span></div><input data-mx-pan="${key}" type="range" min="-1" max="1" step="0.02" value="${m.pan}" class="hw-slider w-full" /></div>
+          <div class="flex items-center gap-2 bg-[#111215] border border-[#24272D] rounded-[3px] px-2 py-2 min-h-[78px]">
             <div class="vu-well"><div class="vu-fill" data-vu-key="${key}" style="height:0%"></div></div>
-            <div class="flex flex-col flex-1 gap-1 justify-center">
-              <div class="flex justify-between text-[9px] text-[#A6A196]"><span>VOL</span><span class="mx-vol-val font-mono-tech text-[#E8E4DA]">${Math.round(track.volume * 100)}%</span></div>
+            <div class="flex flex-col flex-1 gap-1.5 justify-center">
+              <div class="flex justify-between text-[10.5px] text-[#A6A196]"><span>VOL</span><span class="mx-vol-val font-mono-tech text-[#E8E4DA]">${Math.round(track.volume * 100)}%</span></div>
               <input data-mx-vol="${key}" type="range" min="0" max="1" step="0.02" value="${track.volume}" class="hw-slider w-full" />
-              <div class="grid grid-cols-2 gap-1 mt-0.5">
-                <button type="button" data-mx-mute="${key}" class="hw-btn py-0.5 text-[9px] font-mono-tech ${track.muted ? 'primary-active' : ''}">M</button>
-                <button type="button" data-mx-solo="${key}" class="hw-btn py-0.5 text-[9px] font-mono-tech ${track.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : ''}">S</button>
+              <div class="grid grid-cols-2 gap-1.5 mt-0.5">
+                <button type="button" data-mx-mute="${key}" class="hw-btn py-1 text-[11.5px] font-mono-tech font-semibold ${track.muted ? 'primary-active' : ''}">M</button>
+                <button type="button" data-mx-solo="${key}" class="hw-btn py-1 text-[11.5px] font-mono-tech font-semibold ${track.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : ''}">S</button>
               </div>
             </div>
           </div>
@@ -131,10 +131,10 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
   masterEl.innerHTML = `
     <div class="h-[3px] w-full shrink-0 bg-[#E05A3A]"></div>
     <div class="p-2.5 flex flex-col gap-2">
-      <div><div class="text-[11px] font-bold tracking-wider text-[#E8E4DA]">MASTER BUS</div><div class="text-[9px] text-[#9A958B]">Reverb, Ping-Pong, EQ &amp; Glue</div></div>
+      <div><div class="text-[12.5px] font-bold tracking-wider text-[#E8E4DA]">MASTER BUS</div><div class="text-[10.5px] text-[#9A958B]">Reverb, Ping-Pong, EQ &amp; Glue</div></div>
       <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-2 flex flex-col gap-1">
-        <div class="flex items-center justify-between"><span class="text-[9px] font-semibold uppercase tracking-wider text-[#7CC4FA]">Global Reverb</span>
-          <select id="mx-rev-type" class="hw-select text-[9px] py-0.5 px-1">${(['room', 'hall', 'plate', 'cathedral'] as const).map((rt) => `<option value="${rt}"${ms.reverbType === rt ? ' selected' : ''}>${rt[0].toUpperCase()}${rt.slice(1)}</option>`).join('')}</select>
+        <div class="flex items-center justify-between"><span class="text-[10px] font-semibold uppercase tracking-wider text-[#7CC4FA]">Global Reverb</span>
+          <select id="mx-rev-type" class="hw-select text-[11px] py-0.5 px-1.5 min-h-[26px]">${(['room', 'hall', 'plate', 'cathedral'] as const).map((rt) => `<option value="${rt}"${ms.reverbType === rt ? ' selected' : ''}>${rt[0].toUpperCase()}${rt.slice(1)}</option>`).join('')}</select>
         </div>
         ${renderSliderRows('data-master', '', [
           { label: 'DEC', field: 'reverbDecay', min: 0.3, max: 5.0, step: 0.1, val: ms.reverbDecay ?? 1.6, txt: `${(ms.reverbDecay ?? 1.6).toFixed(1)}s` },
@@ -144,8 +144,8 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
         ])}
       </div>
       <div class="bg-[#141517] border border-[#262930] rounded-[3px] p-2 flex flex-col gap-1">
-        <div class="flex items-center justify-between gap-1"><span class="text-[9px] font-semibold uppercase tracking-wider text-[#6FD1AE]">Stereo Delay</span><button id="mx-dly-pp" type="button" class="hw-btn py-0 px-1 text-[8.5px]${(ms.delayPingPong ?? true) ? ' active' : ''}">Ping-Pong</button></div>
-        <select id="mx-dly-div" class="hw-select text-[9.5px] py-0.5 px-1">${[['1/8', '1/8'], ['1/8d', '1/8 Dot'], ['3/16', '3/16'], ['1/4', '1/4'], ['1/4d', '1/4 Dot']].map(([v, l]) => `<option value="${v}"${ms.delayDivision === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-semibold uppercase tracking-wider text-[#6FD1AE]">Stereo Delay</span><button id="mx-dly-pp" type="button" class="hw-btn py-0.5 px-2 text-[10.5px] min-h-[26px]${(ms.delayPingPong ?? true) ? ' active' : ''}">Ping-Pong</button></div>
+        <select id="mx-dly-div" class="hw-select text-[11px] py-0.5 px-1.5 min-h-[26px]">${[['1/8', '1/8'], ['1/8d', '1/8 Dot'], ['3/16', '3/16'], ['1/4', '1/4'], ['1/4d', '1/4 Dot']].map(([v, l]) => `<option value="${v}"${ms.delayDivision === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         ${renderSliderRows('data-master', '', [
           { label: 'FB', field: 'delayFeedback', min: 0, max: 85, step: 1, val: ms.delayFeedback, txt: `${ms.delayFeedback}%` },
           { label: 'TONE', field: 'delayTone', min: 600, max: 10000, step: 100, val: ms.delayTone, txt: `${(ms.delayTone / 1000).toFixed(1)}k` },

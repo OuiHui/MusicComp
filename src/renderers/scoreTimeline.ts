@@ -66,8 +66,8 @@ export function renderSectionStrip(onChange: () => void): void {
       return `<div data-sec-bar="${b}" style="width:${barW}px" class="shrink-0 h-full px-1 flex items-center border-r border-[#25282F] ${topBorder}">
         ${
           sec
-            ? `<button type="button" data-del-sec="${b}" class="px-1.5 py-0.5 rounded-[2px] text-[9px] font-semibold text-[#0E1012] cursor-pointer flex items-center gap-1" style="background:${sec.color}" title="Section marker at Bar ${b + 1} (click to remove)"><span>${sec.name}</span><span class="opacity-65">×</span></button>`
-            : `<span class="text-[8.5px] font-mono-tech text-[#555A64]">${b + 1}</span>`
+            ? `<button type="button" data-del-sec="${b}" class="px-2 py-0.5 rounded-[3px] text-[10.5px] font-semibold text-[#0E1012] cursor-pointer flex items-center gap-1" style="background:${sec.color}" title="Section marker at Bar ${b + 1} (click to remove)"><span>${sec.name}</span><span class="opacity-65">×</span></button>`
+            : `<span class="text-[10px] font-mono-tech text-[#555A64]">${b + 1}</span>`
         }
       </div>`;
     })
@@ -137,23 +137,23 @@ export function renderLaneHeaders(onChange?: () => void): void {
       const isExtra = !isRhythm && key !== 'melody' && key !== 'harmony' && key !== 'bass';
       const accent = getTrackColor(t);
 
-      let middleHtml = `<div class="text-[9.5px] text-[#A6A196] mt-0.5">${t.sub}</div>`;
+      let middleHtml = `<div class="text-[11px] text-[#A6A196] mt-0.5">${t.sub}</div>`;
       if (!isRhythm) {
         const inst = getTrackInstrument(key);
         const clef = getTrackClef(t);
         const rangeStr = formatRangeLabel(inst, preferFlats);
         const outCount = getOutOfRangeNotes(t.notes.filter((n) => !n.isRest), inst).length;
         const badge = outCount
-          ? `<button type="button" data-fit-lane="${key}" class="text-[8px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[2px] px-1 leading-[13px] cursor-pointer" title="${outCount} out of ${inst.name} range (${rangeStr})">⚠ ${outCount}</button>`
+          ? `<button type="button" data-fit-lane="${key}" class="text-[9.5px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[3px] px-1.5 py-0.5 leading-none cursor-pointer" title="${outCount} out of ${inst.name} range (${rangeStr})">⚠ ${outCount}</button>`
           : '';
         middleHtml = `
-          <div class="mt-0.5 flex flex-col gap-0.5">
+          <div class="mt-0.5 flex flex-col gap-1">
             <select data-lane-inst="${key}" class="lane-inst-select" aria-label="${t.name} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
             <div class="flex items-center justify-between gap-1">
-              <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[2px] text-[8.5px] text-[#D8D4CA] px-0.5 py-0 outline-none cursor-pointer" title="Clef">
+              <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[10px] text-[#D8D4CA] px-1 py-0.5 outline-none cursor-pointer" title="Clef">
                 ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
               </select>
-              <span class="font-mono-tech text-[8px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
+              <span class="font-mono-tech text-[9.5px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
             </div>
           </div>`;
       }
@@ -162,20 +162,20 @@ export function renderLaneHeaders(onChange?: () => void): void {
       <div class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]" style="border-left-color:${accent}">
         <div class="min-w-0">
           <div class="flex items-center justify-between gap-1">
-            <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[10px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-0.5 truncate" title="Click to preview · Double-click to rename">
-              <span class="truncate">${t.name}</span><span class="text-[8.5px] opacity-60">♪</span>
+            <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1 truncate" title="Click to preview · Double-click to rename">
+              <span class="truncate">${t.name}</span><span class="text-[10px] opacity-60">♪</span>
             </button>
-            <div class="flex gap-0.5 shrink-0">
-              <button data-m="${key}" class="w-4 h-4 text-[8.5px] font-mono-tech font-bold border rounded-[2px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
-              <button data-s="${key}" class="w-4 h-4 text-[8.5px] font-mono-tech font-bold border rounded-[2px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
-              ${isExtra ? `<button data-rm-track="${key}" class="w-4 h-4 text-[9px] border rounded-[2px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Delete layer">×</button>` : ''}
+            <div class="flex gap-1 shrink-0">
+              <button data-m="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+              <button data-s="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+              ${isExtra ? `<button data-rm-track="${key}" class="w-6 h-6 text-[12px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Delete layer">×</button>` : ''}
             </div>
           </div>
           ${middleHtml}
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1.5">
           <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
-          <span class="font-mono-tech text-[9px] text-[#A6A196] w-[22px] text-right">${Math.round(t.volume * 100)}</span>
+          <span class="font-mono-tech text-[10.5px] text-[#A6A196] w-[26px] text-right">${Math.round(t.volume * 100)}</span>
         </div>
       </div>`;
     })
