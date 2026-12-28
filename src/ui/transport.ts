@@ -1,5 +1,6 @@
 import { audioEngine } from '../audio/engine';
 import { midiInput } from '../audio/midiInput';
+import { setActiveCloudTrack } from '../core/cloudTracks';
 import { TIME_SIGNATURE_PRESETS } from '../core/constants';
 import {
   downloadJSON,
@@ -361,6 +362,7 @@ export function bindTransportEvents(onChange: () => void): void {
       }
       saveSnapshot();
       applySerializedProject(validated);
+      setActiveCloudTrack(null);
       audioEngine.syncAllLaneReverbs();
       onChange();
       showToast(`Imported ${file.name} (${state.totalBars} bars).`);

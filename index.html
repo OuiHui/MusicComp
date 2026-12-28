@@ -35,6 +35,58 @@
     </div>
   </div>
 
+  <!-- CLOUD TRACK LIBRARY MODAL (MONGODB) -->
+  <div id="library-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-3 max-w-[640px]">
+      <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-2.5">
+        <div>
+          <h2 id="library-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">My Tracks</h2>
+          <p class="text-[11.5px] text-[#A6A196] mt-0.5">Store, reopen, rename, and edit your composed tracks in MongoDB.</p>
+        </div>
+        <button id="btn-close-library" class="hw-btn px-2.5 py-1 text-[12px]" aria-label="Close track library">✕</button>
+      </div>
+
+      <div id="lib-status-banner" class="flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] border border-[#2C2F35] bg-[#1B1D20] text-[11.5px] text-[#A6A196]">
+        <span>Connecting to MongoDB…</span>
+      </div>
+
+      <!-- Save Current Composition -->
+      <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="micro-label">Save Current Composition</span>
+          <span id="lib-active-label" class="text-[11px] font-mono-tech text-[#A6A196] hidden"></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="lib-save-title" type="text" maxlength="100" class="hw-select flex-1 min-w-[190px]" placeholder="Track title…" aria-label="Track title" />
+          <input id="lib-save-tags" type="text" class="hw-select w-[160px]" placeholder="Tags (e.g. lo-fi, waltz)" aria-label="Tags" />
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button id="btn-lib-update-current" class="hw-btn border-[#4FA88B]/60 text-[#BFE6D7] hidden">Update Current</button>
+          <button id="btn-lib-save-new" class="hw-btn primary-active px-3.5">Save as New</button>
+        </div>
+      </div>
+
+      <!-- Search & Sort -->
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="lib-search" type="search" class="hw-select flex-1 min-w-[180px]" placeholder="Search by title, key, or tag…" aria-label="Search saved tracks" />
+        <select id="lib-sort" class="hw-select" aria-label="Sort saved tracks">
+          <option value="updated">Recently Updated</option>
+          <option value="created">Newest First</option>
+          <option value="title">Title (A–Z)</option>
+          <option value="bpm">Tempo (BPM)</option>
+        </select>
+      </div>
+
+      <!-- Saved Track Rows -->
+      <div id="lib-track-list" class="flex flex-col gap-1.5 max-h-[300px] overflow-y-auto pr-0.5"></div>
+
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
+        <button id="btn-lib-new-song" class="hw-btn text-[11.5px]">New Starter Song</button>
+        <span class="text-[11px] text-[#78746C] font-mono-tech">Ctrl/Cmd+S to quick-save</span>
+      </div>
+    </div>
+  </div>
+
   <!-- TIME SIGNATURE MODAL -->
   <div id="meter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="meter-modal-title">
     <div class="modal-card p-4 flex flex-col gap-3 max-w-[380px]">
@@ -186,6 +238,10 @@
       </button>
       <div class="w-[1px] h-6 bg-[#2C2F35]"></div>
       <button id="btn-midi-connect" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Connect USB/Bluetooth MIDI Keyboard">MIDI</button>
+      <button id="btn-library" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Cloud Track Library (MongoDB)">
+        <span id="lib-status-dot" class="w-2 h-2 rounded-full bg-[#5B606A]"></span>
+        <span>Library</span>
+      </button>
       <button id="btn-score-meta" class="hw-btn h-[36px] px-2.5 text-[12px]" title="Score Title, Composer &amp; Copyright">Info</button>
       <button id="btn-help" class="hw-btn h-[36px] px-3 border-[#5A9BD4]/50 text-[#C8E1F8] font-bold" title="Studio Guide &amp; Shortcuts">?</button>
 
@@ -195,6 +251,15 @@
           <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" /></svg>
         </button>
         <div id="file-menu" class="dropdown-menu hidden" role="menu">
+          <button id="btn-menu-open-library" class="dropdown-item" role="menuitem">
+            <span>My Tracks Library (MongoDB)…</span>
+            <small>Browse, open, rename &amp; delete saved tracks</small>
+          </button>
+          <button id="btn-menu-save-cloud" class="dropdown-item" role="menuitem">
+            <span>Save to Cloud (Ctrl+S)</span>
+            <small>Update open track or save as a new entry</small>
+          </button>
+          <div class="h-[1px] bg-[#2C2F35] my-1"></div>
           <button id="btn-export-wav" class="dropdown-item" role="menuitem">
             <span>Bounce Audio Mixdown (.wav)</span>
             <small>Offline renders full song with FX &amp; drums</small>

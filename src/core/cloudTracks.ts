@@ -1,0 +1,233 @@
+import type { SerializedProject } from './types';
+
+export type TrackSortOrder = 'updated' | 'created' | 'title' | 'bpm';
+
+export interface CloudTrackSummary {
+  id: string;
+  title: string;
+  bpm: number;
+  keyMode: string;
+  totalBars: number;
+  trackCount: number;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActiveCloudTrackRef {
+  id: string;
+  title: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+export class CloudApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'CloudApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const ACTIVE_TRACK_KEY = 'cadencelab_active_cloud_track_v1';
+
+let activeCloudTrack: ActiveCloudTrackRef | null = loadActiveCloudTrack();
+let cloudDirty = false;
+let suppressNextDirty = false;
+
+function getApiBase(): string {
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const raw = env?.VITE_API_BASE_URL?.trim() ?? '';
+  return raw.replace(/\/+$/, '');
+}
+
+function buildUrl(path: string): string {
+  const base = getApiBase();
+  return `${base}${path}`;
+}
+
+function loadActiveCloudTrack(): ActiveCloudTrackRef | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_TRACK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveCloudTrackRef>;
+    if (typeof parsed?.id === 'string' && typeof parsed?.title === 'string') {
+      return {
+        id: parsed.id,
+        title: parsed.title,
+        tags: Array.isArray(parsed.tags) ? parsed.tags : [],
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveCloudTrack(ref: ActiveCloudTrackRef | null): void {
+  try {
+    if (ref) localStorage.setItem(ACTIVE_TRACK_KEY, JSON.stringify(ref));
+    else localStorage.removeItem(ACTIVE_TRACK_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getActiveCloudTrack(): ActiveCloudTrackRef | null {
+  return activeCloudTrack;
+}
+
+export function setActiveCloudTrack(ref: ActiveCloudTrackRef | null): void {
+  activeCloudTrack = ref;
+  cloudDirty = false;
+  suppressNextDirty = true;
+  persistActiveCloudTrack(ref);
+}
+
+export function isCloudTrackDirty(): boolean {
+  return cloudDirty;
+}
+
+export function markCloudTrackDirty(): void {
+  if (suppressNextDirty) {
+    suppressNextDirty = false;
+    return;
+  }
+  cloudDirty = true;
+}
+
+export function clearCloudTrackDirty(): void {
+  cloudDirty = false;
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path), {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new CloudApiError(
+      'Cannot reach the track API. Run with `vercel dev` locally or deploy to Vercel with MONGODB_URI set.',
+      0,
+      'NETWORK_ERROR'
+    );
+  }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    throw new CloudApiError(
+      res.status === 404
+        ? 'Cloud API endpoint (/api/tracks) not found. Run with `vercel dev` or deploy to Vercel to connect MongoDB.'
+        : `Unexpected response from track API (HTTP ${res.status}).`,
+      res.status,
+      res.status === 404 ? 'API_NOT_FOUND' : 'INVALID_RESPONSE'
+    );
+  }
+
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new CloudApiError(
+      typeof data.error === 'string' ? data.error : `Request failed (HTTP ${res.status}).`,
+      res.status,
+      typeof data.code === 'string' ? data.code : undefined
+    );
+  }
+  return data as T;
+}
+
+export async function listCloudTracks(query = '', sort: TrackSortOrder = 'updated'): Promise<CloudTrackSummary[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set('q', query.trim());
+  if (sort) params.set('sort', sort);
+  const qs = params.toString();
+  const data = await requestJson<{ tracks: CloudTrackSummary[] }>(`/api/tracks${qs ? `?${qs}` : ''}`);
+  return Array.isArray(data.tracks) ? data.tracks : [];
+}
+
+export async function getCloudTrack(id: string): Promise<{ track: CloudTrackSummary; project: SerializedProject }> {
+  return requestJson<{ track: CloudTrackSummary; project: SerializedProject }>(`/api/tracks/${encodeURIComponent(id)}`);
+}
+
+export async function createCloudTrack(
+  title: string,
+  project: SerializedProject,
+  tags: string[] = []
+): Promise<CloudTrackSummary> {
+  const data = await requestJson<{ track: CloudTrackSummary }>('/api/tracks', {
+    method: 'POST',
+    body: JSON.stringify({ title, tags, project }),
+  });
+  return data.track;
+}
+
+export async function updateCloudTrack(
+  id: string,
+  title: string,
+  project: SerializedProject,
+  tags: string[] = []
+): Promise<CloudTrackSummary> {
+  const data = await requestJson<{ track: CloudTrackSummary }>(`/api/tracks/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ title, tags, project }),
+  });
+  return data.track;
+}
+
+export async function renameCloudTrack(
+  id: string,
+  title: string,
+  tags?: string[]
+): Promise<CloudTrackSummary> {
+  const payload: { title: string; tags?: string[] } = { title };
+  if (tags !== undefined) payload.tags = tags;
+  const data = await requestJson<{ track: CloudTrackSummary }>(`/api/tracks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return data.track;
+}
+
+export async function deleteCloudTrack(id: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/tracks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function parseTagsInput(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const clean = part.trim().slice(0, 28);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+export function formatRelativeTime(iso: string, nowMs = Date.now()): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.max(0, Math.round((nowMs - ts) / 1000));
+  if (diffSec < 45) return 'just now';
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return new Date(ts).toLocaleDateString();
+}

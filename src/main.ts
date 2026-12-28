@@ -1,6 +1,7 @@
 import './styles/main.css';
 
 import { audioEngine } from './audio/engine';
+import { markCloudTrackDirty } from './core/cloudTracks';
 import { KEYBOARD_NOTE_MAP } from './core/constants';
 import { getBarStartTick, getTimeSigStepCount, getBarTimeSig } from './core/meter';
 import {
@@ -89,6 +90,13 @@ import {
   renderStudyButtons,
 } from './ui/inspector';
 import { showToast } from './ui/toast';
+import {
+  bindTrackLibraryEvents,
+  closeTrackLibraryModal,
+  isTrackLibraryOpen,
+  quickSaveActiveTrack,
+  updateLibraryButtonUI,
+} from './ui/trackLibrary';
 import {
   bindTransportEvents,
   closeFileMenu,
@@ -302,7 +310,13 @@ function renderAll(): void {
   }
   updateUndoButtons();
   persistToLocalStorage();
+  if (hasBootstrapped) {
+    markCloudTrackDirty();
+    updateLibraryButtonUI();
+  }
 }
+
+let hasBootstrapped = false;
 
 function bindGlobalControls(): void {
   // Populate grouped full key selector (all 12 keys x Major, Minor, Harmonic/Melodic Minor, Modes, Pentatonic, Blues)
@@ -638,6 +652,7 @@ function bindGlobalControls(): void {
 
     if (e.code === 'Escape') {
       if (isHelpModalOpen()) { closeHelpModal(); return; }
+      if (isTrackLibraryOpen()) { closeTrackLibraryModal(); return; }
       closeMeterModal();
       closeMetaModal();
       const fileMenu = document.getElementById('file-menu');
@@ -654,6 +669,11 @@ function bindGlobalControls(): void {
     }
 
     const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void quickSaveActiveTrack(renderAll);
+      return;
+    }
     if (mod && e.key.toLowerCase() === 'a' && state.mode !== 'soundlab') {
       e.preventDefault(); selectAllActiveNotes(); return;
     }
@@ -799,9 +819,10 @@ if (!restoreFromLocalStorage()) {
 bindTransportEvents(renderAll);
 bindScoreInteractions(renderAll);
 bindInspectorEvents(renderAll);
-bindSoundLabEvents({ onSynthChange: persistToLocalStorage, onInstrumentChange: renderAll });
-bindDrumSynthBar(persistToLocalStorage);
+bindSoundLabEvents({ onSynthChange: () => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); }, onInstrumentChange: renderAll });
+bindDrumSynthBar(() => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); });
 bindMixerAddTrackButton(renderAll);
+bindTrackLibraryEvents(renderAll);
 bindGuideUI({
   onPlayToggle: () => updatePlayButtonUI(audioEngine.toggle()),
   onResetStarter: () => {
@@ -813,4 +834,5 @@ bindGuideUI({
 });
 bindGlobalControls();
 renderAll();
+hasBootstrapped = true;
 animLoop();
