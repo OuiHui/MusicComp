@@ -33,15 +33,29 @@ import {
 import { buildMidiBytes, buildMusicXml, parseMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
 import {
   expandPlaybackBarOrder,
+  formatKeyShort,
+  getAllSignatureChanges,
+  getBarChangeHeaderMetrics,
   getBarDurationTicks,
+  getBarKeyMode,
+  getBarLayoutWidthPx,
   getBarStartTick,
   getBarTempo,
   getBarTimeSig,
   getDynamicVelocityAtTick,
+  getKeyChangeAccidentals,
   getSongTotalTicks,
   getStepGroupSizes,
   getTimeSigStepCount,
 } from '../src/core/meter';
+import {
+  clearSelectedBarRange,
+  getPlaybackBarRange,
+  getSelectedBarRange,
+  isBarSelected,
+  pruneBarSelection,
+  setSelectedBarRange,
+} from '../src/core/selection';
 import { runLinter } from '../src/core/linter';
 import {
   addBars,
@@ -54,12 +68,16 @@ import {
   applyLinterFix,
   buildFullSongArrangement,
   changeProjectKey,
+  clearBarRange,
   copyBar,
+  copyBarRange,
   copyNotes,
   createInitialState,
   deleteBarAt,
+  deleteBarRange,
   deleteNotesByIds,
   duplicateBarRange,
+  duplicateBarRangeAt,
   duplicateNotes,
   fitTrackNotesToRange,
   getAllTracks,
@@ -73,11 +91,14 @@ import {
   harmonizeSelectedNotes,
   humanizeTrackNotes,
   insertBarAt,
+  insertBarsAt,
   invertMelody,
   legatoTrackNotes,
   loadBlueprintIntoState,
+  moveBarRange,
   moveSelectedNotes,
   pasteBar,
+  pasteBarRange,
   pasteNotes,
   quantizeTrackNotes,
   redo,
@@ -178,6 +199,9 @@ describe('Music Theory Helpers', () => {
     expect(classifyMelodyNote({ id: 'n2', pitchMidi: 62, startTick: 240, durationTicks: 240, velocity: 0.8 }, chords, 'C Major', true)).toBe('passing');
     expect(classifyMelodyNote({ id: 'n3', pitchMidi: 61, startTick: 240, durationTicks: 240, velocity: 0.8 }, chords, 'C Major', true)).toBe('tension');
     expect(classifyMelodyNote({ id: 'n4', pitchMidi: 61, startTick: 240, durationTicks: 240, velocity: 0.8 }, chords, 'C Major', false)).toBe('passing');
+    // Respects explicit split chord & meter beat ticks when passed
+    const gChord = makeChord({ root: 'G', quality: 'maj', beatOffsetTicks: 960 });
+    expect(classifyMelodyNote({ id: 'n5', pitchMidi: 62, startTick: 960, durationTicks: 480, velocity: 0.8 }, [chords[0], gChord], 'C Major', true, { barIdx: 0, chord: gChord, beatTicks: 480 })).toBe('chord');
   });
 });
 
@@ -998,5 +1022,172 @@ describe('Tier 3: Automation Lanes, Sampler Metadata & User Patch Library', () =
     expect(validated.synths?.melody.samplerEnd01).toBe(0.85);
     expect(validated.synths?.melody.samplerLoop).toBe(true);
     expect(validated.synths?.melody.samplerReverse).toBe(true);
+  });
+});
+
+describe('Bar Reordering, Range Editing & Key/Time Signature Changes', () => {
+  it('reorders single bars and multi-bar ranges while preserving chords, notes, keys, and meters', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s); // 4 bars: C, G/B, Am7, Fmaj7
+    setTimeSignature({ numerator: 3, denominator: 4 }, 2, s); // Bars 2 & 3 are 3/4
+    setKeySignatureChange(2, 'G Major', s); // Bars 2 & 3 are G Major
+
+    const origRoots = [0, 1, 2, 3].map((b) => getChordsForBar(b, s)[0].root);
+    // Drop bars 2..3 before bar 0
+    const res = moveBarRange(2, 3, 0, s);
+    expect(res).toEqual({ newStart: 0, newEnd: 1 });
+    expect([0, 1, 2, 3].map((b) => getChordsForBar(b, s)[0].root)).toEqual([origRoots[2], origRoots[3], origRoots[0], origRoots[1]]);
+    expect(getBarTimeSig(0, s)).toEqual({ numerator: 3, denominator: 4 });
+    expect(getBarTimeSig(1, s)).toEqual({ numerator: 3, denominator: 4 });
+    expect(getBarTimeSig(2, s)).toEqual({ numerator: 4, denominator: 4 });
+    expect(getBarKeyMode(0, s)).toBe('G Major');
+    expect(getBarKeyMode(2, s)).toBe('C Major');
+
+    // Drop inside same range is a no-op
+    expect(moveBarRange(0, 1, 1, s)).toBeNull();
+    expect(moveBarRange(0, 1, 2, s)).toBeNull();
+
+    // Move bar 0 forward past bar 2 (gap 3)
+    const fwd = moveBarRange(0, 0, 3, s);
+    expect(fwd).toEqual({ newStart: 2, newEnd: 2 });
+    expect(getBarKeyMode(2, s)).toBe('G Major');
+    expect(getBarTimeSig(2, s)).toEqual({ numerator: 3, denominator: 4 });
+
+    // Undo restores exact previous state
+    expect(undo(s)).toBe(true);
+    expect(getBarKeyMode(0, s)).toBe('G Major');
+  });
+
+  it('preserves effective key and meter on subsequent bars when deleting the bar that introduced a change', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    addBars(2, s); // 6 bars
+    setTimeSignature({ numerator: 5, denominator: 4 }, 1, s); // bars 1..5 are 5/4
+    setKeySignatureChange(1, 'D Major', s); // bars 1..5 are D Major
+
+    // Delete bar 1 (the bar that originally held the change entry)
+    expect(deleteBarAt(1, s)).toBe(true);
+    expect(getTotalBars(s)).toBe(5);
+    expect(getBarTimeSig(0, s)).toEqual({ numerator: 4, denominator: 4 });
+    expect(getBarTimeSig(1, s)).toEqual({ numerator: 5, denominator: 4 });
+    expect(getBarKeyMode(1, s)).toBe('D Major');
+
+    // Delete range 2..3
+    expect(deleteBarRange(2, 3, s)).toBe(2);
+    expect(getTotalBars(s)).toBe(3);
+
+    // Clear range 0..1 removes notes inside bars 0..1 only
+    clearBarRange(0, 1, s);
+    const bar2Start = getBarStartTick(2, s);
+    expect(s.tracks.harmony.notes.some((n) => n.startTick < bar2Start)).toBe(false);
+    expect(s.tracks.harmony.notes.some((n) => n.startTick >= bar2Start)).toBe(true);
+  });
+
+  it('inserts and duplicates bar ranges in the middle without clobbering later bars', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    setKeySignatureChange(3, 'F Major', s);
+
+    expect(insertBarsAt(1, 2, s)).toBe(2);
+    expect(getTotalBars(s)).toBe(6);
+    expect(getBarKeyMode(5, s)).toBe('F Major');
+    expect(getBarKeyMode(1, s)).toBe('C Major');
+
+    const dup = duplicateBarRangeAt(0, 1, 2, s);
+    expect(dup).toEqual({ newStart: 2, newEnd: 3 });
+    expect(getTotalBars(s)).toBe(8);
+    expect(getBarKeyMode(7, s)).toBe('F Major');
+
+    expect(copyBarRange(0, 1, s)).toBe(2);
+    expect(pasteBarRange(4, s)).toBe(true);
+    expect(getChordsForBar(4, s)[0].root).toBe(getChordsForBar(0, s)[0].root);
+  });
+
+  it('computes key change cancellation naturals, header widths, and scoped transposition', () => {
+    expect(formatKeyShort('C Major')).toBe('C Maj');
+    expect(formatKeyShort('A Minor')).toBe('Am');
+    expect(formatKeyShort('F# Harmonic Minor')).toBe('F♯m(h)');
+
+    // G Major (+1#) -> C Major (0) yields 1 cancellation natural
+    const gToC = getKeyChangeAccidentals('G Major', 'C Major');
+    expect(gToC).toHaveLength(1);
+    expect(gToC[0].sym).toBe('♮');
+
+    // G Major (+1#) -> F Major (-1b) yields 1 natural then 1 flat
+    const gToF = getKeyChangeAccidentals('G Major', 'F Major');
+    expect(gToF.map((i) => i.sym)).toEqual(['♮', '♭']);
+
+    // D Major (+2#) -> G Major (+1#) yields 1 sharp then 1 cancellation natural
+    const dToG = getKeyChangeAccidentals('D Major', 'G Major');
+    expect(dToG.map((i) => i.sym)).toEqual(['♯', '♮']);
+
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    addBars(2, s); // 6 bars
+    setKeySignatureChange(2, 'Eb Major', s);
+    setTimeSignature({ numerator: 6, denominator: 8 }, 2, s);
+    const m = getBarChangeHeaderMetrics(2, s);
+    expect(m.hasKeyChange).toBe(true);
+    expect(m.hasTimeChange).toBe(true);
+    expect(m.timeOffsetX).toBeGreaterThan(m.keyOffsetX + m.keyWidth);
+    expect(m.padLeft).toBeGreaterThan(m.timeOffsetX);
+    expect(getBarLayoutWidthPx(2, 204, s)).toBeGreaterThan(getBarLayoutWidthPx(0, 204, s) * 0.7);
+    expect(getAllSignatureChanges(s)).toEqual([
+      { bar: 2, keyChange: 'Eb Major', timeChange: { numerator: 6, denominator: 8 } },
+    ]);
+
+    // Scoped transpose changes bars 2..3 but stops before bar 4's existing key change
+    const s2 = createInitialState();
+    loadBlueprintIntoState('bright', false, s2);
+    addBars(2, s2); // 6 bars
+    setKeySignatureChange(4, 'A Minor', s2);
+    const bar1Root = getChordsForBar(1, s2)[0].root;
+    const bar2OrigRoot = getChordsForBar(2, s2)[0].root;
+    const bar4OrigRoot = getChordsForBar(4, s2)[0].root;
+    setKeySignatureChange(2, 'D Major', s2, { transpose: true });
+    expect(getChordsForBar(1, s2)[0].root).toBe(bar1Root); // bar before unchanged
+    expect(getChordsForBar(2, s2)[0].root).not.toBe(bar2OrigRoot); // bar 2 transposed
+    expect(getChordsForBar(4, s2)[0].root).toBe(bar4OrigRoot); // later key section untouched
+  });
+
+  it('tracks and prunes bar range selections and resolves playback range', () => {
+    clearSelectedBarRange();
+    expect(getSelectedBarRange()).toBeNull();
+    // With no bar selection, playback falls back to loop range
+    expect(getPlaybackBarRange({ startBar: 0, endBar: 7 }, 8)).toEqual({
+      startBar: 0,
+      endBar: 7,
+      isSelection: false,
+    });
+    expect(getPlaybackBarRange({ startBar: 2, endBar: 5 }, 8)).toEqual({
+      startBar: 2,
+      endBar: 5,
+      isSelection: false,
+    });
+
+    setSelectedBarRange(4, 1);
+    expect(getSelectedBarRange()).toEqual({ start: 1, end: 4 });
+    expect(isBarSelected(2)).toBe(true);
+    expect(isBarSelected(0)).toBe(false);
+    // Selection overrides loop/full song playback range
+    expect(getPlaybackBarRange({ startBar: 0, endBar: 7 }, 8)).toEqual({
+      startBar: 1,
+      endBar: 4,
+      isSelection: true,
+    });
+
+    // Single selected bar loops only that bar
+    setSelectedBarRange(2, 2);
+    expect(getPlaybackBarRange({ startBar: 0, endBar: 7 }, 8)).toEqual({
+      startBar: 2,
+      endBar: 2,
+      isSelection: true,
+    });
+
+    setSelectedBarRange(1, 4);
+    pruneBarSelection(3);
+    expect(getSelectedBarRange()).toEqual({ start: 1, end: 2 });
+    pruneBarSelection(1);
+    expect(getSelectedBarRange()).toBeNull();
   });
 });

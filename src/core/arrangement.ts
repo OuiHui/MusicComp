@@ -1,5 +1,12 @@
 import { MAX_BARS, STEP_TICKS } from './constants';
-import { getBarDurationTicks, getBarStartTick, getBarTimeSig, getSongTotalTicks, timeSigEquals } from './meter';
+import {
+  getBarDurationTicks,
+  getBarKeyMode,
+  getBarStartTick,
+  getBarTimeSig,
+  getSongTotalTicks,
+  timeSigEquals,
+} from './meter';
 import {
   clampIndicesAfterResize,
   getAllPitchedTracks,
@@ -14,51 +21,220 @@ import {
   syncBarFromChord,
 } from './state';
 import { uid } from './theory';
-import type { AppState, ChordEvent, NoteEvent, Track } from './types';
+import type {
+  AppState,
+  BarlineType,
+  ChordEvent,
+  DynamicMark,
+  NavMarker,
+  NoteEvent,
+  SongSection,
+  TempoChange,
+  TextMark,
+  TimeSignature,
+  Track,
+} from './types';
 
-function shiftRecordKeysFromBar<T>(rec: Record<number, T>, fromBar: number, delta: number): Record<number, T> {
-  const out: Record<number, T> = {};
-  Object.entries(rec).forEach(([k, v]) => {
-    const b = Number(k);
-    if (b >= fromBar) {
-      const nb = b + delta;
-      if (nb >= fromBar && nb >= 0) out[nb] = v;
-    } else {
-      out[b] = v;
-    }
-  });
+interface BarSnapshot {
+  origIndex: number; // -1 for newly inserted blank bars
+  timeSig: TimeSignature;
+  keyMode: string;
+  tempoChange?: TempoChange;
+  barline?: BarlineType;
+  repeatStart: boolean;
+  volta?: 1 | 2;
+  navMarker?: NavMarker;
+  sections: SongSection[];
+  dynamics: DynamicMark[];
+  textMarks: TextMark[];
+  chords: ChordEvent[];
+  notesByTrack: Record<string, Array<{ note: NoteEvent; relTick: number }>>;
+}
+
+function captureBarSnapshots(s: AppState): BarSnapshot[] {
+  const total = getTotalBars(s);
+  const tracks = getAllTracks(s);
+  const out: BarSnapshot[] = [];
+  let barStart = 0;
+
+  for (let b = 0; b < total; b++) {
+    const dur = getBarDurationTicks(b, s);
+    const barEnd = barStart + dur;
+    const notesByTrack: Record<string, Array<{ note: NoteEvent; relTick: number }>> = {};
+    tracks.forEach((t) => {
+      const tk = getTrackKey(t);
+      notesByTrack[tk] = t.notes
+        .filter((n) => n.startTick >= barStart && n.startTick < barEnd)
+        .map((n) => ({ note: { ...n }, relTick: n.startTick - barStart }));
+    });
+    out.push({
+      origIndex: b,
+      timeSig: { ...getBarTimeSig(b, s) },
+      keyMode: getBarKeyMode(b, s),
+      tempoChange: s.tempoChanges?.[b] ? { ...s.tempoChanges[b] } : undefined,
+      barline: s.barlines?.[b],
+      repeatStart: s.repeatStarts.includes(b),
+      volta: s.voltas?.[b],
+      navMarker: s.navMarkers?.[b],
+      sections: s.sections.filter((sec) => sec.bar === b).map((sec) => ({ ...sec })),
+      dynamics: s.dynamics.filter((d) => d.bar === b).map((d) => ({ ...d })),
+      textMarks: s.textMarks.filter((tm) => tm.bar === b).map((tm) => ({ ...tm })),
+      chords: getChordsForBar(b, s).map((c) => ({ ...c })),
+      notesByTrack,
+    });
+    barStart = barEnd;
+  }
   return out;
 }
 
-function shiftBarAnnotations(s: AppState, fromBar: number, delta: number, removedBar?: number): void {
-  const mapBar = (b: number) => (b >= fromBar ? b + delta : b);
-  s.sections = s.sections
-    .filter((sec) => sec.bar !== removedBar)
-    .map((sec) => ({ ...sec, bar: mapBar(sec.bar) }));
-  s.dynamics = s.dynamics
-    .filter((d) => d.bar !== removedBar)
-    .map((d) => ({ ...d, bar: mapBar(d.bar) }));
-  s.hairpins = s.hairpins
-    .filter((h) => !(removedBar !== undefined && h.startBar === removedBar && h.endBar === removedBar))
-    .map((h) => ({
-      ...h,
-      startBar: h.startBar >= fromBar ? h.startBar + delta : h.startBar,
-      endBar: removedBar !== undefined
-        ? (h.endBar >= removedBar ? Math.max(0, h.endBar - 1) : h.endBar)
-        : (h.endBar >= fromBar ? h.endBar + delta : h.endBar),
-    }));
-  s.textMarks = s.textMarks
-    .filter((t) => t.bar !== removedBar)
-    .map((t) => ({ ...t, bar: mapBar(t.bar) }));
-  s.repeatStarts = s.repeatStarts
-    .filter((b) => b !== removedBar)
-    .map(mapBar);
-  s.timeSigChanges = shiftRecordKeysFromBar(s.timeSigChanges, fromBar, delta);
-  s.keyChanges = shiftRecordKeysFromBar(s.keyChanges, fromBar, delta);
-  s.tempoChanges = shiftRecordKeysFromBar(s.tempoChanges, fromBar, delta);
-  s.barlines = shiftRecordKeysFromBar(s.barlines, fromBar, delta);
-  s.voltas = shiftRecordKeysFromBar(s.voltas, fromBar, delta);
-  s.navMarkers = shiftRecordKeysFromBar(s.navMarkers, fromBar, delta);
+function makeBlankBarSnapshot(template: BarSnapshot | undefined): BarSnapshot {
+  const tplChord = template?.chords[0];
+  return {
+    origIndex: -1,
+    timeSig: template ? { ...template.timeSig } : { numerator: 4, denominator: 4 },
+    keyMode: template?.keyMode ?? 'C Major',
+    repeatStart: false,
+    sections: [],
+    dynamics: [],
+    textMarks: [],
+    chords: [
+      {
+        id: uid(),
+        bar: 0,
+        beatOffsetTicks: 0,
+        root: tplChord?.root ?? 'C',
+        quality: tplChord?.quality ?? 'maj',
+        voicing: tplChord?.voicing ?? 'close',
+        inversion: tplChord?.inversion ?? 0,
+        strum: tplChord?.strum ?? 18,
+      },
+    ],
+    notesByTrack: {},
+  };
+}
+
+function cloneBarSnapshot(src: BarSnapshot): BarSnapshot {
+  const notesByTrack: Record<string, Array<{ note: NoteEvent; relTick: number }>> = {};
+  Object.entries(src.notesByTrack).forEach(([k, list]) => {
+    notesByTrack[k] = list.map((item) => ({ note: { ...item.note, id: uid() }, relTick: item.relTick }));
+  });
+  return {
+    origIndex: -1,
+    timeSig: { ...src.timeSig },
+    keyMode: src.keyMode,
+    tempoChange: src.tempoChange ? { ...src.tempoChange } : undefined,
+    barline: src.barline,
+    repeatStart: src.repeatStart,
+    volta: src.volta,
+    navMarker: src.navMarker,
+    sections: src.sections.map((sec) => ({ ...sec, id: uid() })),
+    dynamics: src.dynamics.map((d) => ({ ...d, id: uid() })),
+    textMarks: src.textMarks.map((tm) => ({ ...tm, id: uid() })),
+    chords: src.chords.map((c) => ({ ...c, id: uid() })),
+    notesByTrack,
+  };
+}
+
+function applyBarSnapshots(s: AppState, bars: BarSnapshot[], syncBlankBars = false): void {
+  if (!bars.length) return;
+  const oldHairpins = s.hairpins.map((h) => ({ ...h }));
+  const origToNew = new Map<number, number>();
+  bars.forEach((b, idx) => {
+    if (b.origIndex >= 0 && !origToNew.has(b.origIndex)) origToNew.set(b.origIndex, idx);
+  });
+
+  s.totalBars = bars.length;
+  s.timeSignature = { ...bars[0].timeSig };
+  s.keyMode = bars[0].keyMode;
+  s.timeSigChanges = {};
+  s.keyChanges = {};
+  s.tempoChanges = {};
+  s.barlines = {};
+  s.repeatStarts = [];
+  s.voltas = {};
+  s.navMarkers = {};
+  s.sections = [];
+  s.dynamics = [];
+  s.textMarks = [];
+  s.chords = [];
+
+  const tracks = getAllTracks(s);
+  const newNotesByTrack: Record<string, NoteEvent[]> = {};
+  tracks.forEach((t) => { newNotesByTrack[getTrackKey(t)] = []; });
+
+  let barStart = 0;
+  const blankIndices: number[] = [];
+
+  bars.forEach((b, idx) => {
+    const dur = getBarDurationTicks(idx, {
+      timeSignature: s.timeSignature,
+      timeSigChanges: idx === 0 ? {} : { [idx]: b.timeSig },
+    });
+    if (idx > 0 && !timeSigEquals(b.timeSig, bars[idx - 1].timeSig)) {
+      s.timeSigChanges[idx] = { ...b.timeSig };
+    }
+    if (idx > 0 && b.keyMode !== bars[idx - 1].keyMode) {
+      s.keyChanges[idx] = b.keyMode;
+    }
+    if (b.tempoChange) s.tempoChanges[idx] = { ...b.tempoChange };
+    if (b.barline) s.barlines[idx] = b.barline;
+    if (b.repeatStart) s.repeatStarts.push(idx);
+    if (b.volta) s.voltas[idx] = b.volta;
+    if (b.navMarker) s.navMarkers[idx] = b.navMarker;
+
+    b.sections.forEach((sec) => s.sections.push({ ...sec, bar: idx }));
+    b.dynamics.forEach((d) => s.dynamics.push({ ...d, bar: idx }));
+    b.textMarks.forEach((tm) => s.textMarks.push({ ...tm, bar: idx }));
+    b.chords.forEach((c) => s.chords.push({ ...c, bar: idx }));
+
+    if (b.origIndex === -1 && Object.keys(b.notesByTrack).length === 0) {
+      blankIndices.push(idx);
+    }
+
+    tracks.forEach((t) => {
+      const tk = getTrackKey(t);
+      const list = b.notesByTrack[tk] ?? [];
+      list.forEach(({ note, relTick }) => {
+        const clampedRel = Math.max(0, Math.min(Math.max(0, dur - 60), relTick));
+        newNotesByTrack[tk].push({ ...note, startTick: barStart + clampedRel });
+      });
+    });
+
+    barStart += dur;
+  });
+
+  // Remap hairpins cleanly using origIndex -> newIndex
+  s.hairpins = oldHairpins
+    .map((h) => {
+      const mappedStart = origToNew.get(h.startBar);
+      const mappedEnd = origToNew.get(h.endBar);
+      if (mappedStart !== undefined && mappedEnd !== undefined) {
+        if (mappedEnd < mappedStart) return null;
+        return { ...h, startBar: mappedStart, endBar: mappedEnd };
+      }
+      if (mappedStart !== undefined) {
+        return { ...h, startBar: mappedStart, endBar: mappedStart };
+      }
+      if (mappedEnd !== undefined) {
+        return { ...h, startBar: mappedEnd, endBar: mappedEnd };
+      }
+      return null;
+    })
+    .filter((h): h is NonNullable<typeof h> => h !== null);
+
+  tracks.forEach((t) => {
+    const tk = getTrackKey(t);
+    t.notes = (newNotesByTrack[tk] ?? []).sort((a, b) => a.startTick - b.startTick);
+  });
+
+  s.sections.sort((a, b) => a.bar - b.bar);
+  s.chords.sort((a, b) => a.bar - b.bar || (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
+
+  if (syncBlankBars) {
+    blankIndices.forEach((idx) => syncBarFromChord(idx, s));
+  }
+
+  clampIndicesAfterResize(s);
 }
 
 export function addBars(count = 1, targetState: AppState = state): number {
@@ -87,75 +263,85 @@ export function addBars(count = 1, targetState: AppState = state): number {
   return actual;
 }
 
-export function insertBarAt(barIdx: number, targetState: AppState = state): boolean {
+export function insertBarsAt(barIdx: number, count = 1, targetState: AppState = state): number {
   const current = getTotalBars(targetState);
-  if (current >= MAX_BARS) return false;
+  const actual = Math.min(Math.max(1, count), MAX_BARS - current);
+  if (actual <= 0) return 0;
   saveSnapshot(targetState);
-  const idx = Math.max(0, Math.min(current, barIdx));
-  const insertStart = getBarStartTick(idx, targetState);
-  const insertDur = getBarDurationTicks(Math.max(0, idx - 1), targetState);
 
-  getAllTracks(targetState).forEach((t) => {
-    t.notes.forEach((n) => {
-      if (n.startTick >= insertStart) n.startTick += insertDur;
-    });
-  });
+  const bars = captureBarSnapshots(targetState);
+  const idx = Math.max(0, Math.min(bars.length, barIdx));
+  const template = bars[Math.max(0, idx - 1)] ?? bars[0];
+  const blanks = Array.from({ length: actual }, () => makeBlankBarSnapshot(template));
+  bars.splice(idx, 0, ...blanks);
+  applyBarSnapshots(targetState, bars, true);
 
-  targetState.chords.forEach((c) => {
-    if (c.bar >= idx) c.bar += 1;
-  });
-  const tpl = getPrimaryChordForBar(Math.max(0, idx - 1), targetState);
-  targetState.chords.push({
-    id: uid(),
-    bar: idx,
-    beatOffsetTicks: 0,
-    root: tpl?.root ?? 'C',
-    quality: tpl?.quality ?? 'maj',
-    voicing: tpl?.voicing ?? 'close',
-    inversion: tpl?.inversion ?? 0,
-    strum: tpl?.strum ?? 18,
-  });
-  targetState.chords.sort((a, b) => a.bar - b.bar || (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
-
-  shiftBarAnnotations(targetState, idx, 1);
-  targetState.totalBars = current + 1;
-  syncBarFromChord(idx, targetState);
   if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
-  return true;
+  return actual;
+}
+
+export function insertBarAt(barIdx: number, targetState: AppState = state): boolean {
+  return insertBarsAt(barIdx, 1, targetState) > 0;
+}
+
+export function deleteBarRange(startBar: number, endBar: number, targetState: AppState = state): number {
+  const current = getTotalBars(targetState);
+  if (current <= 1) return 0;
+  const sB = Math.max(0, Math.min(current - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(current - 1, Math.max(startBar, endBar)));
+  const maxRemovable = current - 1;
+  const removeCount = Math.min(eB - sB + 1, maxRemovable);
+  if (removeCount <= 0) return 0;
+
+  saveSnapshot(targetState);
+  const bars = captureBarSnapshots(targetState);
+  bars.splice(sB, removeCount);
+  applyBarSnapshots(targetState, bars, false);
+  return removeCount;
 }
 
 export function deleteBarAt(barIdx: number, targetState: AppState = state): boolean {
-  const current = getTotalBars(targetState);
-  if (current <= 1 || barIdx < 0 || barIdx >= current) return false;
-  saveSnapshot(targetState);
-
-  const barStart = getBarStartTick(barIdx, targetState);
-  const barDur = getBarDurationTicks(barIdx, targetState);
-  const barEnd = barStart + barDur;
-
-  getAllTracks(targetState).forEach((t) => {
-    t.notes = t.notes
-      .filter((n) => n.startTick < barStart || n.startTick >= barEnd)
-      .map((n) => (n.startTick >= barEnd ? { ...n, startTick: n.startTick - barDur } : n));
-  });
-
-  targetState.chords = targetState.chords
-    .filter((c) => c.bar !== barIdx)
-    .map((c) => (c.bar > barIdx ? { ...c, bar: c.bar - 1 } : c));
-
-  shiftBarAnnotations(targetState, barIdx + 1, -1, barIdx);
-  targetState.totalBars = current - 1;
-  clampIndicesAfterResize(targetState);
-  return true;
+  if (barIdx < 0 || barIdx >= getTotalBars(targetState)) return false;
+  return deleteBarRange(barIdx, barIdx, targetState) > 0;
 }
 
-export function clearBar(barIdx: number, targetState: AppState = state): void {
+export function moveBarRange(
+  fromStart: number,
+  fromEnd: number,
+  targetIndex: number,
+  targetState: AppState = state
+): { newStart: number; newEnd: number } | null {
+  const current = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(current - 1, Math.min(fromStart, fromEnd)));
+  const eB = Math.max(sB, Math.min(current - 1, Math.max(fromStart, fromEnd)));
+  const count = eB - sB + 1;
+  const gap = Math.max(0, Math.min(current, targetIndex));
+  if (gap >= sB && gap <= eB + 1) return null;
+
   saveSnapshot(targetState);
-  const start = getBarStartTick(barIdx, targetState);
-  const end = start + getBarDurationTicks(barIdx, targetState);
+  const bars = captureBarSnapshots(targetState);
+  const moved = bars.splice(sB, count);
+  const insertPos = gap > eB ? gap - count : gap;
+  bars.splice(insertPos, 0, ...moved);
+  applyBarSnapshots(targetState, bars, false);
+
+  return { newStart: insertPos, newEnd: insertPos + count - 1 };
+}
+
+export function clearBarRange(startBar: number, endBar: number, targetState: AppState = state): void {
+  const total = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
+  saveSnapshot(targetState);
+  const start = getBarStartTick(sB, targetState);
+  const end = getBarStartTick(eB, targetState) + getBarDurationTicks(eB, targetState);
   getAllTracks(targetState).forEach((t) => {
     t.notes = t.notes.filter((n) => n.startTick < start || n.startTick >= end);
   });
+}
+
+export function clearBar(barIdx: number, targetState: AppState = state): void {
+  clearBarRange(barIdx, barIdx, targetState);
 }
 
 export function removeLastBars(count = 1, targetState: AppState = state): number {
@@ -175,6 +361,28 @@ export function removeLastBars(count = 1, targetState: AppState = state): number
   return removed;
 }
 
+export function duplicateBarRangeAt(
+  startBar: number,
+  endBar: number,
+  insertAtBar: number,
+  targetState: AppState = state
+): { newStart: number; newEnd: number } | null {
+  const total = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
+  const copyCount = Math.min(eB - sB + 1, MAX_BARS - total);
+  if (copyCount <= 0) return null;
+
+  saveSnapshot(targetState);
+  const bars = captureBarSnapshots(targetState);
+  const clones = bars.slice(sB, sB + copyCount).map(cloneBarSnapshot);
+  const dest = Math.max(0, Math.min(bars.length, insertAtBar));
+  bars.splice(dest, 0, ...clones);
+  applyBarSnapshots(targetState, bars, false);
+  if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
+  return { newStart: dest, newEnd: dest + copyCount - 1 };
+}
+
 export function duplicateBarRange(startBar: number, endBar: number, targetState: AppState = state): number {
   const total = getTotalBars(targetState);
   const sB = Math.max(0, Math.min(total - 1, startBar));
@@ -182,45 +390,8 @@ export function duplicateBarRange(startBar: number, endBar: number, targetState:
   const copyCount = Math.min(eB - sB + 1, MAX_BARS - total);
   if (copyCount <= 0) return 0;
 
-  saveSnapshot(targetState);
-  const destStartBar = total;
-  const srcTickStart = getBarStartTick(sB, targetState);
-  const srcTickEnd = getBarStartTick(sB + copyCount, targetState);
-  const tickOffset = getSongTotalTicks(targetState) - srcTickStart;
-
-  for (let i = 0; i < copyCount; i++) {
-    const srcBar = sB + i;
-    const destBar = destStartBar + i;
-    const srcTs = getBarTimeSig(srcBar, targetState);
-    if (!timeSigEquals(srcTs, getBarTimeSig(destBar - 1, targetState))) {
-      targetState.timeSigChanges[destBar] = { ...srcTs };
-    }
-    const barChords = getChordsForBar(srcBar, targetState);
-    if (barChords.length) {
-      barChords.forEach((sc) => targetState.chords.push({ ...sc, id: uid(), bar: destBar }));
-    } else {
-      targetState.chords.push({
-        id: uid(), bar: destBar, beatOffsetTicks: 0, root: 'C', quality: 'maj', voicing: 'close', inversion: 0, strum: 18,
-      });
-    }
-  }
-
-  getAllTracks(targetState).forEach((t) => {
-    const clones = t.notes
-      .filter((n) => n.startTick >= srcTickStart && n.startTick < srcTickEnd)
-      .map((n) => ({ ...n, id: uid(), startTick: n.startTick + tickOffset }));
-    t.notes.push(...clones);
-  });
-
-  targetState.sections.push(
-    ...targetState.sections
-      .filter((sec) => sec.bar >= sB && sec.bar < sB + copyCount)
-      .map((sec) => ({ ...sec, id: uid(), bar: destStartBar + (sec.bar - sB) }))
-  );
-
-  targetState.totalBars = total + copyCount;
-  if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
-  return copyCount;
+  const res = duplicateBarRangeAt(sB, eB, total, targetState);
+  return res ? res.newEnd - res.newStart + 1 : 0;
 }
 
 export function setLoopRange(startBar: number, endBar: number, enabled: boolean, targetState: AppState = state): void {
@@ -316,45 +487,46 @@ export function buildFullSongArrangement(targetState: AppState = state): void {
 }
 
 // Bar & Note Clipboard
-let barClipboard: { chords: ChordEvent[]; notesByTrack: Record<string, NoteEvent[]> } | null = null;
+let barClipboard: BarSnapshot[] | null = null;
 let noteClipboard: Array<{ trackKey: string; note: NoteEvent; relTick: number }> = [];
 
 export function hasNoteClipboard(): boolean {
   return noteClipboard.length > 0;
 }
 
-export function copyBar(barIdx: number, targetState: AppState = state): boolean {
-  const start = getBarStartTick(barIdx, targetState);
-  const end = start + getBarDurationTicks(barIdx, targetState);
-  const chords = getChordsForBar(barIdx, targetState).map((c) => ({ ...c }));
-  const notesByTrack: Record<string, NoteEvent[]> = {};
-  getAllTracks(targetState).forEach((t) => {
-    notesByTrack[getTrackKey(t)] = t.notes
-      .filter((n) => n.startTick >= start && n.startTick < end)
-      .map((n) => ({ ...n, startTick: n.startTick - start }));
-  });
-  barClipboard = { chords, notesByTrack };
+export function hasBarClipboard(): boolean {
+  return barClipboard !== null && barClipboard.length > 0;
+}
+
+export function copyBarRange(startBar: number, endBar: number, targetState: AppState = state): number {
+  const total = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
+  const snaps = captureBarSnapshots(targetState);
+  barClipboard = snaps.slice(sB, eB + 1).map(cloneBarSnapshot);
+  return barClipboard.length;
+}
+
+export function pasteBarRange(targetBar: number, targetState: AppState = state): boolean {
+  if (!barClipboard || !barClipboard.length) return false;
+  const total = getTotalBars(targetState);
+  if (targetBar < 0 || targetBar >= total) return false;
+  saveSnapshot(targetState);
+  const snaps = captureBarSnapshots(targetState);
+  const avail = Math.min(barClipboard.length, snaps.length - targetBar);
+  for (let i = 0; i < avail; i++) {
+    snaps[targetBar + i] = cloneBarSnapshot(barClipboard[i]);
+  }
+  applyBarSnapshots(targetState, snaps, false);
   return true;
 }
 
+export function copyBar(barIdx: number, targetState: AppState = state): boolean {
+  return copyBarRange(barIdx, barIdx, targetState) > 0;
+}
+
 export function pasteBar(barIdx: number, targetState: AppState = state): boolean {
-  if (!barClipboard || barIdx < 0 || barIdx >= getTotalBars(targetState)) return false;
-  saveSnapshot(targetState);
-  const start = getBarStartTick(barIdx, targetState);
-  const end = start + getBarDurationTicks(barIdx, targetState);
-  if (barClipboard.chords.length) {
-    targetState.chords = targetState.chords.filter((c) => c.bar !== barIdx);
-    barClipboard.chords.forEach((c) => targetState.chords.push({ ...c, id: uid(), bar: barIdx }));
-    targetState.chords.sort((a, b) => a.bar - b.bar || (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
-  }
-  getAllTracks(targetState).forEach((t) => {
-    const key = getTrackKey(t);
-    t.notes = t.notes.filter((n) => n.startTick < start || n.startTick >= end);
-    (barClipboard!.notesByTrack[key] ?? []).forEach((n) => {
-      if (n.startTick < end - start) t.notes.push({ ...n, id: uid(), startTick: start + n.startTick });
-    });
-  });
-  return true;
+  return pasteBarRange(barIdx, targetState);
 }
 
 export function copyNotes(ids: Set<string>, targetState: AppState = state): number {

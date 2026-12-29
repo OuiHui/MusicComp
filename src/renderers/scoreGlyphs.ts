@@ -1,5 +1,5 @@
 import { SCALES } from '../core/constants';
-import { classifyDurationTicks } from '../core/meter';
+import { classifyDurationTicks, getKeyChangeAccidentals } from '../core/meter';
 import type { ArticulationType, ClefType, NoteEvent } from '../core/types';
 
 export function accidentalGlyph(acc: '' | 'bb' | 'b' | 'n' | '#' | '##'): string {
@@ -71,6 +71,35 @@ export function drawKeySignature(
   for (let i = 0; i < Math.min(7, Math.abs(scale.fifths)); i++) {
     out += `<text x="${xStart + i * spacing}" y="${top + positions[i] * stepPx + 3.5}" font-size="${fontSize}" font-family="serif" fill="${ink}">${sym}</text>`;
   }
+  return out;
+}
+
+export function drawKeySignatureChange(
+  prevKey: string,
+  nextKey: string,
+  xStart: number,
+  top: number,
+  clef: ClefType,
+  ink = '#F0A943',
+  stepPx = 4.5,
+  spacing = 6.5,
+  fontSize = 12
+): string {
+  const items = getKeyChangeAccidentals(prevKey, nextKey);
+  if (!items.length) return '';
+  const sharpT = [0, 3, -1, 2, 5, 1, 4], flatT = [4, 1, 5, 2, 6, 3, 7];
+  const sharpB = [2, 5, 1, 4, 7, 3, 6], flatB = [6, 3, 7, 4, 8, 5, 9];
+  const sharpA = [1, 4, 0, 3, 6, 2, 5], flatA = [5, 2, 6, 3, 7, 4, 8];
+  let out = '';
+  items.forEach((it, idx) => {
+    const positions = clef === 'bass'
+      ? (it.isSharpOrder ? sharpB : flatB)
+      : clef === 'alto' || clef === 'tenor'
+      ? (it.isSharpOrder ? sharpA : flatA)
+      : (it.isSharpOrder ? sharpT : flatT);
+    const color = it.sym === '♮' ? '#D8D4CA' : ink;
+    out += `<text x="${xStart + idx * spacing}" y="${top + positions[it.index] * stepPx + 3.5}" font-size="${fontSize}" font-family="serif" fill="${color}" pointer-events="none">${it.sym}</text>`;
+  });
   return out;
 }
 

@@ -1,8 +1,9 @@
 import { audioEngine } from '../audio/engine';
 import { DRUM_ROWS, PPQ, SCALES, STEP_TICKS } from '../core/constants';
 import { formatRangeLabel, isMidiInRange } from '../core/instruments';
-import { classifyDurationTicks, getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick, getEffectiveEntryDuration } from '../core/meter';
+import { classifyDurationTicks, getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick, getBarTimeSig, getEffectiveEntryDuration, getTimeSigBeatTicks } from '../core/meter';
 import {
+  clearSelectedBarRange,
   clearSelection,
   getNextDrumMidi,
   getPointerTool,
@@ -12,8 +13,8 @@ import {
   setSelection,
   toggleSelection,
 } from '../core/selection';
-import { deleteNotesByIds, getAllTracks, getTrackClef, getTrackInstrument, getTrackKey, saveSnapshot, state } from '../core/state';
-import { diatonicStepToMidiInKey, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
+import { deleteNotesByIds, getAllTracks, getChordsForBar, getTrackClef, getTrackInstrument, getTrackKey, saveSnapshot, state } from '../core/state';
+import { classifyMelodyNote, diatonicStepToMidiInKey, formatChordSymbol, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
 import type { NoteEvent, Track } from '../core/types';
 import { markGuideStep } from '../ui/guide';
 import {
@@ -99,9 +100,29 @@ export function bindScoreInteractions(onChange: () => void): void {
           const inst = getTrackInstrument(found.trackKey);
           if (!isMidiInRange(found.note.pitchMidi, inst.range)) rangeWarn = ` [Out of ${inst.name} range ${formatRangeLabel(inst)}]`;
         }
+        let roleHint = '';
+        if (found.track.role === 'rhythm' && found.note.isGhostNote) {
+          roleHint = ' · Ghost (soft hit)';
+        } else if (found.trackKey === 'melody' && state.mentorOverlay && !found.note.isRest) {
+          const bChords = getChordsForBar(bar, state);
+          const local = found.note.startTick - getBarStartTick(bar, state);
+          let activeCh = bChords[0];
+          for (const ch of bChords) if ((ch.beatOffsetTicks ?? 0) <= local) activeCh = ch;
+          const mCls = classifyMelodyNote(found.note, state.chords, barKey, true, {
+            barIdx: bar,
+            chord: activeCh,
+            beatTicks: getTimeSigBeatTicks(getBarTimeSig(bar, state)),
+          });
+          const chName = activeCh ? formatChordSymbol(activeCh) : 'chord';
+          roleHint = mCls === 'chord'
+            ? ` · Blue = chord tone (${chName})`
+            : mCls === 'tension'
+            ? ` · Amber = non-chord on beat / out of key (${chName})`
+            : ` · White = passing tone in key`;
+        }
         const durCls = classifyDurationTicks(found.note.durationTicks);
         const durLabel = `${durCls.dotted ? 'Dotted ' : ''}${durCls.triplet ? 'Triplet ' : ''}${durCls.type}`;
-        readout.textContent = `${found.track.name} · ${pitchTxt} · ${durLabel} (${found.note.durationTicks}t) · Bar ${bar + 1}, Beat ${beat}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
+        readout.textContent = `${found.track.name} · ${pitchTxt} · ${durLabel} (${found.note.durationTicks}t) · Bar ${bar + 1}, Beat ${beat}${roleHint}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
       }
       return;
     }
@@ -184,6 +205,7 @@ export function bindScoreInteractions(onChange: () => void): void {
     if (hitId) {
       e.preventDefault();
       isInteracting = true;
+      clearSelectedBarRange();
       if (addMod) toggleSelection(hitId);
       else if (!isNoteSelected(hitId)) setSelection([hitId]);
 
@@ -281,11 +303,18 @@ export function bindScoreInteractions(onChange: () => void): void {
       window.removeEventListener('mouseup', onUp);
       isInteracting = false;
       if (boxDragging || getPointerTool() === 'select' || (selectedNoteIds.size > 0 && !addMod)) {
-        if (!boxDragging) clearSelection();
+        if (!boxDragging) {
+          clearSelection();
+          if (getPointerTool() === 'select') clearSelectedBarRange();
+        }
         onChange();
         return;
       }
-      if (startX < SCORE_LEFT || startX > SCORE_LEFT + scoreW) return;
+      if (startX < SCORE_LEFT || startX > SCORE_LEFT + scoreW || startY < 24 || startY > staffTopForIndex(tracks.length - 1) + 64) {
+        clearSelectedBarRange();
+        onChange();
+        return;
+      }
       const staffIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor((startY - 14) / ROW_STRIDE)));
       const track = tracks[staffIdx];
       const staffTop = staffTopForIndex(staffIdx);

@@ -387,12 +387,16 @@ export function classifyMelodyNote(
   note: NoteEvent,
   chords: ChordEvent[],
   keyMode: string,
-  mentorOverlay: boolean
+  mentorOverlay: boolean,
+  opts?: { barIdx?: number; chord?: ChordEvent; beatTicks?: number }
 ): MelodyToneClass {
   if (!mentorOverlay || note.isRest) return 'passing';
-  const maxBar = Math.max(0, chords.length - 1);
-  const barIdx = Math.min(maxBar, Math.max(0, Math.floor(note.startTick / BAR_TICKS)));
-  const chord = chords.find((c) => c.bar === barIdx) ?? chords[barIdx];
+  let chord = opts?.chord;
+  if (!chord) {
+    const maxBar = Math.max(0, chords.length - 1);
+    const barIdx = opts?.barIdx ?? Math.min(maxBar, Math.max(0, Math.floor(note.startTick / BAR_TICKS)));
+    chord = chords.find((c) => c.bar === barIdx) ?? chords[barIdx];
+  }
   if (!chord) return 'passing';
 
   const chordPcs = buildChordPitches(chord, 3).map((p) => ((p % 12) + 12) % 12);
@@ -400,7 +404,8 @@ export function classifyMelodyNote(
   if (chordPcs.includes(pc)) return 'chord';
 
   const inScale = isPitchInKey(note.pitchMidi, keyMode);
-  const isStrongBeat = note.startTick % PPQ === 0;
+  const beatTicks = Math.max(60, opts?.beatTicks ?? PPQ);
+  const isStrongBeat = note.startTick % beatTicks === 0;
   if (!inScale || isStrongBeat) return 'tension';
   return 'passing';
 }

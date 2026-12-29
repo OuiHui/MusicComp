@@ -2,16 +2,18 @@ import { DRUM_ROWS, PPQ, SCALES, getTrackColor } from '../core/constants';
 import { isMidiInRange } from '../core/instruments';
 import {
   classifyDurationTicks,
+  formatKeyShort,
+  formatTimeSig,
+  getBarChangeHeaderMetrics,
   getBarDurationTicks,
   getBarKeyMode,
+  getBarLayoutWidthPx,
   getBarTempo,
   getBarTimeSig,
   getBeamGroupTicks,
   getTimeSigBeatTicks,
-  isKeyChangeBar,
-  isTimeSigChangeBar,
 } from '../core/meter';
-import { isNoteSelected } from '../core/selection';
+import { getSelectedBarRange, isNoteSelected } from '../core/selection';
 import { getAllTracks, getLoopRange, getTotalBars, getTrackClef, getTrackInstrument, getTrackKey, state } from '../core/state';
 import {
   classifyMelodyNote,
@@ -27,6 +29,7 @@ import {
   drawArticulations,
   drawClef,
   drawKeySignature,
+  drawKeySignatureChange,
   drawLedgerLines,
   drawNoteLabel,
   drawOrnament,
@@ -79,7 +82,7 @@ export function getScoreBarGeometries(): BarGeometry[] {
   let startTick = 0;
   for (let b = 0; b < totalBars; b++) {
     const durTicks = getBarDurationTicks(b, state);
-    const w = Math.max(96, Math.round(baseBarW * (durTicks / 1920)));
+    const w = getBarLayoutWidthPx(b, baseBarW, state);
     out.push({ bar: b, x, w, startTick, durTicks });
     x += w;
     startTick += durTicks;
@@ -168,9 +171,22 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
     const barStart = bg.startTick;
     const barEnd = bg.startTick + bg.durTicks;
     const barKey = getBarKeyMode(bg.bar, state);
-    const beamGroupTicks = getBeamGroupTicks(getBarTimeSig(bg.bar, state));
+    const barTs = getBarTimeSig(bg.bar, state);
+    const barBeatTicks = getTimeSigBeatTicks(barTs);
+    const beamGroupTicks = getBeamGroupTicks(barTs);
+    const barChords = state.chords
+      .filter((c) => c.bar === bg.bar)
+      .sort((a, b) => (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
+    const chordAtTick = (t: number) => {
+      const local = t - barStart;
+      let chosen = barChords[0];
+      for (const ch of barChords) {
+        if ((ch.beatOffsetTicks ?? 0) <= local) chosen = ch;
+      }
+      return chosen;
+    };
     const barAlts = new Map<number, number>();
-    const padLeft = isTimeSigChangeBar(bg.bar, state) || isKeyChangeBar(bg.bar, state) ? 22 : 12;
+    const padLeft = getBarChangeHeaderMetrics(bg.bar, state).padLeft;
     const xForBarTick = (t: number) => bg.x + padLeft + ((t - barStart) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
 
     const barNotes = track.notes
@@ -312,7 +328,13 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
       renderedNotes.push({ id: n.id, trackKey: key, x, y });
       parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
 
-      const melClass = key === 'melody' ? classifyMelodyNote(n, state.chords, barKey, state.mentorOverlay) : null;
+      const melClass = key === 'melody' && state.mentorOverlay
+        ? classifyMelodyNote(n, state.chords, barKey, true, {
+          barIdx: bg.bar,
+          chord: chordAtTick(n.startTick),
+          beatTicks: barBeatTicks,
+        })
+        : null;
       const ink = melClass ? (melClass === 'chord' ? '#5A9BD4' : melClass === 'tension' ? '#E5A23A' : '#E8E4DA') : baseColor;
       const cls = classifyDurationTicks(n.durationTicks);
       const hollow = cls.type === 'whole' || cls.type === 'half';
@@ -447,19 +469,50 @@ export function renderScoreSVG(): void {
     }
   }
 
-  const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
-  if (bars[hlBar]) p.push(`<rect x="${bars[hlBar].x}" y="8" width="${bars[hlBar].w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" />`);
+  const selRange = getSelectedBarRange();
+  if (selRange) {
+    const sb = bars[Math.min(totalBars - 1, selRange.start)];
+    const eb = bars[Math.min(totalBars - 1, selRange.end)];
+    if (sb && eb) {
+      const sx = sb.x;
+      const sw = eb.x + eb.w - sb.x;
+      p.push(`<rect x="${sx}" y="2" width="${sw}" height="${viewH - 4}" fill="rgba(90,155,212,0.09)" pointer-events="none" />`);
+      p.push(`<line x1="${sx}" y1="2" x2="${sx}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+      p.push(`<line x1="${sx + sw}" y1="2" x2="${sx + sw}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+    }
+  } else {
+    const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
+    if (bars[hlBar]) p.push(`<rect x="${bars[hlBar].x}" y="8" width="${bars[hlBar].w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" pointer-events="none" />`);
+  }
   p.push(`<rect id="svg-hover-lane" x="${SCORE_LEFT}" y="12" width="${scoreW}" height="90" fill="#FFFFFF" opacity="0" pointer-events="none" />`);
 
   bars.forEach((bg) => {
     const b = bg.bar;
     const beatTicks = getTimeSigBeatTicks(getBarTimeSig(b, state));
+    const metrics = getBarChangeHeaderMetrics(b, state);
     p.push(`<text x="${bg.x + 5}" y="15" font-family="IBM Plex Mono, monospace" font-size="8.6" fill="#8C8880">${b + 1}</text>`);
     if (b === 0 || state.tempoChanges?.[b]) {
       const tc = state.tempoChanges?.[b];
       const lbl = tc?.ramp === 'rit' ? 'rit.' : tc?.ramp === 'accel' ? 'accel.' : (tc?.label ?? '');
       p.push(`<text x="${bg.x + 22}" y="15" font-family="Newsreader, Georgia, serif" font-size="9.5" font-style="italic" font-weight="600" fill="#E8E4DA">♩=${getBarTempo(b, state)}${lbl ? ' ' + lbl : ''}</text>`);
     }
+
+    // Visual key / time signature change pills in score ruler (visible even for relative major/minor!)
+    let badgeX = bg.x + (b === 0 || state.tempoChanges?.[b] ? 64 : 20);
+    if (metrics.hasKeyChange) {
+      const kLbl = formatKeyShort(metrics.currKey);
+      const kw = Math.max(30, kLbl.length * 5.6 + 10);
+      p.push(`<rect x="${badgeX}" y="5" width="${kw}" height="13" rx="2.5" fill="rgba(240,169,67,0.22)" stroke="#F0A943" stroke-width="0.9" pointer-events="none"/>`);
+      p.push(`<text x="${badgeX + kw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#FFD17A" pointer-events="none">${kLbl}</text>`);
+      badgeX += kw + 3;
+    }
+    if (metrics.hasTimeChange) {
+      const tLbl = formatTimeSig(getBarTimeSig(b, state));
+      const tw = Math.max(24, tLbl.length * 5.8 + 8);
+      p.push(`<rect x="${badgeX}" y="5" width="${tw}" height="13" rx="2.5" fill="rgba(90,155,212,0.22)" stroke="#5A9BD4" stroke-width="0.9" pointer-events="none"/>`);
+      p.push(`<text x="${badgeX + tw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#9ED1FF" pointer-events="none">${tLbl}</text>`);
+    }
+
     const volta = state.voltas?.[b];
     if (volta) {
       p.push(`<path d="M${bg.x + 2} 28 L${bg.x + 2} 20 L${bg.x + bg.w - 2} 20" fill="none" stroke="#E5A23A" stroke-width="1.3"/>`);
@@ -470,7 +523,7 @@ export function renderScoreSVG(): void {
       const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
       p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
     }
-    const padLeft = isTimeSigChangeBar(b, state) || isKeyChangeBar(b, state) ? 22 : 12;
+    const padLeft = metrics.padLeft;
     for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
       const bx = bg.x + padLeft + (bt / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
       p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
@@ -504,10 +557,14 @@ export function renderScoreSVG(): void {
     const b = bg.bar;
     const bl = state.barlines?.[b];
     const hasRepStart = repStarts.has(b) || bl === 'repeat-start';
-    const tsChange = b > 0 && isTimeSigChangeBar(b, state);
-    const kChange = b > 0 && isKeyChangeBar(b, state);
+    const metrics = getBarChangeHeaderMetrics(b, state);
     const curTs = getBarTimeSig(b, state);
-    const curKey = getBarKeyMode(b, state);
+    const nextMetrics = b < totalBars - 1 ? getBarChangeHeaderMetrics(b + 1, state) : null;
+
+    if (metrics.hasKeyChange || metrics.hasTimeChange) {
+      const accentColor = metrics.hasKeyChange ? '#F0A943' : '#5A9BD4';
+      p.push(`<line x1="${bg.x}" y1="18" x2="${bg.x}" y2="${viewH - 10}" stroke="${accentColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.42" pointer-events="none"/>`);
+    }
 
     tracks.forEach((t, idx) => {
       const top = staffTopForIndex(idx);
@@ -517,12 +574,18 @@ export function renderScoreSVG(): void {
       if (hasRepStart) {
         p.push(`<line x1="${bg.x + 1}" y1="${top}" x2="${bg.x + 1}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.6"/><line x1="${bg.x + 5}" y1="${top}" x2="${bg.x + 5}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><circle cx="${bg.x + 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${bg.x + 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
       }
-      if (kChange && clef !== 'perc') p.push(drawKeySignature(curKey, bg.x + 4, top, clef));
-      if (tsChange) p.push(drawTimeSignature(bg.x + 12, top, curTs.numerator, curTs.denominator, true));
+      if (metrics.hasKeyChange && clef !== 'perc') {
+        p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bg.x + metrics.keyOffsetX, top, clef, '#F0A943'));
+      }
+      if (metrics.hasTimeChange) {
+        p.push(drawTimeSignature(bg.x + metrics.timeOffsetX, top, curTs.numerator, curTs.denominator, true));
+      }
 
       const rx = bg.x + bg.w;
-      if (bl === 'double') {
-        p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/>`);
+      const autoDouble = !bl && b < totalBars - 1 && Boolean(nextMetrics && (nextMetrics.hasKeyChange || nextMetrics.hasTimeChange));
+      if (bl === 'double' || autoDouble) {
+        const lineInk = bl === 'double' ? '#E8E4DA' : (nextMetrics?.hasKeyChange ? '#F0A943' : '#7CC4FA');
+        p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/>`);
       } else if (bl === 'final' || (b === totalBars - 1 && !bl)) {
         p.push(`<line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
       } else if (bl === 'repeat-end' || bl === 'repeat-both') {

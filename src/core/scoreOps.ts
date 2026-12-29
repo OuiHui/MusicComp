@@ -1,4 +1,4 @@
-import { SCALES } from './constants';
+import { NOTE_NAMES, NOTE_NAMES_FLAT, NOTE_NAMES_SHARP, SCALES } from './constants';
 import { getInstrumentById } from './instruments';
 import {
   getBarAtTick,
@@ -19,7 +19,7 @@ import {
   state,
   syncBarFromChord,
 } from './state';
-import { applyAccidentalToMidi, moveMidiByScaleSteps, toggleEnharmonicOfNote, uid } from './theory';
+import { applyAccidentalToMidi, moveMidiByScaleSteps, rootToPc, toggleEnharmonicOfNote, uid } from './theory';
 import { changeProjectKey } from './transforms';
 import type {
   AccidentalType,
@@ -88,16 +88,57 @@ export function setTimeSignature(ts: TimeSignature, barIdx?: number, targetState
   }
 }
 
-export function setKeySignatureChange(barIdx: number, keyMode: string | null, targetState: AppState = state): void {
+export function setKeySignatureChange(
+  barIdx: number,
+  keyMode: string | null,
+  targetState: AppState = state,
+  opts?: { transpose?: boolean }
+): void {
   if (barIdx <= 0) {
     if (keyMode && SCALES[keyMode]) changeProjectKey(keyMode, targetState);
     return;
   }
   saveSnapshot(targetState);
-  if (!keyMode || !SCALES[keyMode] || getBarKeyMode(barIdx - 1, targetState) === keyMode) {
+  const prevKey = getBarKeyMode(barIdx - 1, targetState);
+  const oldBarKey = getBarKeyMode(barIdx, targetState);
+  if (!keyMode || !SCALES[keyMode] || prevKey === keyMode) {
     delete targetState.keyChanges[barIdx];
-  } else {
-    targetState.keyChanges[barIdx] = keyMode;
+    return;
+  }
+  targetState.keyChanges[barIdx] = keyMode;
+
+  if (opts?.transpose) {
+    const oldScale = SCALES[oldBarKey] ?? SCALES['C Major'];
+    const newScale = SCALES[keyMode];
+    let delta = ((newScale.root - oldScale.root) % 12 + 12) % 12;
+    if (delta > 6) delta -= 12;
+    if (delta !== 0) {
+      const total = getTotalBars(targetState);
+      let endBar = total - 1;
+      for (let b = barIdx + 1; b < total; b++) {
+        if (targetState.keyChanges[b]) { endBar = b - 1; break; }
+      }
+      const tickStart = getBarStartTick(barIdx, targetState);
+      const tickEnd = getBarStartTick(endBar, targetState) + getBarDurationTicks(endBar, targetState);
+      const names = newScale.preferFlats ? NOTE_NAMES_FLAT : NOTE_NAMES_SHARP;
+      targetState.chords.forEach((c) => {
+        if (c.bar >= barIdx && c.bar <= endBar) {
+          c.root = names[((rootToPc(c.root) + delta) % 12 + 12) % 12] ?? NOTE_NAMES[((rootToPc(c.root) + delta) % 12 + 12) % 12];
+          if (c.bassNote) {
+            c.bassNote = names[((rootToPc(c.bassNote) + delta) % 12 + 12) % 12];
+          }
+        }
+      });
+      getAllPitchedTracks(targetState).forEach((t) => {
+        t.notes.forEach((n) => {
+          if (!n.isRest && n.startTick >= tickStart && n.startTick < tickEnd) {
+            n.pitchMidi = Math.max(21, Math.min(108, n.pitchMidi + delta));
+            n.accidental = undefined;
+            n.preferredSpelling = undefined;
+          }
+        });
+      });
+    }
   }
 }
 

@@ -4,8 +4,75 @@ import type { NoteEvent, TrackRole } from './types';
 
 export type PointerTool = 'draw' | 'select';
 
+export interface BarRange {
+  start: number;
+  end: number;
+}
+
 export const selectedNoteIds = new Set<string>();
 let pointerTool: PointerTool = 'draw';
+let selectedBarRange: BarRange | null = null;
+let barSelectionAnchor: number | null = null;
+
+export function getSelectedBarRange(): BarRange | null {
+  return selectedBarRange ? { ...selectedBarRange } : null;
+}
+
+export function getBarSelectionAnchor(): number | null {
+  return barSelectionAnchor;
+}
+
+export function setSelectedBarRange(start: number, end: number, anchor?: number): void {
+  const s = Math.max(0, Math.min(start, end));
+  const e = Math.max(0, Math.max(start, end));
+  selectedBarRange = { start: s, end: e };
+  if (anchor !== undefined) barSelectionAnchor = Math.max(0, anchor);
+  else if (barSelectionAnchor === null) barSelectionAnchor = s;
+}
+
+export function clearSelectedBarRange(): void {
+  selectedBarRange = null;
+  barSelectionAnchor = null;
+}
+
+export function isBarSelected(bar: number): boolean {
+  return selectedBarRange !== null && bar >= selectedBarRange.start && bar <= selectedBarRange.end;
+}
+
+export function pruneBarSelection(totalBars: number): void {
+  if (!selectedBarRange) return;
+  if (totalBars <= 0) {
+    clearSelectedBarRange();
+    return;
+  }
+  const max = totalBars - 1;
+  if (selectedBarRange.start > max) {
+    clearSelectedBarRange();
+    return;
+  }
+  selectedBarRange = {
+    start: Math.max(0, selectedBarRange.start),
+    end: Math.min(max, Math.max(selectedBarRange.start, selectedBarRange.end)),
+  };
+  if (barSelectionAnchor !== null) {
+    barSelectionAnchor = Math.max(0, Math.min(max, barSelectionAnchor));
+  }
+}
+
+export function getPlaybackBarRange(
+  loopFallback: { startBar: number; endBar: number },
+  totalBars: number
+): { startBar: number; endBar: number; isSelection: boolean } {
+  const maxBar = Math.max(0, totalBars - 1);
+  if (selectedBarRange) {
+    const startBar = Math.max(0, Math.min(maxBar, selectedBarRange.start));
+    const endBar = Math.max(startBar, Math.min(maxBar, selectedBarRange.end));
+    return { startBar, endBar, isSelection: true };
+  }
+  const startBar = Math.max(0, Math.min(maxBar, loopFallback.startBar));
+  const endBar = Math.max(startBar, Math.min(maxBar, loopFallback.endBar));
+  return { startBar, endBar, isSelection: false };
+}
 
 export function getPointerTool(): PointerTool {
   return pointerTool;

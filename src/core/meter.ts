@@ -197,6 +197,109 @@ export function isKeyChangeBar(
   return getBarKeyMode(bar - 1, s) !== getBarKeyMode(bar, s);
 }
 
+export function formatKeyShort(keyMode: string): string {
+  const pretty = keyMode.replace(/#/g, '♯').replace(/([A-G])b(?=\s|$)/g, '$1♭');
+  const m = pretty.match(/^([A-G][♯♭]?)\s+(.+)$/);
+  if (!m) return pretty;
+  const [, root, qual] = m;
+  if (qual === 'Major') return `${root} Maj`;
+  if (qual === 'Minor') return `${root}m`;
+  if (qual === 'Harmonic Minor') return `${root}m(h)`;
+  if (qual === 'Melodic Minor') return `${root}m(m)`;
+  if (qual === 'Major Pentatonic') return `${root} Maj5`;
+  if (qual === 'Minor Pentatonic') return `${root}m5`;
+  return `${root} ${qual.slice(0, 3)}`;
+}
+
+export interface KeyChangeItem {
+  sym: '♯' | '♭' | '♮';
+  index: number; // 0..6 index in sharp/flat order
+  isSharpOrder: boolean;
+}
+
+export function getKeyChangeAccidentals(prevKey: string, nextKey: string): KeyChangeItem[] {
+  const p = (SCALES[prevKey] ?? SCALES['C Major']).fifths;
+  const n = (SCALES[nextKey] ?? SCALES['C Major']).fifths;
+  const items: KeyChangeItem[] = [];
+
+  if (n === 0 && p !== 0) {
+    const isSharp = p > 0;
+    const count = Math.min(7, Math.abs(p));
+    for (let i = 0; i < count; i++) items.push({ sym: '♮', index: i, isSharpOrder: isSharp });
+    return items;
+  }
+  if ((p > 0 && n < 0) || (p < 0 && n > 0)) {
+    const pIsSharp = p > 0;
+    for (let i = 0; i < Math.min(7, Math.abs(p)); i++) items.push({ sym: '♮', index: i, isSharpOrder: pIsSharp });
+    const nIsSharp = n > 0;
+    const nSym = nIsSharp ? '♯' : '♭';
+    for (let i = 0; i < Math.min(7, Math.abs(n)); i++) items.push({ sym: nSym, index: i, isSharpOrder: nIsSharp });
+    return items;
+  }
+  const isSharp = n > 0;
+  const nCount = Math.min(7, Math.abs(n));
+  const pCount = Math.min(7, Math.abs(p));
+  const sym = isSharp ? '♯' : '♭';
+  for (let i = 0; i < nCount; i++) items.push({ sym, index: i, isSharpOrder: isSharp });
+  for (let i = nCount; i < pCount; i++) items.push({ sym: '♮', index: i, isSharpOrder: isSharp });
+  return items;
+}
+
+export interface BarChangeHeaderMetrics {
+  hasKeyChange: boolean;
+  hasTimeChange: boolean;
+  prevKey: string;
+  currKey: string;
+  keyOffsetX: number;
+  keyWidth: number;
+  timeOffsetX: number;
+  timeWidth: number;
+  padLeft: number;
+  extraWidth: number;
+}
+
+export function getBarChangeHeaderMetrics(
+  bar: number,
+  s: Pick<AppState, 'keyMode' | 'keyChanges' | 'timeSignature' | 'timeSigChanges'>
+): BarChangeHeaderMetrics {
+  const hasKeyChange = bar > 0 && isKeyChangeBar(bar, s);
+  const hasTimeChange = bar > 0 && isTimeSigChangeBar(bar, s);
+  const prevKey = bar > 0 ? getBarKeyMode(bar - 1, s) : getBarKeyMode(0, s);
+  const currKey = getBarKeyMode(bar, s);
+  const accCount = hasKeyChange ? getKeyChangeAccidentals(prevKey, currKey).length : 0;
+  const keyOffsetX = 5;
+  const keyWidth = accCount > 0 ? accCount * 6.5 + 5 : 0;
+  const timeOffsetX = keyOffsetX + keyWidth + (keyWidth > 0 ? 7 : 8);
+  const timeWidth = hasTimeChange ? 15 : 0;
+  const padLeft = hasKeyChange || hasTimeChange
+    ? Math.max(22, (hasTimeChange ? timeOffsetX + 12 : keyOffsetX + keyWidth + 6))
+    : 12;
+  const extraWidth = hasKeyChange || hasTimeChange ? Math.max(0, padLeft - 12) : 0;
+  return { hasKeyChange, hasTimeChange, prevKey, currKey, keyOffsetX, keyWidth, timeOffsetX, timeWidth, padLeft, extraWidth };
+}
+
+export function getBarLayoutWidthPx(
+  bar: number,
+  baseBarW: number,
+  s: Pick<AppState, 'keyMode' | 'keyChanges' | 'timeSignature' | 'timeSigChanges'>
+): number {
+  const metrics = getBarChangeHeaderMetrics(bar, s);
+  return Math.max(96, Math.round(baseBarW * (getBarDurationTicks(bar, s) / 1920)) + metrics.extraWidth);
+}
+
+export function getAllSignatureChanges(
+  s: Pick<AppState, 'totalBars' | 'chords' | 'keyMode' | 'keyChanges' | 'timeSignature' | 'timeSigChanges'>
+): Array<{ bar: number; keyChange?: string; timeChange?: TimeSignature }> {
+  const total = getBarCount(s);
+  const list: Array<{ bar: number; keyChange?: string; timeChange?: TimeSignature }> = [];
+  for (let b = 1; b < total; b++) {
+    const kc = isKeyChangeBar(b, s) ? getBarKeyMode(b, s) : undefined;
+    const tc = isTimeSigChangeBar(b, s) ? getBarTimeSig(b, s) : undefined;
+    if (kc || tc) list.push({ bar: b, keyChange: kc, timeChange: tc });
+  }
+  return list;
+}
+
 export function getBarTempo(
   bar: number,
   s: Pick<AppState, 'bpm' | 'tempoChanges'>,

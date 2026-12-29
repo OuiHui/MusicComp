@@ -10,6 +10,7 @@ import {
 import { SCALES, getTrackColor } from '../core/constants';
 import { formatRangeLabel, isMidiInRange, isMidiInSweetSpot } from '../core/instruments';
 import {
+  formatKeyShort,
   formatTimeSig,
   getBarDurationTicks,
   getBarKeyMode,
@@ -17,14 +18,20 @@ import {
   getEffectiveEntryDuration,
   getSongTotalTicks,
   getTimeSigBeatTicks,
+  isKeyChangeBar,
   isTimeSigChangeBar,
 } from '../core/meter';
 import {
+  clearSelectedBarRange,
   clearSelection,
+  getBarSelectionAnchor,
   getPointerTool,
+  getSelectedBarRange,
+  isBarSelected,
   isNoteSelected,
   pruneSelection,
   selectedNoteIds,
+  setSelectedBarRange,
   setSelection,
   toggleSelection,
 } from '../core/selection';
@@ -115,14 +122,40 @@ export function renderPianoRoll(onChange: () => void): void {
   const snapTicks = Math.max(30, state.prSnapTicks || 120);
 
   // Per-bar proportional widths matching meter
-  const barInfos: Array<{ b: number; w: number; startTick: number; durTicks: number; tsLabel: string; showTs: boolean; beatTicks: number }> = [];
+  const barInfos: Array<{
+    b: number;
+    w: number;
+    startTick: number;
+    durTicks: number;
+    tsLabel: string;
+    showTs: boolean;
+    keyMode: string;
+    keyLabel: string;
+    showKey: boolean;
+    beatTicks: number;
+  }> = [];
   let accTick = 0;
   let trackW = 0;
+  let hasMidKeyChange = false;
   for (let b = 0; b < totalBars; b++) {
     const dur = getBarDurationTicks(b, state);
     const ts = getBarTimeSig(b, state);
+    const km = getBarKeyMode(b, state);
+    const showKey = b > 0 && isKeyChangeBar(b, state);
+    if (showKey) hasMidKeyChange = true;
     const w = Math.max(96, Math.round(baseBarW * (dur / 1920)));
-    barInfos.push({ b, w, startTick: accTick, durTicks: dur, tsLabel: formatTimeSig(ts), showTs: b === 0 || isTimeSigChangeBar(b, state), beatTicks: getTimeSigBeatTicks(ts) });
+    barInfos.push({
+      b,
+      w,
+      startTick: accTick,
+      durTicks: dur,
+      tsLabel: formatTimeSig(ts),
+      showTs: b === 0 || isTimeSigChangeBar(b, state),
+      keyMode: km,
+      keyLabel: formatKeyShort(km),
+      showKey,
+      beatTicks: getTimeSigBeatTicks(ts),
+    });
     accTick += dur;
     trackW += w;
   }
@@ -132,7 +165,7 @@ export function renderPianoRoll(onChange: () => void): void {
   const rows: number[] = [];
   for (let m = maxMidi; m >= minMidi; m--) rows.push(m);
 
-  // Precompute grid line overlays per bar
+  // Precompute grid line overlays per bar (with clear key/time change boundary markers)
   const gridLinesHtml = barInfos
     .map((bi) => {
       const leftPct = (bi.startTick / totalTicks) * 100;
@@ -143,7 +176,12 @@ export function renderPianoRoll(onChange: () => void): void {
         const isBeat = t % bi.beatTicks === 0;
         subLines.push(`<div class="absolute top-0 bottom-0 pointer-events-none" style="left:${xPct}%; border-left:1px solid ${isBeat ? '#343943' : '#24282F'}"></div>`);
       }
-      return `<div class="absolute top-0 bottom-0 pointer-events-none" style="left:${leftPct}%; width:${widthPct}%; border-right:1px solid #4D5360">${subLines.join('')}</div>`;
+      const leftAccent = bi.showKey
+        ? 'border-left:2px solid rgba(240,169,67,0.75);'
+        : bi.b > 0 && bi.showTs
+        ? 'border-left:2px solid rgba(90,155,212,0.75);'
+        : '';
+      return `<div class="absolute top-0 bottom-0 pointer-events-none" style="left:${leftPct}%; width:${widthPct}%; ${leftAccent} border-right:1px solid #4D5360">${subLines.join('')}</div>`;
     })
     .join('');
 
@@ -151,7 +189,11 @@ export function renderPianoRoll(onChange: () => void): void {
     <div style="width:${KEY_COL_W}px" class="sticky left-0 z-20 shrink-0 bg-[#101113] border-r border-[#3B3F47] flex items-center justify-center font-semibold" title="${inst.name} (${rangeStr})">PIANO</div>
     <div class="flex divide-x divide-[#3B3F47]" style="width:${trackW}px">
       ${barInfos
-        .map((bi) => `<div style="width:${bi.w}px" class="px-2 flex items-center justify-between shrink-0"><span>Bar ${bi.b + 1}</span>${bi.showTs ? `<span class="text-[#5A9BD4]">${bi.tsLabel}</span>` : ''}</div>`)
+        .map((bi) => {
+          const sel = isBarSelected(bi.b);
+          const badges = `${bi.showKey ? `<span class="text-[#FFD17A] bg-[#F0A943]/20 border border-[#F0A943]/50 rounded-[2px] px-1 leading-tight">${bi.keyLabel}</span>` : ''}${bi.showTs ? `<span class="text-[#9ED1FF]">${bi.tsLabel}</span>` : ''}`;
+          return `<div data-pr-bar="${bi.b}" style="width:${bi.w}px" class="pr-bar-hdr px-1.5 flex items-center justify-between gap-1 shrink-0 cursor-pointer ${sel ? 'bg-[#1E3348] text-[#E8F4FF] shadow-[inset_0_-2px_0_#5A9BD4]' : 'hover:bg-[#1B1E24]'}" title="Click or Shift+Click to select bars"><span>Bar ${bi.b + 1}</span><span class="flex items-center gap-1">${badges}</span></div>`;
+        })
         .join('')}
     </div>
   </div>`;
@@ -162,12 +204,23 @@ export function renderPianoRoll(onChange: () => void): void {
 
   rows.forEach((midi) => {
     const isBlack = [1, 3, 6, 8, 10].includes(midi % 12);
-    const inKey = isPitchInKey(midi, activeKeyMode);
+    const inKey0 = isPitchInKey(midi, activeKeyMode);
     const inRange = isMidiInRange(midi, inst.range);
     const inSweet = isMidiInSweetSpot(midi, inst.range);
     const isC = midi % 12 === 0;
     const noteLabel = midiToName(midi, scale.preferFlats);
-    const rowBg = inKey ? (isBlack ? '#1C2026' : '#22262E') : '#121417';
+    const rowBg = inKey0 ? (isBlack ? '#1C2026' : '#22262E') : '#121417';
+    const perBarKeyBg = hasMidKeyChange
+      ? barInfos
+          .map((bi) => {
+            const leftPct = (bi.startTick / totalTicks) * 100;
+            const widthPct = (bi.durTicks / totalTicks) * 100;
+            const ik = isPitchInKey(midi, bi.keyMode);
+            const bg = ik ? (isBlack ? '#1C2026' : '#22262E') : '#121417';
+            return `<div class="absolute top-0 bottom-0 pointer-events-none" style="left:${leftPct}%; width:${widthPct}%; background:${bg}"></div>`;
+          })
+          .join('')
+      : '';
     const rowOorCls = inRange ? '' : 'pr-row-oor';
     const keyOorCls = inRange ? (inSweet ? 'pr-key-sweet' : '') : 'pr-key-oor';
 
@@ -183,7 +236,7 @@ export function renderPianoRoll(onChange: () => void): void {
     html += `<div class="flex border-b ${isC ? 'border-b-[#464B57]' : 'border-b-[#25282E]'} relative" style="height:${ROW_H}px; width:${KEY_COL_W + trackW}px">
       ${keyHtml}
       <div class="pr-row-lane ${rowOorCls} relative shrink-0" data-pr-midi="${midi}" style="width:${trackW}px; background:${rowBg}">
-        ${gridLinesHtml}`;
+        ${perBarKeyBg}${gridLinesHtml}`;
 
     otherTracks.forEach((ot) => {
       const gc = `${getTrackColor(ot)}30`;
@@ -390,6 +443,49 @@ export function renderPianoRoll(onChange: () => void): void {
       const onUp = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        onChange();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  });
+
+  container.querySelectorAll<HTMLDivElement>('.pr-bar-hdr').forEach((hdr) => {
+    hdr.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const b = Number(hdr.dataset.prBar);
+      const prevSel = getSelectedBarRange();
+      const wasOnlySelected = !e.shiftKey && Boolean(prevSel && prevSel.start === b && prevSel.end === b);
+      const anchor = e.shiftKey ? (getBarSelectionAnchor() ?? state.selectedChordBar) : b;
+      let dragged = false;
+      if (!wasOnlySelected) {
+        setSelectedBarRange(anchor, b, anchor);
+        state.selectedChordBar = b;
+        if (state.activeBar >= 0) state.activeBar = b;
+      }
+      const updateDragVisuals = (curBar: number) => {
+        const s = Math.min(anchor, curBar), en = Math.max(anchor, curBar);
+        container.querySelectorAll<HTMLDivElement>('.pr-bar-hdr').forEach((el) => {
+          const eb = Number(el.dataset.prBar);
+          el.classList.toggle('bg-[#1E3348]', eb >= s && eb <= en);
+          el.classList.toggle('text-[#E8F4FF]', eb >= s && eb <= en);
+        });
+      };
+      const onMove = (me: MouseEvent) => {
+        const target = document.elementFromPoint(me.clientX, me.clientY)?.closest<HTMLDivElement>('.pr-bar-hdr');
+        if (!target) return;
+        const curB = Number(target.dataset.prBar);
+        if (curB !== b) dragged = true;
+        setSelectedBarRange(anchor, curB, anchor);
+        updateDragVisuals(curB);
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (wasOnlySelected && !dragged) {
+          clearSelectedBarRange();
+        }
         onChange();
       };
       window.addEventListener('mousemove', onMove);

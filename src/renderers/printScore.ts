@@ -1,5 +1,7 @@
 import { DRUM_ROWS } from '../core/constants';
 import {
+  formatKeyShort,
+  getBarChangeHeaderMetrics,
   getBarDurationTicks,
   getBarKeyMode,
   getBarStartTick,
@@ -11,7 +13,7 @@ import {
 import { getAllTracks, getChordsForBar, getTotalBars, getTrackClef, getTrackInstrument, getTrackKey } from '../core/state';
 import { formatChordSymbol, getClefRefStep, getScoreTranspositionOffset, spellMidiForKey } from '../core/theory';
 import type { AppState, NoteEvent } from '../core/types';
-import { accidentalGlyph, drawClef, drawKeySignature } from './scoreGlyphs';
+import { accidentalGlyph, drawClef, drawKeySignature, drawKeySignatureChange } from './scoreGlyphs';
 
 /** Render a clean black-on-white publication-ready printable score into a new tab & trigger Print/PDF. */
 export function openPrintableScore(s: AppState): void {
@@ -35,6 +37,7 @@ export function openPrintableScore(s: AppState): void {
       const bx = leftMargin + (b - sb) * barW;
       p.push(`<text x="${bx + 3}" y="11" font-family="IBM Plex Mono, monospace" font-size="8" fill="#555">${b + 1}</text>`);
       if (b === 0 || s.tempoChanges?.[b]) p.push(`<text x="${bx + 22}" y="11" font-family="Georgia, serif" font-size="9" font-style="italic" font-weight="bold" fill="#111">♩=${getBarTempo(b, s)}</text>`);
+      if (b > 0 && isKeyChangeBar(b, s)) p.push(`<text x="${bx + barW - 4}" y="11" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="7.5" font-weight="bold" fill="#8A5200">Key: ${formatKeyShort(getBarKeyMode(b, s))}</text>`);
       getChordsForBar(b, s).forEach((c) => {
         const cx = bx + ((c.beatOffsetTicks ?? 0) / getBarDurationTicks(b, s)) * barW + 10;
         p.push(`<text x="${cx}" y="23" font-family="Georgia, serif" font-weight="bold" font-size="11" fill="#111">${formatChordSymbol(c)}</text>`);
@@ -53,11 +56,15 @@ export function openPrintableScore(s: AppState): void {
       for (let b = sb; b <= eb; b++) {
         const bx = leftMargin + (b - sb) * barW;
         const barStart = getBarStartTick(b, s), barDur = getBarDurationTicks(b, s), barKey = getBarKeyMode(b, s);
+        const metrics = getBarChangeHeaderMetrics(b, s);
         const barAlts = new Map<number, number>();
-        if (b > sb && isKeyChangeBar(b, s) && clef !== 'perc') p.push(drawKeySignature(barKey, bx + 2, top, clef, '#111', 4, 6, 11.5));
+        if (b > sb && metrics.hasKeyChange && clef !== 'perc') {
+          p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bx + 3, top, clef, '#111', 4, 5.5, 10.5));
+        }
         if (b === 0 || isTimeSigChangeBar(b, s)) {
           const ts = getBarTimeSig(b, s);
-          p.push(`<text x="${bx + 6}" y="${top + 13}" font-family="Georgia, serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#111">${ts.numerator}</text><text x="${bx + 6}" y="${top + 29}" font-family="Georgia, serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#111">${ts.denominator}</text>`);
+          const tsX = b === 0 ? bx + 6 : bx + metrics.timeOffsetX;
+          p.push(`<text x="${tsX}" y="${top + 13}" font-family="Georgia, serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#111">${ts.numerator}</text><text x="${tsX}" y="${top + 29}" font-family="Georgia, serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#111">${ts.denominator}</text>`);
         }
 
         const bl = s.barlines?.[b];
@@ -67,9 +74,10 @@ export function openPrintableScore(s: AppState): void {
         const notes = tr.notes.filter((n) => !n.isRest && n.startTick >= barStart && n.startTick < barStart + barDur).sort((a, b2) => a.startTick - b2.startTick);
         const tOff = tr.role === 'rhythm' ? 0 : getScoreTranspositionOffset(getTrackInstrument(tKey, s), s.concertPitch);
         const ref = getClefRefStep(clef);
+        const leftPad = Math.max(18, metrics.padLeft + 4);
 
         notes.forEach((n: NoteEvent) => {
-          const nx = bx + 18 + ((n.startTick - barStart) / barDur) * (barW - 26);
+          const nx = bx + leftPad + ((n.startTick - barStart) / barDur) * Math.max(24, barW - leftPad - 8);
           if (tr.role === 'rhythm') {
             const row = DRUM_ROWS.find((r) => r.midi === n.pitchMidi);
             const ny = top + (row ? (row.staffY - 318) * 0.78 : 16);

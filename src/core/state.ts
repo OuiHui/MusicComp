@@ -79,7 +79,7 @@ export function createInitialState(): AppState {
     activeBlueprint: 'bright',
     selectedChordBar: 0,
     drawDuration: 480,
-    mentorOverlay: true,
+    mentorOverlay: false,
     soundLabLane: 'melody',
     sidechainDepth: 35,
     sections: [{ id: uid(), name: 'Main', bar: 0, color: '#5A9BD4' }],

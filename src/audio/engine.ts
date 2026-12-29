@@ -10,6 +10,7 @@ import {
   getTimeSigBeatTicks,
   tickToBarBeatSub,
 } from '../core/meter';
+import { getPlaybackBarRange } from '../core/selection';
 import {
   getAllTracks,
   getDrumPadConfig,
@@ -466,7 +467,7 @@ class AudioEngine {
       }
 
       if (!this.playOrder.length) {
-        const { startBar, endBar } = getLoopRange(state);
+        const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
         this.playOrder = expandPlaybackBarOrder(state, startBar, endBar);
       }
       const barIdx = this.playOrder[this.orderPos] ?? 0;
@@ -480,7 +481,7 @@ class AudioEngine {
         this.tickInBar = 0;
         this.orderPos++;
         if (this.orderPos >= this.playOrder.length) {
-          const { startBar, endBar } = getLoopRange(state);
+          const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
           this.playOrder = expandPlaybackBarOrder(state, startBar, endBar);
           this.orderPos = 0;
         }
@@ -502,13 +503,29 @@ class AudioEngine {
     }
   };
 
+  public syncPlaybackRange(): void {
+    if (!this.playing) return;
+    const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
+    const nextOrder = expandPlaybackBarOrder(state, startBar, endBar);
+    const curBar = this.playOrder[Math.min(this.orderPos, Math.max(0, this.playOrder.length - 1))];
+    const curPosInNext = curBar !== undefined ? nextOrder.indexOf(curBar) : -1;
+    this.playOrder = nextOrder;
+    if (curPosInNext >= 0) {
+      this.orderPos = curPosInNext;
+    } else {
+      this.orderPos = 0;
+      this.tickInBar = 0;
+      this.playheadTick = getBarStartTick(nextOrder[0] ?? startBar, state);
+    }
+  }
+
   public start(startAtBar?: number): void {
     this.ensureInit();
     if (!this.ctx || this.playing) return;
     this.syncAllChannelStrips();
     this.syncMasterFX();
 
-    const { startBar, endBar } = getLoopRange(state);
+    const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
     const targetBar = typeof startAtBar === 'number' ? Math.max(0, Math.min(getTotalBars(state) - 1, startAtBar)) : startBar;
     this.playOrder = expandPlaybackBarOrder(state, targetBar, endBar);
     this.orderPos = 0;

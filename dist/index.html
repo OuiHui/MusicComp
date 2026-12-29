@@ -10,8 +10,8 @@
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet"
   />
-  <script type="module" crossorigin src="./assets/index-Ca0hHf3K.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DMwUfZhb.css">
+  <script type="module" crossorigin src="./assets/index-D5PUJuKb.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-vQ01KE70.css">
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
   <!-- Toast Status Notification Stack -->
@@ -110,13 +110,13 @@
 
   <!-- TIME SIGNATURE MODAL -->
   <div id="meter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="meter-modal-title">
-    <div class="modal-card p-4 flex flex-col gap-3 max-w-[380px]">
+    <div class="modal-card p-4 flex flex-col gap-3 max-w-[400px]">
       <div class="flex items-center justify-between border-b border-[#2C2F35] pb-2">
         <h2 id="meter-modal-title" class="font-editorial font-semibold text-[18px] text-[#E8E4DA]">Time Signature</h2>
         <button id="btn-close-meter" class="hw-btn px-2 py-0.5 text-[11px]">✕</button>
       </div>
       <div class="grid grid-cols-5 gap-1.5" id="meter-presets"></div>
-      <div class="flex items-center gap-2 pt-1 border-t border-[#2C2F35]">
+      <div class="flex items-center gap-2 pt-2 border-t border-[#2C2F35]">
         <span class="micro-label">Custom</span>
         <input id="meter-custom-num" type="number" min="1" max="16" value="4" class="bpm-input w-[44px] hw-select text-center" />
         <span class="font-mono-tech text-[#A6A196]">/</span>
@@ -127,6 +127,32 @@
         <button id="btn-meter-apply-global" class="hw-btn py-1.5 px-3 text-[12px]">All Bars</button>
         <button id="btn-meter-apply-bar" class="hw-btn primary-active py-1.5 px-3 text-[12px]">From Bar <span id="meter-target-bar">1</span></button>
       </div>
+      <div id="meter-changes-list" class="hidden flex flex-col gap-1 pt-2 border-t border-[#2C2F35] text-[11px]"></div>
+    </div>
+  </div>
+
+  <!-- KEY SIGNATURE MODAL -->
+  <div id="key-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+    <div class="modal-card p-4 flex flex-col gap-3 max-w-[420px]">
+      <div class="flex items-center justify-between border-b border-[#2C2F35] pb-2">
+        <h2 id="key-modal-title" class="font-editorial font-semibold text-[18px] text-[#E8E4DA]">Key Signature</h2>
+        <button id="btn-close-key" class="hw-btn px-2 py-0.5 text-[11px]">✕</button>
+      </div>
+      <label class="flex flex-col gap-1">
+        <span class="micro-label">New Key / Mode</span>
+        <select id="key-modal-select" class="hw-select w-full"></select>
+      </label>
+      <label class="flex items-center gap-2 text-[12px] text-[#C8C3B8] cursor-pointer">
+        <input id="key-modal-transpose" type="checkbox" class="accent-[#F0A943]" />
+        <span>Also transpose chords &amp; notes from Bar <span id="key-transpose-bar">1</span> onward</span>
+      </label>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#2C2F35]">
+        <button id="btn-key-clear-bar" class="hw-btn py-1.5 px-3 text-[12px] text-[#F2B3A4] hidden">Clear Change</button>
+        <div class="flex-1"></div>
+        <button id="btn-key-apply-global" class="hw-btn py-1.5 px-3 text-[12px]">All Bars</button>
+        <button id="btn-key-apply-bar" class="hw-btn primary-active py-1.5 px-3 text-[12px]">From Bar <span id="key-target-bar">1</span></button>
+      </div>
+      <div id="key-changes-list" class="hidden flex flex-col gap-1 pt-2 border-t border-[#2C2F35] text-[11px]"></div>
     </div>
   </div>
 
@@ -397,7 +423,8 @@
           <div class="flex flex-wrap items-center gap-2">
             <div class="flex items-center gap-1.5">
               <label for="select-key" class="micro-label">Key</label>
-              <select id="select-key" class="hw-select max-w-[160px]"></select>
+              <select id="select-key" class="hw-select max-w-[160px]" title="Starting key (transposes whole song)"></select>
+              <button id="btn-key-modal" class="hw-btn px-2.5 text-[12px] text-[#FFD17A] border-[#F0A943]/50 font-mono-tech" title="Add or edit a mid-piece key signature change at the selected bar">Change…</button>
               <button id="btn-transpose-down" class="hw-btn px-2.5 text-[12px]" title="Transpose down 1 semitone">−st</button>
               <button id="btn-transpose-up" class="hw-btn px-2.5 text-[12px]" title="Transpose up 1 semitone">+st</button>
               <button id="btn-concert-pitch" class="hw-btn active px-2.5 text-[12px]" title="Toggle Concert Pitch vs Transposing Score">Concert</button>
@@ -436,7 +463,7 @@
           </div>
           <div class="flex items-center gap-1.5">
             <button id="btn-note-names" class="hw-btn active px-2.5 text-[12px]">Labels</button>
-            <button id="btn-mentor-overlay" class="hw-btn active px-2.5 text-[12px]">Hints</button>
+            <button id="btn-mentor-overlay" class="hw-btn px-2.5 text-[12px]" title="Toggle theory color hints on Melody (blue = chord tone, white = passing tone in key, amber = non-chord on beat / out of key)">Melody Hints</button>
           </div>
         </div>
 
@@ -497,6 +524,31 @@
             <span class="micro-label mr-0.5">Zoom</span>
             <button id="btn-score-zoom-out" class="hw-btn px-2.5 text-[14px] min-w-[30px]">−</button>
             <button id="btn-score-zoom-in" class="hw-btn px-2.5 text-[14px] min-w-[30px]">+</button>
+          </div>
+        </div>
+
+        <!-- Signature Changes Overview Strip (shown only when mid-piece changes exist) -->
+        <div id="sig-changes-strip" class="hidden shrink-0 min-h-[30px] bg-[#14171D] border-b border-[#2A3240] px-3 py-1 flex flex-wrap items-center gap-1.5 text-[11.5px]"></div>
+
+        <!-- Bar Range Selection Action Bar (shown when 1+ bars are selected) -->
+        <div id="bar-selection-bar" class="hidden shrink-0 min-h-[36px] bg-[#16222E] border-b border-[#2D4A66] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-[2px] bg-[#5A9BD4]"></span>
+            <span id="bar-selection-label" class="font-semibold text-[#D6EAFF]">Bar 1 selected</span>
+            <span class="px-1.5 py-0.5 rounded-[2px] bg-[#4FA88B]/20 border border-[#4FA88B]/45 text-[10px] font-mono-tech text-[#9FE4CB]">Playback locked to selection</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button data-barsel-act="ins-before" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">+ Before</button>
+            <button data-barsel-act="ins-after" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">+ After</button>
+            <button data-barsel-act="move-left" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]" title="Move selected bars left">← Move</button>
+            <button data-barsel-act="move-right" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]" title="Move selected bars right">Move →</button>
+            <button data-barsel-act="dup" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]" title="Duplicate selected bars right after">Dup Here</button>
+            <button data-barsel-act="loop" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/50">Loop</button>
+            <button data-barsel-act="key" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#FFD17A] border-[#F0A943]/50">Key…</button>
+            <button data-barsel-act="meter" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/50">Meter…</button>
+            <button data-barsel-act="clear" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">Clear</button>
+            <button data-barsel-act="delete" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#FFB4A2] border-[#E05A3A]/60">Delete</button>
+            <button data-barsel-act="done" class="hw-btn !min-h-[26px] !py-0.5 px-2.5 text-[11.5px] bg-[#24384D] border-[#5A9BD4]/70 text-[#EAF4FF]" title="Deselect bars (Esc) to play the full song">Deselect ×</button>
           </div>
         </div>
 

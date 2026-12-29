@@ -13,18 +13,23 @@ import {
   parseMusicXml,
   validateProjectJSON,
 } from '../core/io';
-import { formatTimeSig, getBarTimeSig, normalizeTimeSig } from '../core/meter';
+import { formatKeyShort, formatTimeSig, getBarKeyMode, getBarTimeSig, normalizeTimeSig } from '../core/meter';
+import { getSelectedBarRange } from '../core/selection';
 import {
   applySerializedProject,
+  changeProjectKey,
   getAllTracks,
+  getTotalBars,
   getTrackKey,
   loadBlueprintIntoState,
   redo,
   saveSnapshot,
+  setKeySignatureChange,
   setTimeSignature,
   state,
   undo,
 } from '../core/state';
+import { populateGroupedKeyOptions } from './inspector';
 import { updatePianoRollPlayhead } from '../renderers/pianoRoll';
 import { openPrintableScore } from '../renderers/printScore';
 import { updateScorePlayhead } from '../renderers/scoreSvg';
@@ -48,20 +53,48 @@ export function updateTempoFeelUI(): void {
 export function updateTimeSigButtonUI(): void {
   const btn = document.getElementById('btn-time-sig');
   if (btn) btn.textContent = formatTimeSig(getBarTimeSig(state.selectedChordBar, state));
+  const keyBtn = document.getElementById('btn-key-modal');
+  if (keyBtn) {
+    const bar = state.selectedChordBar;
+    const barKey = getBarKeyMode(bar, state);
+    const hasDiff = barKey !== state.keyMode;
+    keyBtn.textContent = hasDiff || bar > 0 ? `Bar ${bar + 1}: ${formatKeyShort(barKey)}` : 'Change…';
+    keyBtn.classList.toggle('bg-[#332714]', hasDiff);
+  }
+}
+
+export function refreshPlayButtonLabel(playing = audioEngine.isPlaying): void {
+  const btn = document.getElementById('btn-play');
+  const label = document.getElementById('label-play');
+  const sel = getSelectedBarRange();
+  const rangeTxt = sel
+    ? sel.start === sel.end
+      ? `${sel.start + 1}`
+      : `${sel.start + 1}–${sel.end + 1}`
+    : '';
+  if (label) {
+    label.textContent = playing
+      ? (rangeTxt ? `Stop ${rangeTxt}` : 'Stop')
+      : (rangeTxt ? `Play ${rangeTxt}` : 'Play');
+  }
+  if (btn) {
+    btn.title = rangeTxt
+      ? `${playing ? 'Stop' : 'Play'} selected bar${sel!.start === sel!.end ? '' : 's'} ${rangeTxt} (Spacebar · Esc or click selected bar to deselect)`
+      : 'Play or stop (Spacebar)';
+  }
 }
 
 export function updatePlayButtonUI(playing: boolean): void {
   const btn = document.getElementById('btn-play');
   const iconPlay = document.getElementById('icon-play');
   const iconStop = document.getElementById('icon-stop');
-  const label = document.getElementById('label-play');
   const lcdPos = document.getElementById('lcd-pos');
 
   btn?.classList.toggle('primary-active', playing);
   btn?.classList.toggle('play-ready', !playing);
   iconPlay?.classList.toggle('hidden', playing);
   iconStop?.classList.toggle('hidden', !playing);
-  if (label) label.textContent = playing ? 'Stop' : 'Play';
+  refreshPlayButtonLabel(playing);
   if (playing) {
     markGuideStep('play');
   } else {
@@ -101,21 +134,134 @@ export function closeFileMenu(): void {
   menuBtn?.setAttribute('aria-expanded', 'false');
 }
 
-export function openMeterModal(): void {
+let meterModalTargetBar: number | null = null;
+let keyModalTargetBar: number | null = null;
+let transportOnChange: () => void = () => {};
+
+function renderMeterChangesList(): void {
+  const el = document.getElementById('meter-changes-list');
+  if (!el) return;
+  const total = getTotalBars(state);
+  const entries = Object.entries(state.timeSigChanges ?? {})
+    .map(([k, v]) => ({ bar: Number(k), ts: v }))
+    .filter((e) => e.bar > 0 && e.bar < total)
+    .sort((a, b) => a.bar - b.bar);
+  if (!entries.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = `<span class="micro-label mb-0.5">Time Signature Changes</span>` + entries.map((e) =>
+    `<div class="flex items-center justify-between gap-2 bg-[#141517] border border-[#2C2F35] rounded px-2 py-1">
+      <button type="button" data-jump-meter="${e.bar}" class="text-left text-[#9ED1FF] font-mono-tech cursor-pointer hover:underline">Bar ${e.bar + 1}: ${formatTimeSig(e.ts)}</button>
+      <button type="button" data-clear-meter="${e.bar}" class="text-[#A6A196] hover:text-white cursor-pointer">×</button>
+    </div>`
+  ).join('');
+  el.querySelectorAll<HTMLButtonElement>('[data-jump-meter]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.selectedChordBar = Number(b.dataset.jumpMeter);
+      openMeterModal(state.selectedChordBar);
+      transportOnChange();
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-clear-meter]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const bar = Number(b.dataset.clearMeter);
+      const prevTs = getBarTimeSig(bar - 1, state);
+      setTimeSignature(prevTs, bar);
+      renderMeterChangesList();
+      transportOnChange();
+      showToast(`Removed time signature change at Bar ${bar + 1}.`);
+    })
+  );
+}
+
+function renderKeyChangesList(): void {
+  const el = document.getElementById('key-changes-list');
+  if (!el) return;
+  const total = getTotalBars(state);
+  const entries = Object.entries(state.keyChanges ?? {})
+    .map(([k, v]) => ({ bar: Number(k), key: v }))
+    .filter((e) => e.bar > 0 && e.bar < total)
+    .sort((a, b) => a.bar - b.bar);
+  if (!entries.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = `<span class="micro-label mb-0.5">Key Signature Changes</span>` + entries.map((e) =>
+    `<div class="flex items-center justify-between gap-2 bg-[#141517] border border-[#2C2F35] rounded px-2 py-1">
+      <button type="button" data-jump-key="${e.bar}" class="text-left text-[#FFD17A] font-mono-tech cursor-pointer hover:underline">Bar ${e.bar + 1}: ${e.key}</button>
+      <button type="button" data-clear-key="${e.bar}" class="text-[#A6A196] hover:text-white cursor-pointer">×</button>
+    </div>`
+  ).join('');
+  el.querySelectorAll<HTMLButtonElement>('[data-jump-key]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.selectedChordBar = Number(b.dataset.jumpKey);
+      openKeyModal(state.selectedChordBar);
+      transportOnChange();
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-clear-key]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const bar = Number(b.dataset.clearKey);
+      setKeySignatureChange(bar, null);
+      renderKeyChangesList();
+      transportOnChange();
+      showToast(`Removed key change at Bar ${bar + 1}.`);
+    })
+  );
+}
+
+export function openMeterModal(barIdx?: number): void {
   const modal = document.getElementById('meter-modal');
   if (!modal) return;
+  const b = Math.max(0, Math.min(getTotalBars(state) - 1, barIdx ?? state.selectedChordBar));
+  meterModalTargetBar = b;
   const targetLbl = document.getElementById('meter-target-bar');
-  if (targetLbl) targetLbl.textContent = String(state.selectedChordBar + 1);
-  const cur = getBarTimeSig(state.selectedChordBar, state);
+  if (targetLbl) targetLbl.textContent = String(b + 1);
+  const cur = getBarTimeSig(b, state);
   const numInp = document.getElementById('meter-custom-num') as HTMLInputElement | null;
   const denSel = document.getElementById('meter-custom-den') as HTMLSelectElement | null;
   if (numInp) numInp.value = String(cur.numerator);
   if (denSel) denSel.value = String(cur.denominator);
+  modal.querySelectorAll<HTMLButtonElement>('[data-ts]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.ts === formatTimeSig(cur));
+  });
+  renderMeterChangesList();
   modal.classList.remove('hidden');
 }
 
 export function closeMeterModal(): void {
+  meterModalTargetBar = null;
   document.getElementById('meter-modal')?.classList.add('hidden');
+}
+
+export function openKeyModal(barIdx?: number): void {
+  const modal = document.getElementById('key-modal');
+  if (!modal) return;
+  const b = Math.max(0, Math.min(getTotalBars(state) - 1, barIdx ?? state.selectedChordBar));
+  keyModalTargetBar = b;
+  const targetLbl = document.getElementById('key-target-bar');
+  if (targetLbl) targetLbl.textContent = String(b + 1);
+  const trLbl = document.getElementById('key-transpose-bar');
+  if (trLbl) trLbl.textContent = String(b + 1);
+  const sel = document.getElementById('key-modal-select') as HTMLSelectElement | null;
+  if (sel) {
+    if (!sel.options.length) populateGroupedKeyOptions(sel, false);
+    sel.value = getBarKeyMode(b, state);
+  }
+  const clearBtn = document.getElementById('btn-key-clear-bar');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !(b > 0 && state.keyChanges?.[b]));
+  renderKeyChangesList();
+  modal.classList.remove('hidden');
+}
+
+export function closeKeyModal(): void {
+  keyModalTargetBar = null;
+  document.getElementById('key-modal')?.classList.add('hidden');
 }
 
 export function openMetaModal(): void {
@@ -135,6 +281,7 @@ export function closeMetaModal(): void {
 let tapTimes: number[] = [];
 
 export function bindTransportEvents(onChange: () => void): void {
+  transportOnChange = onChange;
   document.getElementById('btn-play')?.addEventListener('click', () => {
     updatePlayButtonUI(audioEngine.toggle());
   });
@@ -156,11 +303,44 @@ export function bindTransportEvents(onChange: () => void): void {
   });
 
   // Time Signature button + chord header meter click + modal
-  document.getElementById('btn-time-sig')?.addEventListener('click', openMeterModal);
-  document.getElementById('chord-header-meter')?.addEventListener('click', openMeterModal);
+  document.getElementById('btn-time-sig')?.addEventListener('click', () => openMeterModal());
+  document.getElementById('chord-header-meter')?.addEventListener('click', () => openMeterModal());
   document.getElementById('btn-close-meter')?.addEventListener('click', closeMeterModal);
   document.getElementById('meter-modal')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeMeterModal();
+  });
+
+  // Key Signature Change button + modal
+  document.getElementById('btn-key-modal')?.addEventListener('click', () => openKeyModal());
+  document.getElementById('btn-close-key')?.addEventListener('click', closeKeyModal);
+  document.getElementById('key-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeKeyModal();
+  });
+  document.getElementById('btn-key-apply-global')?.addEventListener('click', () => {
+    const sel = document.getElementById('key-modal-select') as HTMLSelectElement | null;
+    if (!sel?.value) return;
+    if (changeProjectKey(sel.value)) {
+      closeKeyModal();
+      onChange();
+      showToast(`Changed whole song key to ${sel.value}.`);
+    } else closeKeyModal();
+  });
+  document.getElementById('btn-key-apply-bar')?.addEventListener('click', () => {
+    const sel = document.getElementById('key-modal-select') as HTMLSelectElement | null;
+    if (!sel?.value) return;
+    const bar = keyModalTargetBar ?? state.selectedChordBar;
+    const doTranspose = Boolean((document.getElementById('key-modal-transpose') as HTMLInputElement | null)?.checked);
+    setKeySignatureChange(bar, sel.value, state, { transpose: doTranspose });
+    closeKeyModal();
+    onChange();
+    showToast(bar <= 0 ? `Starting key set to ${sel.value}.` : `Key change to ${sel.value} from Bar ${bar + 1}${doTranspose ? ' (transposed)' : ''}.`);
+  });
+  document.getElementById('btn-key-clear-bar')?.addEventListener('click', () => {
+    const bar = keyModalTargetBar ?? state.selectedChordBar;
+    setKeySignatureChange(bar, null);
+    closeKeyModal();
+    onChange();
+    showToast(`Cleared key change at Bar ${bar + 1}.`);
   });
 
   const presetsEl = document.getElementById('meter-presets');
@@ -173,10 +353,7 @@ export function bindTransportEvents(onChange: () => void): void {
         const [n, d] = b.dataset.ts!.split('/').map(Number);
         (document.getElementById('meter-custom-num') as HTMLInputElement).value = String(n);
         (document.getElementById('meter-custom-den') as HTMLSelectElement).value = String(d);
-        setTimeSignature({ numerator: n, denominator: d as 2 | 4 | 8 | 16 }, 0);
-        closeMeterModal();
-        onChange();
-        showToast(`Time signature changed to ${n}/${d}.`);
+        presetsEl.querySelectorAll<HTMLButtonElement>('[data-ts]').forEach((other) => other.classList.toggle('active', other === b));
       })
     );
   }
@@ -195,10 +372,11 @@ export function bindTransportEvents(onChange: () => void): void {
     const num = Number((document.getElementById('meter-custom-num') as HTMLInputElement).value);
     const den = Number((document.getElementById('meter-custom-den') as HTMLSelectElement).value);
     const ts = normalizeTimeSig({ numerator: num, denominator: den as 2 | 4 | 8 | 16 });
-    setTimeSignature(ts, state.selectedChordBar);
+    const bar = meterModalTargetBar ?? state.selectedChordBar;
+    setTimeSignature(ts, bar);
     closeMeterModal();
     onChange();
-    showToast(`Changed meter to ${formatTimeSig(ts)} from Bar ${state.selectedChordBar + 1}.`);
+    showToast(`Changed meter to ${formatTimeSig(ts)} from Bar ${bar + 1}.`);
   });
 
   // Score Metadata modal

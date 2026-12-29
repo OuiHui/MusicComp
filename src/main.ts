@@ -3,14 +3,25 @@ import './styles/main.css';
 import { audioEngine } from './audio/engine';
 import { markCloudTrackDirty } from './core/cloudTracks';
 import { KEYBOARD_NOTE_MAP } from './core/constants';
-import { getBarStartTick, getTimeSigStepCount, getBarTimeSig } from './core/meter';
 import {
+  formatKeyShort,
+  formatTimeSig,
+  getAllSignatureChanges,
+  getBarStartTick,
+  getBarTimeSig,
+  getTimeSigStepCount,
+} from './core/meter';
+import {
+  clearSelectedBarRange,
   clearSelection,
   getPointerTool,
+  getSelectedBarRange,
   getSelectedNotes,
+  pruneBarSelection,
   pruneSelection,
   selectedNoteIds,
   setPointerTool,
+  setSelectedBarRange,
   setSelection,
   type PointerTool,
 } from './core/selection';
@@ -20,14 +31,15 @@ import {
   applyEuclideanDrumRow,
   buildFullSongArrangement,
   changeProjectKey,
-  clearBar,
+  clearBarRange,
   clearRhythmBar,
   copyBar,
   copyNotes,
   cutNotes,
-  deleteBarAt,
+  deleteBarRange,
   deleteNotesByIds,
   duplicateBarRange,
+  duplicateBarRangeAt,
   duplicateNotes,
   generateBar4Fill,
   getPitchedTrackById,
@@ -38,6 +50,7 @@ import {
   insertBarAt,
   legatoTrackNotes,
   loadBlueprintIntoState,
+  moveBarRange,
   moveSelectedNotes,
   pasteBar,
   pasteNotes,
@@ -49,12 +62,14 @@ import {
   restoreFromLocalStorage,
   scaleSelectedRhythm,
   scaleSnapTrackNotes,
+  setKeySignatureChange,
   setLoopRange,
   setNoteAccidental,
   setNoteDuration,
   setNoteOrnament,
   setNoteVoice,
   setSectionAtBar,
+  setTimeSignature,
   shiftTrackOctave,
   state,
   toggleEnharmonicSpelling,
@@ -76,6 +91,7 @@ import {
   toggleNoteNames,
   updateScorePlayhead,
 } from './renderers/scoreSvg';
+import { registerTimelineModalCallbacks } from './renderers/scoreTimeline';
 import { bindSoundLabEvents, getMiniPianoBaseMidi, highlightMiniPianoKey, syncSoundLabUI } from './renderers/soundLab';
 import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBar } from './renderers/stepGrid';
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
@@ -102,9 +118,13 @@ import {
 import {
   bindTransportEvents,
   closeFileMenu,
+  closeKeyModal,
   closeMetaModal,
   closeMeterModal,
   isFileMenuOpen,
+  openKeyModal,
+  openMeterModal,
+  refreshPlayButtonLabel,
   updatePlayButtonUI,
   updateTempoFeelUI,
   updateTimeSigButtonUI,
@@ -139,8 +159,22 @@ function jumpToSoundLab(trackKey: string): void {
 
 function syncNoteNamesButton(): void {
   const btn = document.getElementById('btn-note-names');
-  if (!btn) return;
-  btn.classList.toggle('active', getShowNoteNames());
+  if (btn) btn.classList.toggle('active', getShowNoteNames());
+  const hintBtn = document.getElementById('btn-mentor-overlay');
+  if (hintBtn) hintBtn.classList.toggle('active', state.mentorOverlay);
+  const legend = document.getElementById('score-legend');
+  if (legend) {
+    legend.innerHTML = state.mentorOverlay
+      ? `<span class="text-[#7CC4FA] font-semibold">Melody Hints:</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>In chord</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#E8E4DA]"></span>Passing</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border border-dashed border-[#E5A23A] bg-[#17191C]"></span>Tension</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border border-dashed border-[#E05A3A]"></span>Out of Range</span>`
+      : `<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>Melody</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#E5A23A]"></span>Harmony</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#4FA88B]"></span>Bass</span>
+         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#E8E4DA]"></span>Drums</span>`;
+  }
 }
 
 function syncEntryToolbarUI(): void {
@@ -280,8 +314,82 @@ function runSelectionAction(action: string, fine = false): void {
   renderAll();
 }
 
+function syncBarSelectionUI(): void {
+  const range = getSelectedBarRange();
+  const barEl = document.getElementById('bar-selection-bar');
+  if (!barEl) return;
+  const show = Boolean(range && selectedNoteIds.size === 0);
+  barEl.classList.toggle('hidden', !show);
+  if (show && range) {
+    const lbl = document.getElementById('bar-selection-label');
+    if (lbl) {
+      const count = range.end - range.start + 1;
+      lbl.textContent = count === 1
+        ? `Bar ${range.start + 1} selected`
+        : `Bars ${range.start + 1}–${range.end + 1} (${count} bars) selected`;
+    }
+  }
+}
+
+function syncSigChangesStrip(): void {
+  const el = document.getElementById('sig-changes-strip');
+  if (!el) return;
+  const changes = getAllSignatureChanges(state);
+  if (!changes.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML =
+    `<span class="micro-label mr-0.5">Changes</span>` +
+    changes
+      .map((ch) => {
+        const kChip = ch.keyChange
+          ? `<span class="inline-flex items-center gap-1 bg-[#F0A943]/15 border border-[#F0A943]/55 rounded-[3px] px-1.5 py-0.5 text-[11px] font-mono-tech text-[#FFD17A]">
+              <button type="button" data-jump-sig="${ch.bar}" data-sig-kind="key" class="cursor-pointer hover:underline">Bar ${ch.bar + 1}: ${formatKeyShort(ch.keyChange)}</button>
+              <button type="button" data-rm-sig="${ch.bar}" data-sig-kind="key" class="opacity-70 hover:opacity-100 cursor-pointer" title="Remove key change">×</button>
+            </span>`
+          : '';
+        const tChip = ch.timeChange
+          ? `<span class="inline-flex items-center gap-1 bg-[#5A9BD4]/15 border border-[#5A9BD4]/55 rounded-[3px] px-1.5 py-0.5 text-[11px] font-mono-tech text-[#9ED1FF]">
+              <button type="button" data-jump-sig="${ch.bar}" data-sig-kind="meter" class="cursor-pointer hover:underline">Bar ${ch.bar + 1}: ${formatTimeSig(ch.timeChange)}</button>
+              <button type="button" data-rm-sig="${ch.bar}" data-sig-kind="meter" class="opacity-70 hover:opacity-100 cursor-pointer" title="Remove time signature change">×</button>
+            </span>`
+          : '';
+        return kChip + tChip;
+      })
+      .join('');
+
+  el.querySelectorAll<HTMLButtonElement>('[data-jump-sig]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const b = Number(btn.dataset.jumpSig);
+      state.selectedChordBar = b;
+      setSelectedBarRange(b, b, b);
+      if (state.activeBar >= 0) state.activeBar = b;
+      renderAll();
+      if (btn.dataset.sigKind === 'key') openKeyModal(b);
+      else openMeterModal(b);
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>('[data-rm-sig]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const b = Number(btn.dataset.rmSig);
+      if (btn.dataset.sigKind === 'key') {
+        setKeySignatureChange(b, null);
+        showToast(`Removed key change at Bar ${b + 1}.`);
+      } else {
+        setTimeSignature(getBarTimeSig(b - 1, state), b);
+        showToast(`Removed time signature change at Bar ${b + 1}.`);
+      }
+      renderAll();
+    })
+  );
+}
+
 function renderAll(): void {
   pruneSelection();
+  pruneBarSelection(getTotalBars(state));
   const bpmInp = document.getElementById('input-bpm') as HTMLInputElement | null;
   if (bpmInp) bpmInp.value = String(state.bpm);
   updateTempoFeelUI();
@@ -298,6 +406,10 @@ function renderAll(): void {
   syncToolButtons();
   syncNoteNamesButton();
   syncSelectionUI();
+  syncBarSelectionUI();
+  syncSigChangesStrip();
+  refreshPlayButtonLabel();
+  audioEngine.syncPlaybackRange();
   renderStudyButtons();
   renderSectionStrip(renderAll);
   renderChordTrack(renderAll);
@@ -342,22 +454,76 @@ function bindGlobalControls(): void {
     showToast(added ? `Added ${added} bars (now ${state.totalBars} bars).` : 'Max 64 bars reached.');
   });
   document.getElementById('btn-insert-bar')?.addEventListener('click', () => {
-    if (insertBarAt(state.selectedChordBar)) {
+    const sel = getSelectedBarRange();
+    const at = sel ? sel.start : state.selectedChordBar;
+    if (insertBarAt(at)) {
+      setSelectedBarRange(at, at, at);
+      state.selectedChordBar = at;
       renderAll();
-      showToast(`Inserted bar at Bar ${state.selectedChordBar + 1}.`);
+      showToast(`Inserted bar at Bar ${at + 1}.`);
     } else showToast('Max 64 bars reached.', true);
   });
   document.getElementById('btn-del-bar')?.addEventListener('click', () => {
-    if (deleteBarAt(state.selectedChordBar)) {
+    const sel = getSelectedBarRange() ?? { start: state.selectedChordBar, end: state.selectedChordBar };
+    const removed = deleteBarRange(sel.start, sel.end);
+    if (removed > 0) {
+      const nextB = Math.max(0, Math.min(getTotalBars(state) - 1, sel.start));
+      setSelectedBarRange(nextB, nextB, nextB);
+      state.selectedChordBar = nextB;
       renderAll();
-      showToast(`Deleted bar (now ${state.totalBars} bars).`);
+      showToast(`Deleted ${removed} bar${removed === 1 ? '' : 's'} (now ${state.totalBars} bars).`);
     } else showToast('Cannot delete the only bar.', true);
   });
   document.getElementById('btn-clear-bar')?.addEventListener('click', () => {
-    clearBar(state.selectedChordBar);
+    const sel = getSelectedBarRange() ?? { start: state.selectedChordBar, end: state.selectedChordBar };
+    clearBarRange(sel.start, sel.end);
     renderAll();
-    showToast(`Cleared all notes in Bar ${state.selectedChordBar + 1}.`);
+    const lbl = sel.start === sel.end ? `Bar ${sel.start + 1}` : `Bars ${sel.start + 1}–${sel.end + 1}`;
+    showToast(`Cleared all notes in ${lbl}.`);
   });
+
+  // Multi-bar selection action bar buttons
+  document.querySelectorAll<HTMLButtonElement>('[data-barsel-act]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.barselAct!;
+      const sel = getSelectedBarRange();
+      if (!sel) return;
+      const total = getTotalBars(state);
+      const lbl = sel.start === sel.end ? `Bar ${sel.start + 1}` : `Bars ${sel.start + 1}–${sel.end + 1}`;
+      if (act === 'done') { clearSelectedBarRange(); renderAll(); return; }
+      if (act === 'ins-before') {
+        if (insertBarAt(sel.start)) { setSelectedBarRange(sel.start, sel.start, sel.start); state.selectedChordBar = sel.start; renderAll(); showToast(`Inserted bar before Bar ${sel.start + 1}.`); }
+      } else if (act === 'ins-after') {
+        const at = sel.end + 1;
+        if (insertBarAt(at)) { setSelectedBarRange(at, at, at); state.selectedChordBar = at; renderAll(); showToast(`Inserted bar after Bar ${sel.end + 1}.`); }
+      } else if (act === 'move-left') {
+        const moved = moveBarRange(sel.start, sel.end, sel.start - 1);
+        if (moved) { setSelectedBarRange(moved.newStart, moved.newEnd, moved.newStart); state.selectedChordBar = moved.newStart; renderAll(); showToast(`Moved ${lbl} left.`); }
+      } else if (act === 'move-right') {
+        const moved = moveBarRange(sel.start, sel.end, sel.end + 2);
+        if (moved) { setSelectedBarRange(moved.newStart, moved.newEnd, moved.newStart); state.selectedChordBar = moved.newStart; renderAll(); showToast(`Moved ${lbl} right.`); }
+      } else if (act === 'dup') {
+        const res = duplicateBarRangeAt(sel.start, sel.end, sel.end + 1);
+        if (res) { setSelectedBarRange(res.newStart, res.newEnd, res.newStart); state.selectedChordBar = res.newStart; renderAll(); showToast(`Duplicated ${lbl} to Bars ${res.newStart + 1}–${res.newEnd + 1}.`); }
+      } else if (act === 'loop') {
+        setLoopRange(sel.start, sel.end, true); renderAll(); showToast(`Looping ${lbl}.`);
+      } else if (act === 'key') {
+        state.selectedChordBar = sel.start; openKeyModal(sel.start);
+      } else if (act === 'meter') {
+        state.selectedChordBar = sel.start; openMeterModal(sel.start);
+      } else if (act === 'clear') {
+        clearBarRange(sel.start, sel.end); renderAll(); showToast(`Cleared notes in ${lbl}.`);
+      } else if (act === 'delete') {
+        if (total <= 1) return;
+        const rm = deleteBarRange(sel.start, sel.end);
+        if (rm > 0) {
+          const nb = Math.max(0, Math.min(getTotalBars(state) - 1, sel.start));
+          setSelectedBarRange(nb, nb, nb); state.selectedChordBar = nb; renderAll();
+          showToast(`Deleted ${rm} bar${rm === 1 ? '' : 's'}.`);
+        }
+      }
+    })
+  );
   document.getElementById('btn-dup-4bars')?.addEventListener('click', () => {
     const total = getTotalBars(state);
     const start = Math.max(0, total - 4);
@@ -410,6 +576,17 @@ function bindGlobalControls(): void {
   });
   document.getElementById('btn-score-zoom-in')?.addEventListener('click', () => {
     state.scoreZoom = Math.min(280, state.scoreZoom + 24);
+    renderAll();
+  });
+
+  // Clicking off the selected bar (empty score area, info strip, padding, margins) deselects bars
+  document.getElementById('stage-score')?.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !getSelectedBarRange()) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('.sec-bar-cell, .chord-cell, #score-svg, #bar-selection-bar, #sig-changes-strip, button, input, select, label, .cs-wrap, .cs-menu, .bar-ctx-menu')) {
+      return;
+    }
+    clearSelectedBarRange();
     renderAll();
   });
   document.getElementById('btn-score-add-track')?.addEventListener('click', () => {
@@ -536,10 +713,10 @@ function bindGlobalControls(): void {
   });
 
   document.getElementById('btn-note-names')?.addEventListener('click', () => { toggleNoteNames(); syncNoteNamesButton(); });
-  document.getElementById('btn-mentor-overlay')?.addEventListener('click', (e) => {
+  document.getElementById('btn-mentor-overlay')?.addEventListener('click', () => {
     state.mentorOverlay = !state.mentorOverlay;
-    (e.currentTarget as HTMLButtonElement).classList.toggle('active', state.mentorOverlay);
-    renderScoreSVG();
+    renderAll();
+    showToast(state.mentorOverlay ? 'Melody Hints ON — blue: chord tone, white: passing, amber: tension.' : 'Melody Hints OFF — using consistent track colors.');
   });
 
   // Bottom Drawer Tabs
@@ -659,9 +836,11 @@ function bindGlobalControls(): void {
       if (isHelpModalOpen()) { closeHelpModal(); return; }
       if (isTrackLibraryOpen()) { closeTrackLibraryModal(); return; }
       closeMeterModal();
+      closeKeyModal();
       closeMetaModal();
       if (isFileMenuOpen()) { closeFileMenu(); return; }
       if (selectedNoteIds.size > 0) { clearSelection(); renderAll(); return; }
+      if (getSelectedBarRange()) { clearSelectedBarRange(); renderAll(); return; }
       if (audioEngine.isPlaying) { audioEngine.stop(); updatePlayButtonUI(false); }
       return;
     }
@@ -820,6 +999,7 @@ if (!restoreFromLocalStorage()) {
   loadBlueprintIntoState('bright', false);
 }
 
+registerTimelineModalCallbacks({ openKeyModal, openMeterModal });
 bindTransportEvents(renderAll);
 bindScoreInteractions(renderAll);
 bindInspectorEvents(renderAll);
