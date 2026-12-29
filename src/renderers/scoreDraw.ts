@@ -50,6 +50,7 @@ import {
 
 export const SCORE_LEFT = 88;
 export const ROW_STRIDE = 104;
+export const HEADER_COL_W = 184;
 const STAFF_PAD_TOP = 38;
 const LINE_GAP = 9;
 export const STEP_PX = LINE_GAP / 2;
@@ -57,13 +58,15 @@ export const STEP_PX = LINE_GAP / 2;
 const NOTE_LABELS_KEY = 'cadencelab_note_labels_v1';
 let showNoteNames = true;
 try {
-  if (localStorage.getItem(NOTE_LABELS_KEY) === 'false') showNoteNames = false;
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(NOTE_LABELS_KEY) === 'false') showNoteNames = false;
 } catch { /* Ignore */ }
 
 export function getShowNoteNames(): boolean { return showNoteNames; }
 export function setShowNoteNames(v: boolean): void {
   showNoteNames = v;
-  try { localStorage.setItem(NOTE_LABELS_KEY, String(v)); } catch { /* Ignore */ }
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(NOTE_LABELS_KEY, String(v));
+  } catch { /* Ignore */ }
 }
 
 export interface BarGeometry {
@@ -72,6 +75,19 @@ export interface BarGeometry {
   w: number;
   startTick: number;
   durTicks: number;
+  sysIdx: number;
+}
+
+export interface ScoreSystem {
+  sysIdx: number;
+  startBar: number;
+  endBar: number;
+  bars: BarGeometry[];
+  scoreW: number;
+  viewW: number;
+  viewH: number;
+  startTick: number;
+  endTick: number;
 }
 
 export interface RenderedNotePos {
@@ -79,39 +95,126 @@ export interface RenderedNotePos {
   trackKey: string;
   x: number;
   y: number;
+  sysIdx: number;
 }
 
 export let renderedNotes: RenderedNotePos[] = [];
 
+// Lightweight state-diff tracker so we only animate genuine add/remove changes
+let lastKnownContainerW = 1080;
+let prevTrackKeysForAnim: string[] | null = null;
+let prevBarCountForAnim: number | null = null;
+let prevSysCountForAnim: number | null = null;
+let newlyAddedTrackKeys = new Set<string>();
+let newlyAddedBarStart = -1;
+let newlyAddedSysStart = -1;
+let animClearTimer: number | null = null;
+
+export function markTrackAddedForAnim(key: string): void {
+  newlyAddedTrackKeys.add(key);
+}
+
+export function getNewlyAddedTrackKeys(): Set<string> {
+  return newlyAddedTrackKeys;
+}
+
+export function getNewlyAddedBarStart(): number {
+  return newlyAddedBarStart;
+}
+
+export function getNewlyAddedSysStart(): number {
+  return newlyAddedSysStart;
+}
+
+export function getAvailableBarsWidth(): number {
+  if (typeof document !== 'undefined') {
+    const scroller = document.getElementById('score-scroll');
+    if (scroller && scroller.clientWidth > 120) {
+      lastKnownContainerW = scroller.clientWidth;
+    }
+  }
+  // Subtract horizontal padding (20px), border (2px), left headers (184px), clef/key/time (88px), right pad (14px)
+  return Math.max(160, lastKnownContainerW - 22 - HEADER_COL_W - SCORE_LEFT - 14);
+}
+
 export function getScoreBarGeometries(): BarGeometry[] {
+  const systems = getScoreSystems();
+  return systems.flatMap((sys) => sys.bars);
+}
+
+export function getScoreSystems(): ScoreSystem[] {
   const totalBars = getTotalBars(state);
   const baseBarW = Math.max(110, Math.min(280, state.scoreZoom || 204));
-  const out: BarGeometry[] = [];
-  let x = SCORE_LEFT;
+  const usableW = getAvailableBarsWidth();
+  const tracks = getAllTracks(state);
+  const viewH = Math.max(148, STAFF_PAD_TOP + Math.max(1, tracks.length) * ROW_STRIDE + 8);
+
+  const rawBars: Array<{ bar: number; w: number; startTick: number; durTicks: number }> = [];
   let startTick = 0;
   for (let b = 0; b < totalBars; b++) {
     const durTicks = getBarDurationTicks(b, state);
     const w = getBarLayoutWidthPx(b, baseBarW, state);
-    out.push({ bar: b, x, w, startTick, durTicks });
-    x += w;
+    rawBars.push({ bar: b, w, startTick, durTicks });
     startTick += durTicks;
   }
-  return out;
+
+  const systems: ScoreSystem[] = [];
+  let current: typeof rawBars = [];
+  let usedW = 0;
+
+  const flush = () => {
+    if (!current.length) return;
+    const sysIdx = systems.length;
+    let x = SCORE_LEFT;
+    const bars: BarGeometry[] = current.map((rb) => {
+      const bg: BarGeometry = { bar: rb.bar, x, w: rb.w, startTick: rb.startTick, durTicks: rb.durTicks, sysIdx };
+      x += rb.w;
+      return bg;
+    });
+    const scoreW = bars.reduce((sum, b) => sum + b.w, 0);
+    systems.push({
+      sysIdx,
+      startBar: bars[0].bar,
+      endBar: bars[bars.length - 1].bar,
+      bars,
+      scoreW,
+      viewW: SCORE_LEFT + scoreW + 14,
+      viewH,
+      startTick: bars[0].startTick,
+      endTick: bars[bars.length - 1].startTick + bars[bars.length - 1].durTicks,
+    });
+    current = [];
+    usedW = 0;
+  };
+
+  for (const rb of rawBars) {
+    if (current.length > 0 && usedW + rb.w > usableW) {
+      flush();
+    }
+    current.push(rb);
+    usedW += rb.w;
+  }
+  flush();
+
+  return systems;
 }
 
 export function getScoreLayout() {
-  const bars = getScoreBarGeometries();
+  const systems = getScoreSystems();
+  const bars = systems.flatMap((s) => s.bars);
   const totalBars = bars.length;
   const totalTicks = bars.reduce((s, b) => s + b.durTicks, 0);
-  const scoreW = bars.reduce((s, b) => s + b.w, 0);
   const tracks = getAllTracks(state);
+  const viewH = systems[0]?.viewH ?? Math.max(148, STAFF_PAD_TOP + Math.max(1, tracks.length) * ROW_STRIDE + 8);
+  const maxViewW = systems.reduce((m, s) => Math.max(m, s.viewW), SCORE_LEFT + 220);
   return {
+    systems,
     bars,
     totalBars,
     totalTicks,
-    scoreW,
-    viewW: SCORE_LEFT + scoreW + 20,
-    viewH: Math.max(428, STAFF_PAD_TOP + tracks.length * ROW_STRIDE + 8),
+    scoreW: maxViewW - SCORE_LEFT - 14,
+    viewW: maxViewW,
+    viewH,
     tracks,
   };
 }
@@ -137,7 +240,7 @@ export function tickForXInLayout(x: number, bars: BarGeometry[]): number {
   for (const bg of bars) {
     if (x >= bg.x && x < bg.x + bg.w) return bg.startTick + ((x - bg.x) / Math.max(1, bg.w)) * bg.durTicks;
   }
-  if (x < bars[0].x) return 0;
+  if (x < bars[0].x) return bars[0].startTick;
   const last = bars[bars.length - 1];
   return last.startTick + last.durTicks - 60;
 }
@@ -165,502 +268,624 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
   return midiToName(midi, pref ? pref === 'flat' : scale.preferFlats).replace(/-?\d+$/, '').replace('#', '♯').replace('b', '♭');
 }
 
-function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarGeometry[]): string {
-  const key = getTrackKey(track);
-  const clef = getTrackClef(track);
-  const baseColor = getTrackColor(track);
-  const inst = getTrackInstrument(key);
-  const transOff = getScoreTranspositionOffset(inst, state.concertPitch);
-  const ref = getClefRefStep(clef);
+  function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: ScoreSystem): string {
+    const { bars, sysIdx } = sys;
+    const key = getTrackKey(track);
+    const clef = getTrackClef(track);
+    const baseColor = getTrackColor(track);
+    const inst = getTrackInstrument(key);
+    const transOff = getScoreTranspositionOffset(inst, state.concertPitch);
+    const ref = getClefRefStep(clef);
 
-  if (!track.notes.length) {
-    const midX = SCORE_LEFT + Math.min(360, bars.reduce((s, b) => s + b.w, 0) / 2);
-    return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click to add ${track.name.toLowerCase()} notes</text>`;
-  }
-
-  const parts: string[] = [];
-  const noteCoords = new Map<string, { x: number; y: number; stemUp: boolean }>();
-
-  bars.forEach((bg) => {
-    const barStart = bg.startTick;
-    const barEnd = bg.startTick + bg.durTicks;
-    const barKey = getBarKeyMode(bg.bar, state);
-    const barTs = getBarTimeSig(bg.bar, state);
-    const barBeatTicks = getTimeSigBeatTicks(barTs);
-    const beamGroupTicks = getBeamGroupTicks(barTs);
-    const barChords = state.chords
-      .filter((c) => c.bar === bg.bar)
-      .sort((a, b) => (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
-    const chordAtTick = (t: number) => {
-      const local = t - barStart;
-      let chosen = barChords[0];
-      for (const ch of barChords) {
-        if ((ch.beatOffsetTicks ?? 0) <= local) chosen = ch;
+      const sysNotes = track.notes.filter((n) => n.startTick >= sys.startTick && n.startTick < sys.endTick);
+      if (!sysNotes.length && sysIdx === 0 && !track.notes.length) {
+        const midX = SCORE_LEFT + Math.min(360, sys.scoreW / 2);
+        return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click to add ${track.name.toLowerCase()} notes</text>`;
       }
-      return chosen;
-    };
-    const barAlts = new Map<number, number>();
-    const xForBarTick = (t: number) => xForTickInBar(t, bg);
 
-    const barNotes = track.notes
-      .filter((n) => n.startTick >= barStart && n.startTick < barEnd)
-      .sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+      const parts: string[] = [];
+      const noteCoords = new Map<string, { x: number; y: number; stemUp: boolean }>();
 
-    // Render safety-net rest glyphs for leading/interior gaps only when the voice fits cleanly inside the bar
-    const activeVoices = new Set<1 | 2>(barNotes.map((n) => (n.voice ?? 1) as 1 | 2));
-    activeVoices.forEach((voice) => {
-      const vNotes = barNotes.filter((n) => (n.voice ?? 1) === voice);
-      let cursor = barStart;
-      const gaps: Array<{ start: number; dur: number }> = [];
-      let validBar = true;
-      for (let i = 0; i < vNotes.length; ) {
-        const tick = vNotes[i].startTick;
-        let maxEnd = tick + vNotes[i].durationTicks;
-        let j = i + 1;
-        while (j < vNotes.length && vNotes[j].startTick === tick) {
-          maxEnd = Math.max(maxEnd, tick + vNotes[j].durationTicks);
-          j++;
+      bars.forEach((bg) => {
+        const barStart = bg.startTick;
+        const barEnd = bg.startTick + bg.durTicks;
+        const barKey = getBarKeyMode(bg.bar, state);
+        const barTs = getBarTimeSig(bg.bar, state);
+        const barBeatTicks = getTimeSigBeatTicks(barTs);
+        const beamGroupTicks = getBeamGroupTicks(barTs);
+        const barChords = state.chords
+          .filter((c) => c.bar === bg.bar)
+          .sort((a, b) => (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
+        const chordAtTick = (t: number) => {
+          const local = t - barStart;
+          let chosen = barChords[0];
+          for (const ch of barChords) {
+            if ((ch.beatOffsetTicks ?? 0) <= local) chosen = ch;
+          }
+          return chosen;
+        };
+        const barAlts = new Map<number, number>();
+        const xForBarTick = (t: number) => xForTickInBar(t, bg);
+
+        const barNotes = sysNotes
+          .filter((n) => n.startTick >= barStart && n.startTick < barEnd)
+          .sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+
+        // Render safety-net rest glyphs for leading/interior gaps only when the voice fits cleanly inside the bar
+        const activeVoices = new Set<1 | 2>(barNotes.map((n) => (n.voice ?? 1) as 1 | 2));
+        activeVoices.forEach((voice) => {
+          const vNotes = barNotes.filter((n) => (n.voice ?? 1) === voice);
+          let cursor = barStart;
+          const gaps: Array<{ start: number; dur: number }> = [];
+          let validBar = true;
+          for (let i = 0; i < vNotes.length;) {
+            const tick = vNotes[i].startTick;
+            let maxEnd = tick + vNotes[i].durationTicks;
+            let j = i + 1;
+            while (j < vNotes.length && vNotes[j].startTick === tick) {
+              maxEnd = Math.max(maxEnd, tick + vNotes[j].durationTicks);
+              j++;
+            }
+            if (tick < cursor || maxEnd > barEnd) { validBar = false; break; }
+            if (tick > cursor) gaps.push({ start: cursor, dur: tick - cursor });
+            cursor = maxEnd;
+            i = j;
+          }
+          if (!validBar) return;
+          for (const gap of gaps) {
+            let rt = gap.start;
+            for (const dur of splitDurationIntoRestTicks(gap.dur)) {
+              parts.push(`<g opacity="0.72">${drawRestGlyph(xForBarTick(rt), staffTop, dur, '#8C8880')}</g>`);
+              rt += dur;
+            }
+          }
+        });
+
+        if (key === 'harmony') {
+          const byTick = new Map<number, NoteEvent[]>();
+          barNotes.forEach((n) => {
+            const list = byTick.get(n.startTick) ?? [];
+            list.push(n);
+            byTick.set(n.startTick, list);
+          });
+          byTick.forEach((group, tick) => {
+            const baseX = xForBarTick(tick);
+            let prevStep = -999;
+            let prevShifted = false;
+            let chordMinY = Infinity;
+            let chordMaxY = -Infinity;
+            let chordCls: ReturnType<typeof classifyDurationTicks> | null = null;
+            group.forEach((n) => {
+              if (n.isRest) {
+                parts.push(drawRestGlyph(baseX, staffTop, n.durationTicks, baseColor));
+                renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18, sysIdx });
+                parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${baseX}" cy="${staffTop + 18}" r="8" fill="transparent" />`);
+                return;
+              }
+              const spelled = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
+              const shifted = spelled.diatonicStep - prevStep === 1 && !prevShifted;
+              const x = shifted ? baseX + 9.2 : baseX;
+              const y = staffTop + 36 - (spelled.diatonicStep - ref) * STEP_PX;
+              chordMinY = Math.min(chordMinY, y);
+              chordMaxY = Math.max(chordMaxY, y);
+              renderedNotes.push({ id: n.id, trackKey: key, x, y, sysIdx });
+              noteCoords.set(n.id, { x, y, stemUp: y >= staffTop + 18 });
+              parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
+              if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
+              else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
+              const acc = accidentalGlyph(spelled.accidental);
+              if (acc) parts.push(`<text x="${baseX - 13.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
+              const cls = classifyDurationTicks(n.durationTicks);
+              if (!chordCls) chordCls = cls;
+              const hollow = cls.type === 'whole' || cls.type === 'half';
+              const rx = cls.type === 'whole' ? 5.4 : cls.type === 'half' ? 5.0 : 4.6;
+              const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
+              const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
+              parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : baseColor}" stroke="${baseColor}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
+              if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${baseColor}" pointer-events="none"/>`);
+              parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8" fill="transparent" />`);
+              prevStep = spelled.diatonicStep;
+              prevShifted = shifted;
+            });
+            if (chordCls && (chordCls as ReturnType<typeof classifyDurationTicks>).type !== 'whole' && Number.isFinite(chordMinY)) {
+              const avgChordY = (chordMinY + chordMaxY) / 2;
+              const stemUp = avgChordY >= staffTop + 18;
+              const sx = stemUp ? baseX + 4.5 : baseX - 4.5;
+              const sy1 = stemUp ? chordMaxY : chordMinY;
+              const sy2 = stemUp ? chordMinY - 18 : chordMaxY + 18;
+              parts.push(`<line x1="${sx}" y1="${sy1}" x2="${sx}" y2="${sy2}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
+            }
+            if (showNoteNames) {
+              const pitched = group.filter((g) => !g.isRest);
+              if (pitched.length) {
+                parts.push(`<text x="${baseX + 18}" y="${staffTop + 21}" font-family="IBM Plex Mono, monospace" font-size="7.8" fill="#C9A25B" opacity="0.9" pointer-events="none">${pitched.map((n) => shortPitchLetter(n.pitchMidi + transOff, barKey, n.preferredSpelling)).join('·')}</text>`);
+              }
+            }
+          });
+          return;
         }
-        if (tick < cursor || maxEnd > barEnd) { validBar = false; break; }
-        if (tick > cursor) gaps.push({ start: cursor, dur: tick - cursor });
-        cursor = maxEnd;
-        i = j;
-      }
-      if (!validBar) return;
-      for (const gap of gaps) {
-        let rt = gap.start;
-        for (const dur of splitDurationIntoRestTicks(gap.dur)) {
-          parts.push(`<g opacity="0.72">${drawRestGlyph(xForBarTick(rt), staffTop, dur, '#8C8880')}</g>`);
-          rt += dur;
-        }
-      }
-    });
 
-    if (key === 'harmony') {
-      const byTick = new Map<number, NoteEvent[]>();
-      barNotes.forEach((n) => {
-        const list = byTick.get(n.startTick) ?? [];
-        list.push(n);
-        byTick.set(n.startTick, list);
-      });
-      byTick.forEach((group, tick) => {
-        const baseX = xForBarTick(tick);
-        let prevStep = -999;
-        let prevShifted = false;
-        let chordMinY = Infinity;
-        let chordMaxY = -Infinity;
-        let chordCls: ReturnType<typeof classifyDurationTicks> | null = null;
-        group.forEach((n) => {
+        const pitchedBarNotes = barNotes.filter((n) => !n.isRest);
+        const beamedIds = new Set<string>();
+        const beamedStemDir = new Map<string, boolean>();
+        let bi = 0;
+        while (bi < pitchedBarNotes.length) {
+          const n = pitchedBarNotes[bi];
+          const cls = classifyDurationTicks(n.durationTicks);
+          if (cls.type === 'eighth' || cls.type === '16th' || cls.type === '32nd') {
+            const beatGrp = Math.floor((n.startTick - barStart) / beamGroupTicks);
+            const grp = [n];
+            let bj = bi + 1;
+            while (bj < pitchedBarNotes.length) {
+              const cand = pitchedBarNotes[bj];
+              const prev = grp[grp.length - 1];
+              const cCls = classifyDurationTicks(cand.durationTicks);
+              const hasRestBetween = barNotes.some(
+                (rn) => rn.isRest && (rn.voice ?? 1) === (n.voice ?? 1) && rn.startTick >= prev.startTick + prev.durationTicks && rn.startTick < cand.startTick
+              );
+              if ((cCls.type === 'eighth' || cCls.type === '16th' || cCls.type === '32nd') &&
+                Math.floor((cand.startTick - barStart) / beamGroupTicks) === beatGrp &&
+                (cand.voice ?? 1) === (n.voice ?? 1) &&
+                !hasRestBetween &&
+                cand.startTick - prev.startTick <= beamGroupTicks) {
+                grp.push(cand);
+                bj++;
+              } else break;
+            }
+            if (grp.length >= 2) {
+              const items = grp.map((gn) => {
+                const sp = spellMidiForKey(gn.pitchMidi + transOff, barKey, { explicitAccidental: gn.accidental, preferredSpelling: gn.preferredSpelling });
+                const c = classifyDurationTicks(gn.durationTicks);
+                return { gn, x: xForBarTick(gn.startTick), y: staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX, beams: c.type === '32nd' ? 3 : c.type === '16th' ? 2 : 1 };
+              });
+              const avgY = items.reduce((s, it) => s + it.y, 0) / items.length;
+              const stemUp = grp[0].voice === 2 ? false : grp[0].voice === 1 && grp[0].voice !== undefined ? true : avgY >= staffTop + 18;
+              const beamY = stemUp ? Math.min(...items.map((it) => it.y)) - 20 : Math.max(...items.map((it) => it.y)) + 20;
+              items.forEach((it) => {
+                beamedIds.add(it.gn.id);
+                beamedStemDir.set(it.gn.id, stemUp);
+                const sx = stemUp ? it.x + 4.2 : it.x - 4.2;
+                parts.push(`<line x1="${sx}" y1="${it.y}" x2="${sx}" y2="${beamY}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
+              });
+              const fx = stemUp ? items[0].x + 4.2 : items[0].x - 4.2;
+              const lx = stemUp ? items[items.length - 1].x + 4.2 : items[items.length - 1].x - 4.2;
+              parts.push(`<line x1="${fx}" y1="${beamY}" x2="${lx}" y2="${beamY}" stroke="${baseColor}" stroke-width="2.8" pointer-events="none" />`);
+              const maxBeams = Math.max(...items.map((it) => it.beams));
+              if (maxBeams >= 2) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 4.5 : -4.5)}" x2="${lx}" y2="${beamY + (stemUp ? 4.5 : -4.5)}" stroke="${baseColor}" stroke-width="2.2" pointer-events="none" />`);
+              if (maxBeams >= 3) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 8.5 : -8.5)}" x2="${lx}" y2="${beamY + (stemUp ? 8.5 : -8.5)}" stroke="${baseColor}" stroke-width="1.9" pointer-events="none" />`);
+              if (grp.some((g) => g.tuplet)) {
+                const ty = stemUp ? beamY - 6 : beamY + 12;
+                const num = grp.find((g) => g.tuplet)?.tuplet?.actual ?? 3;
+                parts.push(`<line x1="${fx}" y1="${ty}" x2="${lx}" y2="${ty}" stroke="#A6A196" stroke-width="0.9" pointer-events="none"/><text x="${(fx + lx) / 2}" y="${ty - 2}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="600" fill="#E8E4DA" pointer-events="none">${num}</text>`);
+              }
+              bi = bj;
+              continue;
+            }
+          }
+          bi++;
+        }
+
+        barNotes.forEach((n) => {
+          const x = xForBarTick(n.startTick);
           if (n.isRest) {
-            parts.push(drawRestGlyph(baseX, staffTop, n.durationTicks, baseColor));
-            renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18 });
-            parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${baseX}" cy="${staffTop + 18}" r="8" fill="transparent" />`);
+            const ink = isNoteSelected(n.id) ? '#5A9BD4' : '#B8B3A8';
+            if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, staffTop + 18));
+            parts.push(drawRestGlyph(x, staffTop, n.durationTicks, ink));
+            renderedNotes.push({ id: n.id, trackKey: key, x, y: staffTop + 18, sysIdx });
+            parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${staffTop + 18}" r="8.5" fill="transparent" />`);
             return;
           }
-          const spelled = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
-          const shifted = spelled.diatonicStep - prevStep === 1 && !prevShifted;
-          const x = shifted ? baseX + 9.2 : baseX;
-          const y = staffTop + 36 - (spelled.diatonicStep - ref) * STEP_PX;
-          chordMinY = Math.min(chordMinY, y);
-          chordMaxY = Math.max(chordMaxY, y);
-          renderedNotes.push({ id: n.id, trackKey: key, x, y });
-          noteCoords.set(n.id, { x, y, stemUp: y >= staffTop + 18 });
+
+          const sp = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
+          const y = staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX;
+          renderedNotes.push({ id: n.id, trackKey: key, x, y, sysIdx });
           parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
+
+          const melClass = key === 'melody' && state.mentorOverlay
+            ? classifyMelodyNote(n, state.chords, barKey, true, {
+              barIdx: bg.bar,
+              chord: chordAtTick(n.startTick),
+              beatTicks: barBeatTicks,
+            })
+            : null;
+          const ink = melClass ? (melClass === 'chord' ? '#5A9BD4' : melClass === 'tension' ? '#E5A23A' : '#E8E4DA') : baseColor;
+          const cls = classifyDurationTicks(n.durationTicks);
+          const hollow = cls.type === 'whole' || cls.type === 'half';
+
           if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
           else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
-          const acc = accidentalGlyph(spelled.accidental);
-          if (acc) parts.push(`<text x="${baseX - 13.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
-          const cls = classifyDurationTicks(n.durationTicks);
-          if (!chordCls) chordCls = cls;
-          const hollow = cls.type === 'whole' || cls.type === 'half';
+          else if (melClass === 'tension') parts.push(`<circle cx="${x}" cy="${y}" r="6.8" fill="none" stroke="#E5A23A" stroke-width="1.2" stroke-dasharray="2 1.5" pointer-events="none" />`);
+
+          const acc = accidentalGlyph(sp.accidental);
+          if (acc) parts.push(`<text x="${x - (acc.length > 1 ? 15 : 11.5)}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${ink}" pointer-events="none">${acc}</text>`);
+          if (n.ornament === 'grace') {
+            parts.push(`<ellipse cx="${x - 8}" cy="${y + 3}" rx="2.7" ry="2" fill="${ink}" pointer-events="none"/><line x1="${x - 5.5}" y1="${y + 3}" x2="${x - 5.5}" y2="${y - 8}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/><line x1="${x - 9}" y1="${y - 3}" x2="${x - 3}" y2="${y - 6}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/>`);
+          } else if (n.ornament) {
+            parts.push(drawOrnament(x, staffTop, n.ornament, '#E5A23A'));
+          }
+
           const rx = cls.type === 'whole' ? 5.4 : cls.type === 'half' ? 5.0 : 4.6;
           const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
           const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
-          parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : baseColor}" stroke="${baseColor}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
-          if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${baseColor}" pointer-events="none"/>`);
-          parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8" fill="transparent" />`);
-          prevStep = spelled.diatonicStep;
-          prevShifted = shifted;
+          parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : ink}" stroke="${ink}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
+          if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${ink}" pointer-events="none"/>`);
+
+          const up = beamedStemDir.get(n.id) ?? (n.voice === 2 ? false : n.voice === 1 ? true : y >= staffTop + 18);
+          noteCoords.set(n.id, { x, y, stemUp: up });
+
+          if (cls.type !== 'whole' && !beamedIds.has(n.id)) {
+            const sx = up ? x + (hollow ? 4.6 : 4.2) : x - (hollow ? 4.6 : 4.2);
+            const sy2 = up ? y - 21 : y + 21;
+            parts.push(`<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${ink}" stroke-width="1.25" pointer-events="none" />`);
+            if (cls.type === 'eighth' || cls.type === '16th' || cls.type === '32nd') {
+              parts.push(`<path d="M${sx} ${sy2} q 7 ${up ? 4 : -4} 5 ${up ? 11 : -11}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />`);
+              if (cls.type === '16th' || cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 5 : -5)} q 7 ${up ? 4 : -4} 5 ${up ? 10 : -10}" fill="none" stroke="${ink}" stroke-width="1.45" stroke-linecap="round" pointer-events="none" />`);
+              if (cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 9.5 : -9.5)} q 7 ${up ? 4 : -4} 5 ${up ? 9 : -9}" fill="none" stroke="${ink}" stroke-width="1.3" stroke-linecap="round" pointer-events="none" />`);
+            }
+          }
+          if (n.tuplet && !beamedIds.has(n.id)) parts.push(`<text x="${x}" y="${up ? y - 24 : y + 29}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#E8E4DA" pointer-events="none">${n.tuplet.actual}</text>`);
+          parts.push(drawArticulations(x, y, up, n.articulations, ink));
+          if (showNoteNames) parts.push(drawNoteLabel(x, up ? y + 12 : y - 8, shortPitchLetter(n.pitchMidi + transOff, barKey, n.preferredSpelling), ink));
+          if (n.lyric) parts.push(`<text x="${x}" y="${staffTop + 56}" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-size="9.5" fill="#E8E4DA" pointer-events="none">${n.lyric}</text>`);
+          parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8.5" fill="transparent" />`);
         });
-        if (chordCls && (chordCls as ReturnType<typeof classifyDurationTicks>).type !== 'whole' && Number.isFinite(chordMinY)) {
-          const avgChordY = (chordMinY + chordMaxY) / 2;
-          const stemUp = avgChordY >= staffTop + 18;
-          const sx = stemUp ? baseX + 4.5 : baseX - 4.5;
-          const sy1 = stemUp ? chordMaxY : chordMinY;
-          const sy2 = stemUp ? chordMinY - 18 : chordMaxY + 18;
-          parts.push(`<line x1="${sx}" y1="${sy1}" x2="${sx}" y2="${sy2}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
-        }
-        if (showNoteNames) {
-          const pitched = group.filter((g) => !g.isRest);
-          if (pitched.length) {
-            parts.push(`<text x="${baseX + 18}" y="${staffTop + 21}" font-family="IBM Plex Mono, monospace" font-size="7.8" fill="#C9A25B" opacity="0.9" pointer-events="none">${pitched.map((n) => shortPitchLetter(n.pitchMidi + transOff, barKey, n.preferredSpelling)).join('·')}</text>`);
-          }
-        }
       });
-      return;
-    }
 
-    const pitchedBarNotes = barNotes.filter((n) => !n.isRest);
-    const beamedIds = new Set<string>();
-    const beamedStemDir = new Map<string, boolean>();
-    let bi = 0;
-    while (bi < pitchedBarNotes.length) {
-      const n = pitchedBarNotes[bi];
-      const cls = classifyDurationTicks(n.durationTicks);
-      if (cls.type === 'eighth' || cls.type === '16th' || cls.type === '32nd') {
-        const beatGrp = Math.floor((n.startTick - barStart) / beamGroupTicks);
-        const grp = [n];
-        let bj = bi + 1;
-        while (bj < pitchedBarNotes.length) {
-          const cand = pitchedBarNotes[bj];
-          const prev = grp[grp.length - 1];
-          const cCls = classifyDurationTicks(cand.durationTicks);
-          const hasRestBetween = barNotes.some(
-            (rn) => rn.isRest && (rn.voice ?? 1) === (n.voice ?? 1) && rn.startTick >= prev.startTick + prev.durationTicks && rn.startTick < cand.startTick
-          );
-          if ((cCls.type === 'eighth' || cCls.type === '16th' || cCls.type === '32nd') &&
-            Math.floor((cand.startTick - barStart) / beamGroupTicks) === beatGrp &&
-            (cand.voice ?? 1) === (n.voice ?? 1) &&
-            !hasRestBetween &&
-            cand.startTick - prev.startTick <= beamGroupTicks) {
-            grp.push(cand);
-            bj++;
-          } else break;
-        }
-        if (grp.length >= 2) {
-          const items = grp.map((gn) => {
-            const sp = spellMidiForKey(gn.pitchMidi + transOff, barKey, { explicitAccidental: gn.accidental, preferredSpelling: gn.preferredSpelling });
-            const c = classifyDurationTicks(gn.durationTicks);
-            return { gn, x: xForBarTick(gn.startTick), y: staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX, beams: c.type === '32nd' ? 3 : c.type === '16th' ? 2 : 1 };
-          });
-          const avgY = items.reduce((s, it) => s + it.y, 0) / items.length;
-          const stemUp = grp[0].voice === 2 ? false : grp[0].voice === 1 && grp[0].voice !== undefined ? true : avgY >= staffTop + 18;
-          const beamY = stemUp ? Math.min(...items.map((it) => it.y)) - 20 : Math.max(...items.map((it) => it.y)) + 20;
-          items.forEach((it) => {
-            beamedIds.add(it.gn.id);
-            beamedStemDir.set(it.gn.id, stemUp);
-            const sx = stemUp ? it.x + 4.2 : it.x - 4.2;
-            parts.push(`<line x1="${sx}" y1="${it.y}" x2="${sx}" y2="${beamY}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
-          });
-          const fx = stemUp ? items[0].x + 4.2 : items[0].x - 4.2;
-          const lx = stemUp ? items[items.length - 1].x + 4.2 : items[items.length - 1].x - 4.2;
-          parts.push(`<line x1="${fx}" y1="${beamY}" x2="${lx}" y2="${beamY}" stroke="${baseColor}" stroke-width="2.8" pointer-events="none" />`);
-          const maxBeams = Math.max(...items.map((it) => it.beams));
-          if (maxBeams >= 2) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 4.5 : -4.5)}" x2="${lx}" y2="${beamY + (stemUp ? 4.5 : -4.5)}" stroke="${baseColor}" stroke-width="2.2" pointer-events="none" />`);
-          if (maxBeams >= 3) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 8.5 : -8.5)}" x2="${lx}" y2="${beamY + (stemUp ? 8.5 : -8.5)}" stroke="${baseColor}" stroke-width="1.9" pointer-events="none" />`);
-          if (grp.some((g) => g.tuplet)) {
-            const ty = stemUp ? beamY - 6 : beamY + 12;
-            const num = grp.find((g) => g.tuplet)?.tuplet?.actual ?? 3;
-            parts.push(`<line x1="${fx}" y1="${ty}" x2="${lx}" y2="${ty}" stroke="#A6A196" stroke-width="0.9" pointer-events="none"/><text x="${(fx + lx) / 2}" y="${ty - 2}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="600" fill="#E8E4DA" pointer-events="none">${num}</text>`);
+      const sortedSys = [...sysNotes].filter((n) => !n.isRest).sort((a, b) => a.startTick - b.startTick);
+      const sortedAll = [...track.notes].filter((n) => !n.isRest).sort((a, b) => a.startTick - b.startTick);
+        const sysRightEdge = bars[bars.length - 1].x + bars[bars.length - 1].w - 2;
+
+        sortedSys.forEach((n) => {
+          const c1 = noteCoords.get(n.id);
+          if (!c1) return;
+          if (n.tied) {
+            const next = sortedAll.find((cand) => cand.id !== n.id && cand.pitchMidi === n.pitchMidi && cand.startTick >= n.startTick + n.durationTicks - 20);
+            const c2 = next ? noteCoords.get(next.id) : null;
+            const tx2 = c2 ? c2.x : Math.min(c1.x + 28, sysRightEdge);
+            const ty2 = c2 ? c2.y : c1.y;
+            const dir = c1.stemUp ? 1 : -1;
+            parts.push(`<path d="M${c1.x + 2} ${c1.y + dir * 4} Q ${(c1.x + tx2) / 2} ${Math.max(c1.y, ty2) + dir * 13} ${tx2 - 2} ${ty2 + dir * 4}" fill="none" stroke="#E8E4DA" stroke-width="1.4" pointer-events="none"/>`);
           }
-          bi = bj;
-          continue;
-        }
-      }
-      bi++;
-    }
+          if (n.slurStart) {
+            const endNote = sortedSys.find((cand) => cand.startTick > n.startTick && cand.slurEnd);
+            const c2 = endNote ? noteCoords.get(endNote.id) : null;
+            if (c2) {
+              const dir = c1.stemUp ? -1 : 1;
+              parts.push(`<path d="M${c1.x} ${c1.y + dir * 6} Q ${(c1.x + c2.x) / 2} ${(c1.y + c2.y) / 2 + dir * 16} ${c2.x} ${c2.y + dir * 6}" fill="none" stroke="#7CC4FA" stroke-width="1.35" opacity="0.88" pointer-events="none"/>`);
+            }
+          }
+        });
 
-    barNotes.forEach((n) => {
-      const x = xForBarTick(n.startTick);
-      if (n.isRest) {
-        const ink = isNoteSelected(n.id) ? '#5A9BD4' : '#B8B3A8';
-        if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, staffTop + 18));
-        parts.push(drawRestGlyph(x, staffTop, n.durationTicks, ink));
-        renderedNotes.push({ id: n.id, trackKey: key, x, y: staffTop + 18 });
-        parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${staffTop + 18}" r="8.5" fill="transparent" />`);
-        return;
-      }
+        (state.dynamics ?? [])
+          .filter((d) => (d.trackKey === key || (d.trackKey === 'all' && key === 'melody')) && d.bar >= sys.startBar && d.bar <= sys.endBar)
+          .forEach((d) => {
+            const bg = bars.find((x) => x.bar === d.bar);
+            if (!bg) return;
+            const dx = bg.x + 14 + ((d.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
+            parts.push(`<text x="${dx}" y="${staffTop + 49}" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="700" font-size="11.5" fill="#E5A23A" pointer-events="none">${d.level}</text>`);
+          });
 
-      const sp = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
-      const y = staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX;
-      renderedNotes.push({ id: n.id, trackKey: key, x, y });
-      parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
+        (state.hairpins ?? [])
+          .filter((h) => h.trackKey === key || (h.trackKey === 'all' && key === 'melody'))
+          .forEach((h) => {
+            if (h.endBar < sys.startBar || h.startBar > sys.endBar) return;
+            const b1 = bars.find((x) => x.bar === Math.max(sys.startBar, h.startBar));
+            const b2 = bars.find((x) => x.bar === Math.min(sys.endBar, h.endBar));
+            if (!b1 || !b2) return;
+            const hx1 = h.startBar < sys.startBar ? b1.x + 6 : b1.x + 12 + ((h.startBeat * PPQ) / Math.max(1, b1.durTicks)) * Math.max(40, b1.w - 20);
+            const hx2 = h.endBar > sys.endBar ? b2.x + b2.w - 6 : b2.x + 12 + ((h.endBeat * PPQ) / Math.max(1, b2.durTicks)) * Math.max(40, b2.w - 20);
+            const hy = staffTop + 47;
+            parts.push(h.type === 'crescendo'
+              ? `<path d="M${hx1} ${hy} L${hx2} ${hy - 4.5} M${hx1} ${hy} L${hx2} ${hy + 4.5}" fill="none" stroke="#E5A23A" stroke-width="1.2" pointer-events="none"/>`
+              : `<path d="M${hx1} ${hy - 4.5} L${hx2} ${hy} M${hx1} ${hy + 4.5} L${hx2} ${hy}" fill="none" stroke="#E5A23A" stroke-width="1.2" pointer-events="none"/>`);
+          });
 
-      const melClass = key === 'melody' && state.mentorOverlay
-        ? classifyMelodyNote(n, state.chords, barKey, true, {
-          barIdx: bg.bar,
-          chord: chordAtTick(n.startTick),
-          beatTicks: barBeatTicks,
-        })
-        : null;
-      const ink = melClass ? (melClass === 'chord' ? '#5A9BD4' : melClass === 'tension' ? '#E5A23A' : '#E8E4DA') : baseColor;
-      const cls = classifyDurationTicks(n.durationTicks);
-      const hollow = cls.type === 'whole' || cls.type === 'half';
-
-      if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
-      else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
-      else if (melClass === 'tension') parts.push(`<circle cx="${x}" cy="${y}" r="6.8" fill="none" stroke="#E5A23A" stroke-width="1.2" stroke-dasharray="2 1.5" pointer-events="none" />`);
-
-      const acc = accidentalGlyph(sp.accidental);
-      if (acc) parts.push(`<text x="${x - (acc.length > 1 ? 15 : 11.5)}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${ink}" pointer-events="none">${acc}</text>`);
-      if (n.ornament === 'grace') {
-        parts.push(`<ellipse cx="${x - 8}" cy="${y + 3}" rx="2.7" ry="2" fill="${ink}" pointer-events="none"/><line x1="${x - 5.5}" y1="${y + 3}" x2="${x - 5.5}" y2="${y - 8}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/><line x1="${x - 9}" y1="${y - 3}" x2="${x - 3}" y2="${y - 6}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/>`);
-      } else if (n.ornament) {
-        parts.push(drawOrnament(x, staffTop, n.ornament, '#E5A23A'));
+        return parts.join('');
       }
 
-      const rx = cls.type === 'whole' ? 5.4 : cls.type === 'half' ? 5.0 : 4.6;
-      const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
-      const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
-      parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : ink}" stroke="${ink}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
-      if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${ink}" pointer-events="none"/>`);
+            function drawRhythmStaffNotes(track: Track, staffTop: number, sys: ScoreSystem): string {
+              const { bars, sysIdx } = sys;
+              const sysNotes = track.notes.filter((n) => n.startTick >= sys.startTick && n.startTick < sys.endTick);
+              if (!sysNotes.length && sysIdx === 0 && !track.notes.length) {
+                const midX = SCORE_LEFT + Math.min(360, sys.scoreW / 2);
+                return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click here (or Drum Beats below) to add drum hits</text>`;
+              }
+              const offsetDelta = staffTop - 320;
+              const parts: string[] = [];
+                sysNotes.forEach((n) => {
+                  const row = DRUM_ROWS.find((r) => r.midi === n.pitchMidi);
+                  if (!row) return;
+                  const x = xForTickInLayout(n.startTick, bars) + 6;
+                  const y = row.staffY + offsetDelta;
+                  renderedNotes.push({ id: n.id, trackKey: 'rhythm', x, y, sysIdx });
+                  if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
+                  const ink = n.isGhostNote ? '#807C74' : '#E8E4DA';
+                  parts.push(row.head === 'x'
+                    ? `<path d="M${x - 3} ${y - 3} L${x + 3} ${y + 3} M${x + 3} ${y - 3} L${x - 3} ${y + 3}" stroke="${ink}" stroke-width="1.3" pointer-events="none" />`
+                    : `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="2.8" fill="${ink}" pointer-events="none" />`);
+                  parts.push(`<line x1="${x + 3.4}" y1="${y}" x2="${x + 3.4}" y2="${y - 13}" stroke="${ink}" stroke-width="1" pointer-events="none" />`);
+                  parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="rhythm" cx="${x}" cy="${y}" r="7.5" fill="transparent" />`);
+                });
+                return parts.join('');
+              }
 
-      const up = beamedStemDir.get(n.id) ?? (n.voice === 2 ? false : n.voice === 1 ? true : y >= staffTop + 18);
-      noteCoords.set(n.id, { x, y, stemUp: up });
+                function renderSystemSvgMarkup(sys: ScoreSystem, tracks: Track[], totalBars: number): string {
+                  const { bars, scoreW, viewH, sysIdx } = sys;
+                  const p: string[] = [];
 
-      if (cls.type !== 'whole' && !beamedIds.has(n.id)) {
-        const sx = up ? x + (hollow ? 4.6 : 4.2) : x - (hollow ? 4.6 : 4.2);
-        const sy2 = up ? y - 21 : y + 21;
-        parts.push(`<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${ink}" stroke-width="1.25" pointer-events="none" />`);
-        if (cls.type === 'eighth' || cls.type === '16th' || cls.type === '32nd') {
-          parts.push(`<path d="M${sx} ${sy2} q 7 ${up ? 4 : -4} 5 ${up ? 11 : -11}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />`);
-          if (cls.type === '16th' || cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 5 : -5)} q 7 ${up ? 4 : -4} 5 ${up ? 10 : -10}" fill="none" stroke="${ink}" stroke-width="1.45" stroke-linecap="round" pointer-events="none" />`);
-          if (cls.type === '32nd') parts.push(`<path d="M${sx} ${sy2 + (up ? 9.5 : -9.5)} q 7 ${up ? 4 : -4} 5 ${up ? 9 : -9}" fill="none" stroke="${ink}" stroke-width="1.3" stroke-linecap="round" pointer-events="none" />`);
-        }
-      }
-      if (n.tuplet && !beamedIds.has(n.id)) parts.push(`<text x="${x}" y="${up ? y - 24 : y + 29}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#E8E4DA" pointer-events="none">${n.tuplet.actual}</text>`);
-      parts.push(drawArticulations(x, y, up, n.articulations, ink));
-      if (showNoteNames) parts.push(drawNoteLabel(x, up ? y + 12 : y - 8, shortPitchLetter(n.pitchMidi + transOff, barKey, n.preferredSpelling), ink));
-      if (n.lyric) parts.push(`<text x="${x}" y="${staffTop + 56}" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-size="9.5" fill="#E8E4DA" pointer-events="none">${n.lyric}</text>`);
-      parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8.5" fill="transparent" />`);
-    });
-  });
+                  if (state.loopEnabled) {
+                    const lr = getLoopRange(state);
+                      const lStart = Math.max(sys.startBar, lr.startBar);
+                      const lEnd = Math.min(sys.endBar, lr.endBar);
+                      if (lStart <= lEnd) {
+                        const lb = bars.find((x) => x.bar === lStart);
+                        const rb = bars.find((x) => x.bar === lEnd);
+                        if (lb && rb) {
+                          const lw = rb.x + rb.w - lb.x;
+                          p.push(`<rect x="${lb.x}" y="2" width="${lw}" height="${viewH - 4}" fill="rgba(79,168,139,0.06)" />`);
+                          p.push(`<line x1="${lb.x}" y1="3" x2="${lb.x + lw}" y2="3" stroke="#4FA88B" stroke-width="2.5" />`);
+                        }
+                      }
+                    }
 
-  const sortedAll = [...track.notes].filter((n) => !n.isRest).sort((a, b) => a.startTick - b.startTick);
-  sortedAll.forEach((n) => {
-    const c1 = noteCoords.get(n.id);
-    if (!c1) return;
-    if (n.tied) {
-      const next = sortedAll.find((cand) => cand.id !== n.id && cand.pitchMidi === n.pitchMidi && cand.startTick >= n.startTick + n.durationTicks - 20);
-      const c2 = next ? noteCoords.get(next.id) : null;
-      const tx2 = c2 ? c2.x : Math.min(c1.x + 28, bars[bars.length - 1].x + bars[bars.length - 1].w - 4);
-      const ty2 = c2 ? c2.y : c1.y;
-      const dir = c1.stemUp ? 1 : -1;
-      parts.push(`<path d="M${c1.x + 2} ${c1.y + dir * 4} Q ${(c1.x + tx2) / 2} ${Math.max(c1.y, ty2) + dir * 13} ${tx2 - 2} ${ty2 + dir * 4}" fill="none" stroke="#E8E4DA" stroke-width="1.4" pointer-events="none"/>`);
-    }
-    if (n.slurStart) {
-      const endNote = sortedAll.find((cand) => cand.startTick > n.startTick && cand.slurEnd);
-      const c2 = endNote ? noteCoords.get(endNote.id) : null;
-      if (c2) {
-        const dir = c1.stemUp ? -1 : 1;
-        parts.push(`<path d="M${c1.x} ${c1.y + dir * 6} Q ${(c1.x + c2.x) / 2} ${(c1.y + c2.y) / 2 + dir * 16} ${c2.x} ${c2.y + dir * 6}" fill="none" stroke="#7CC4FA" stroke-width="1.35" opacity="0.88" pointer-events="none"/>`);
-      }
-    }
-  });
+                    const selRange = getSelectedBarRange();
+                    if (selRange) {
+                        const sStart = Math.max(sys.startBar, Math.min(totalBars - 1, selRange.start));
+                        const sEnd = Math.min(sys.endBar, Math.min(totalBars - 1, selRange.end));
+                        if (sStart <= sEnd) {
+                          const sb = bars.find((x) => x.bar === sStart);
+                          const eb = bars.find((x) => x.bar === sEnd);
+                          if (sb && eb) {
+                            const sx = sb.x;
+                            const sw = eb.x + eb.w - sb.x;
+                            p.push(`<rect x="${sx}" y="2" width="${sw}" height="${viewH - 4}" fill="rgba(90,155,212,0.09)" pointer-events="none" />`);
+                            if (selRange.start >= sys.startBar) p.push(`<line x1="${sx}" y1="2" x2="${sx}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+                            if (selRange.end <= sys.endBar) p.push(`<line x1="${sx + sw}" y1="2" x2="${sx + sw}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+                          }
+                        }
+                      } else {
+                        const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
+                        const hlBg = bars.find((x) => x.bar === hlBar);
+                        if (hlBg) p.push(`<rect x="${hlBg.x}" y="8" width="${hlBg.w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" pointer-events="none" />`);
+                      }
 
-  (state.dynamics ?? [])
-    .filter((d) => d.trackKey === key || (d.trackKey === 'all' && key === 'melody'))
-    .forEach((d) => {
-      const bg = bars[d.bar];
-      if (!bg) return;
-      const dx = bg.x + 14 + ((d.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
-      parts.push(`<text x="${dx}" y="${staffTop + 49}" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="700" font-size="11.5" fill="#E5A23A" pointer-events="none">${d.level}</text>`);
-    });
+                      // Highlight pulse for newly added bars
+                      if (newlyAddedBarStart >= 0) {
+                        bars.forEach((bg) => {
+                          if (bg.bar >= newlyAddedBarStart) {
+                            p.push(`<rect class="anim-bar-svg-flash" x="${bg.x}" y="2" width="${bg.w}" height="${viewH - 4}" fill="rgba(79,168,139,0.22)" pointer-events="none" />`);
+                          }
+                        });
+                      }
 
-  (state.hairpins ?? [])
-    .filter((h) => h.trackKey === key || (h.trackKey === 'all' && key === 'melody'))
-    .forEach((h) => {
-      const b1 = bars[h.startBar], b2 = bars[h.endBar];
-      if (!b1 || !b2) return;
-      const hx1 = b1.x + 12 + ((h.startBeat * PPQ) / Math.max(1, b1.durTicks)) * Math.max(40, b1.w - 20);
-      const hx2 = b2.x + 12 + ((h.endBeat * PPQ) / Math.max(1, b2.durTicks)) * Math.max(40, b2.w - 20);
-      const hy = staffTop + 47;
-      parts.push(h.type === 'crescendo'
-        ? `<path d="M${hx1} ${hy} L${hx2} ${hy - 4.5} M${hx1} ${hy} L${hx2} ${hy + 4.5}" fill="none" stroke="#E5A23A" stroke-width="1.2" pointer-events="none"/>`
-        : `<path d="M${hx1} ${hy - 4.5} L${hx2} ${hy} M${hx1} ${hy + 4.5} L${hx2} ${hy}" fill="none" stroke="#E5A23A" stroke-width="1.2" pointer-events="none"/>`);
-    });
+                      p.push(`<rect class="svg-hover-lane" x="${SCORE_LEFT}" y="12" width="${scoreW}" height="90" fill="#FFFFFF" opacity="0" pointer-events="none" />`);
 
-  return parts.join('');
-}
+                      bars.forEach((bg) => {
+                        const b = bg.bar;
+                        const beatTicks = getTimeSigBeatTicks(getBarTimeSig(b, state));
+                        const metrics = getBarChangeHeaderMetrics(b, state);
+                        p.push(`<text x="${bg.x + 5}" y="15" font-family="IBM Plex Mono, monospace" font-size="8.6" fill="#8C8880">${b + 1}</text>`);
+                        if (b === 0 || state.tempoChanges?.[b]) {
+                          const tc = state.tempoChanges?.[b];
+                          const lbl = tc?.ramp === 'rit' ? 'rit.' : tc?.ramp === 'accel' ? 'accel.' : (tc?.label ?? '');
+                          p.push(`<text x="${bg.x + 22}" y="15" font-family="Newsreader, Georgia, serif" font-size="9.5" font-style="italic" font-weight="600" fill="#E8E4DA">♩=${getBarTempo(b, state)}${lbl ? ' ' + lbl : ''}</text>`);
+                        }
 
-function drawRhythmStaffNotes(track: Track, staffTop: number, bars: BarGeometry[]): string {
-  if (!track.notes.length) {
-    const midX = SCORE_LEFT + Math.min(360, bars.reduce((s, b) => s + b.w, 0) / 2);
-    return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click here (or Drum Beats below) to add drum hits</text>`;
-  }
-  const offsetDelta = staffTop - 320;
-  const parts: string[] = [];
-  track.notes.forEach((n) => {
-    const row = DRUM_ROWS.find((r) => r.midi === n.pitchMidi);
-    if (!row) return;
-    const x = xForTickInLayout(n.startTick, bars) + 6;
-    const y = row.staffY + offsetDelta;
-    renderedNotes.push({ id: n.id, trackKey: 'rhythm', x, y });
-    if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
-    const ink = n.isGhostNote ? '#807C74' : '#E8E4DA';
-    parts.push(row.head === 'x'
-      ? `<path d="M${x - 3} ${y - 3} L${x + 3} ${y + 3} M${x + 3} ${y - 3} L${x - 3} ${y + 3}" stroke="${ink}" stroke-width="1.3" pointer-events="none" />`
-      : `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="2.8" fill="${ink}" pointer-events="none" />`);
-    parts.push(`<line x1="${x + 3.4}" y1="${y}" x2="${x + 3.4}" y2="${y - 13}" stroke="${ink}" stroke-width="1" pointer-events="none" />`);
-    parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="rhythm" cx="${x}" cy="${y}" r="7.5" fill="transparent" />`);
-  });
-  return parts.join('');
-}
+                        let badgeX = bg.x + (b === 0 || state.tempoChanges?.[b] ? 64 : 20);
+                          if (metrics.hasKeyChange && b > 0) {
+                            const kLbl = formatKeyShort(metrics.currKey);
+                            const kw = Math.max(30, kLbl.length * 5.6 + 10);
+                            p.push(`<rect x="${badgeX}" y="5" width="${kw}" height="13" rx="2.5" fill="rgba(240,169,67,0.22)" stroke="#F0A943" stroke-width="0.9" pointer-events="none"/>`);
+                            p.push(`<text x="${badgeX + kw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#FFD17A" pointer-events="none">${kLbl}</text>`);
+                            badgeX += kw + 3;
+                          }
+                            if (metrics.hasTimeChange && b > 0) {
+                              const tLbl = formatTimeSig(getBarTimeSig(b, state));
+                              const tw = Math.max(24, tLbl.length * 5.8 + 8);
+                              p.push(`<rect x="${badgeX}" y="5" width="${tw}" height="13" rx="2.5" fill="rgba(90,155,212,0.22)" stroke="#5A9BD4" stroke-width="0.9" pointer-events="none"/>`);
+                              p.push(`<text x="${badgeX + tw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#9ED1FF" pointer-events="none">${tLbl}</text>`);
+                            }
 
-export function renderScoreSVG(): void {
-  const svg = document.getElementById('score-svg');
-  if (!(svg instanceof SVGSVGElement)) return;
-  const { bars, totalBars, scoreW, viewW, viewH, tracks } = getScoreLayout();
-  svg.setAttribute('viewBox', `0 0 ${viewW} ${viewH}`);
-  svg.style.width = `${viewW}px`;
-  svg.style.height = `${viewH}px`;
-  renderedNotes = [];
-  const p: string[] = [];
+                            const volta = state.voltas?.[b];
+                            if (volta) {
+                              p.push(`<path d="M${bg.x + 2} 28 L${bg.x + 2} 20 L${bg.x + bg.w - 2} 20" fill="none" stroke="#E5A23A" stroke-width="1.3"/>`);
+                              p.push(`<text x="${bg.x + 6}" y="29" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="700" fill="#E5A23A">${volta}.</text>`);
+                            }
+                            const nav = state.navMarkers?.[b];
+                            if (nav) {
+                              const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
+                              p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
+                            }
+                            for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
+                              const bx = xForTickInBar(bg.startTick + bt, bg);
+                              p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
+                            }
+                          });
 
-  if (state.loopEnabled) {
-    const lr = getLoopRange(state);
-    const lb = bars[lr.startBar], rb = bars[lr.endBar];
-    if (lb && rb) {
-      const lw = rb.x + rb.w - lb.x;
-      p.push(`<rect x="${lb.x}" y="2" width="${lw}" height="${viewH - 4}" fill="rgba(79,168,139,0.06)" />`);
-      p.push(`<line x1="${lb.x}" y1="3" x2="${lb.x + lw}" y2="3" stroke="#4FA88B" stroke-width="2.5" />`);
-    }
-  }
+                      (state.textMarks ?? [])
+                        .filter((tm) => tm.bar >= sys.startBar && tm.bar <= sys.endBar)
+                        .forEach((tm) => {
+                          const bg = bars.find((x) => x.bar === tm.bar);
+                          if (!bg) return;
+                          const tx = bg.x + 12 + ((tm.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
+                          if (tm.kind === 'rehearsal') {
+                            p.push(`<rect x="${tx - 5}" y="18" width="${Math.max(16, tm.text.length * 7 + 8)}" height="14" rx="2" fill="none" stroke="#5A9BD4" stroke-width="1.3"/><text x="${tx + 2}" y="28.5" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700" fill="#7CC4FA">${tm.text}</text>`);
+                          } else {
+                            p.push(`<text x="${tx}" y="29" font-family="Newsreader, Georgia, serif" font-style="italic" font-size="10" fill="#D8D4CA">${tm.text}</text>`);
+                          }
+                        });
 
-  const selRange = getSelectedBarRange();
-  if (selRange) {
-    const sb = bars[Math.min(totalBars - 1, selRange.start)];
-    const eb = bars[Math.min(totalBars - 1, selRange.end)];
-    if (sb && eb) {
-      const sx = sb.x;
-      const sw = eb.x + eb.w - sb.x;
-      p.push(`<rect x="${sx}" y="2" width="${sw}" height="${viewH - 4}" fill="rgba(90,155,212,0.09)" pointer-events="none" />`);
-      p.push(`<line x1="${sx}" y1="2" x2="${sx}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
-      p.push(`<line x1="${sx + sw}" y1="2" x2="${sx + sw}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
-    }
-  } else {
-    const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
-    if (bars[hlBar]) p.push(`<rect x="${bars[hlBar].x}" y="8" width="${bars[hlBar].w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" pointer-events="none" />`);
-  }
-  p.push(`<rect id="svg-hover-lane" x="${SCORE_LEFT}" y="12" width="${scoreW}" height="90" fill="#FFFFFF" opacity="0" pointer-events="none" />`);
+                      // Render each track inside its own group so add/remove animations target cleanly
+                      const sysStartTs = getBarTimeSig(sys.startBar, state);
+                      const sysStartKey = getBarKeyMode(sys.startBar, state);
+                      const repStarts = new Set(state.repeatStarts ?? []);
 
-  bars.forEach((bg) => {
-    const b = bg.bar;
-    const beatTicks = getTimeSigBeatTicks(getBarTimeSig(b, state));
-    const metrics = getBarChangeHeaderMetrics(b, state);
-    p.push(`<text x="${bg.x + 5}" y="15" font-family="IBM Plex Mono, monospace" font-size="8.6" fill="#8C8880">${b + 1}</text>`);
-    if (b === 0 || state.tempoChanges?.[b]) {
-      const tc = state.tempoChanges?.[b];
-      const lbl = tc?.ramp === 'rit' ? 'rit.' : tc?.ramp === 'accel' ? 'accel.' : (tc?.label ?? '');
-      p.push(`<text x="${bg.x + 22}" y="15" font-family="Newsreader, Georgia, serif" font-size="9.5" font-style="italic" font-weight="600" fill="#E8E4DA">♩=${getBarTempo(b, state)}${lbl ? ' ' + lbl : ''}</text>`);
-    }
+                      tracks.forEach((t, idx) => {
+                        const tKey = getTrackKey(t);
+                        const isAdded = newlyAddedTrackKeys.has(tKey);
+                        const top = staffTopForIndex(idx);
+                        const bot = top + 36;
+                        const clef = getTrackClef(t);
 
-    // Visual key / time signature change pills in score ruler (visible even for relative major/minor!)
-    let badgeX = bg.x + (b === 0 || state.tempoChanges?.[b] ? 64 : 20);
-    if (metrics.hasKeyChange) {
-      const kLbl = formatKeyShort(metrics.currKey);
-      const kw = Math.max(30, kLbl.length * 5.6 + 10);
-      p.push(`<rect x="${badgeX}" y="5" width="${kw}" height="13" rx="2.5" fill="rgba(240,169,67,0.22)" stroke="#F0A943" stroke-width="0.9" pointer-events="none"/>`);
-      p.push(`<text x="${badgeX + kw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#FFD17A" pointer-events="none">${kLbl}</text>`);
-      badgeX += kw + 3;
-    }
-    if (metrics.hasTimeChange) {
-      const tLbl = formatTimeSig(getBarTimeSig(b, state));
-      const tw = Math.max(24, tLbl.length * 5.8 + 8);
-      p.push(`<rect x="${badgeX}" y="5" width="${tw}" height="13" rx="2.5" fill="rgba(90,155,212,0.22)" stroke="#5A9BD4" stroke-width="0.9" pointer-events="none"/>`);
-      p.push(`<text x="${badgeX + tw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#9ED1FF" pointer-events="none">${tLbl}</text>`);
-    }
+                        p.push(`<g class="score-staff-group${isAdded ? ' anim-staff-enter' : ''}" data-staff-key="${tKey}">`);
 
-    const volta = state.voltas?.[b];
-    if (volta) {
-      p.push(`<path d="M${bg.x + 2} 28 L${bg.x + 2} 20 L${bg.x + bg.w - 2} 20" fill="none" stroke="#E5A23A" stroke-width="1.3"/>`);
-      p.push(`<text x="${bg.x + 6}" y="29" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="700" fill="#E5A23A">${volta}.</text>`);
-    }
-    const nav = state.navMarkers?.[b];
-    if (nav) {
-      const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
-      p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
-    }
-    for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
-      const bx = xForTickInBar(bg.startTick + bt, bg);
-      p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
-    }
-  });
+                          // Staff lines + clef + courtesy key & time signature at start of every wrapped line
+                          for (let i = 0; i < 5; i++) {
+                            p.push(`<line x1="8" y1="${top + i * LINE_GAP}" x2="${SCORE_LEFT + scoreW}" y2="${top + i * LINE_GAP}" stroke="#3F444E" stroke-width="0.85" />`);
+                          }
+                          p.push(drawClef(clef, 10, top));
+                          if (clef !== 'perc') p.push(drawKeySignature(sysStartKey, clef === 'bass' ? 38 : 34, top, clef));
+                          p.push(drawTimeSignature(74, top, sysStartTs.numerator, sysStartTs.denominator));
 
-  (state.textMarks ?? []).forEach((tm) => {
-    const bg = bars[tm.bar];
-    if (!bg) return;
-    const tx = bg.x + 12 + ((tm.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
-    if (tm.kind === 'rehearsal') {
-      p.push(`<rect x="${tx - 5}" y="18" width="${Math.max(16, tm.text.length * 7 + 8)}" height="14" rx="2" fill="none" stroke="#5A9BD4" stroke-width="1.3"/><text x="${tx + 2}" y="28.5" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700" fill="#7CC4FA">${tm.text}</text>`);
-    } else {
-      p.push(`<text x="${tx}" y="29" font-family="Newsreader, Georgia, serif" font-style="italic" font-size="10" fill="#D8D4CA">${tm.text}</text>`);
-    }
-  });
+                            // Barlines & mid-system signature changes
+                            bars.forEach((bg, localIdx) => {
+                              const b = bg.bar;
+                              const bl = state.barlines?.[b];
+                              const hasRepStart = repStarts.has(b) || bl === 'repeat-start';
+                              const metrics = getBarChangeHeaderMetrics(b, state);
+                              const curTs = getBarTimeSig(b, state);
+                              const nextMetrics = b < totalBars - 1 ? getBarChangeHeaderMetrics(b + 1, state) : null;
 
-  const bar0Ts = getBarTimeSig(0, state);
-  const bar0Key = getBarKeyMode(0, state);
-  tracks.forEach((t, idx) => {
-    const top = staffTopForIndex(idx);
-    const clef = getTrackClef(t);
-    for (let i = 0; i < 5; i++) p.push(`<line x1="8" y1="${top + i * LINE_GAP}" x2="${SCORE_LEFT + scoreW}" y2="${top + i * LINE_GAP}" stroke="#3F444E" stroke-width="0.85" />`);
-    p.push(drawClef(clef, 10, top));
-    if (clef !== 'perc') p.push(drawKeySignature(bar0Key, clef === 'bass' ? 38 : 34, top, clef));
-    p.push(drawTimeSignature(74, top, bar0Ts.numerator, bar0Ts.denominator));
-  });
+                              if (localIdx === 0) {
+                                p.push(`<line x1="${bg.x}" y1="${top}" x2="${bg.x}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
+                              }
+                              if (hasRepStart) {
+                                p.push(`<line x1="${bg.x + 1}" y1="${top}" x2="${bg.x + 1}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.6"/><line x1="${bg.x + 5}" y1="${top}" x2="${bg.x + 5}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><circle cx="${bg.x + 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${bg.x + 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
+                              }
+                                if (b > sys.startBar && metrics.hasKeyChange && clef !== 'perc') {
+                                  p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bg.x + metrics.keyOffsetX, top, clef, '#F0A943'));
+                                }
+                                  if (b > sys.startBar && metrics.hasTimeChange) {
+                                    p.push(drawTimeSignature(bg.x + metrics.timeOffsetX, top, curTs.numerator, curTs.denominator, true));
+                                  }
 
-  const repStarts = new Set(state.repeatStarts ?? []);
-  bars.forEach((bg) => {
-    const b = bg.bar;
-    const bl = state.barlines?.[b];
-    const hasRepStart = repStarts.has(b) || bl === 'repeat-start';
-    const metrics = getBarChangeHeaderMetrics(b, state);
-    const curTs = getBarTimeSig(b, state);
-    const nextMetrics = b < totalBars - 1 ? getBarChangeHeaderMetrics(b + 1, state) : null;
+                                  const rx = bg.x + bg.w;
+                                  const autoDouble = !bl && b < totalBars - 1 && Boolean(nextMetrics && (nextMetrics.hasKeyChange || nextMetrics.hasTimeChange));
+                                  if (bl === 'double' || autoDouble) {
+                                    const lineInk = bl === 'double' ? '#E8E4DA' : (nextMetrics?.hasKeyChange ? '#F0A943' : '#7CC4FA');
+                                    p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/>`);
+                                  } else if (bl === 'final' || (b === totalBars - 1 && !bl)) {
+                                    p.push(`<line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
+                                  } else if (bl === 'repeat-end' || bl === 'repeat-both') {
+                                    p.push(`<circle cx="${rx - 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx - 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/><line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
+                                    if (bl === 'repeat-both') p.push(`<circle cx="${rx + 5}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx + 5}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
+                                  } else {
+                                    p.push(`<line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
+                                  }
+                                });
 
-    if (metrics.hasKeyChange || metrics.hasTimeChange) {
-      const accentColor = metrics.hasKeyChange ? '#F0A943' : '#5A9BD4';
-      p.push(`<line x1="${bg.x}" y1="18" x2="${bg.x}" y2="${viewH - 10}" stroke="${accentColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.42" pointer-events="none"/>`);
-    }
+                            p.push(t.role === 'rhythm' ? drawRhythmStaffNotes(t, top, sys) : drawPitchedStaffNotes(t, top, sys));
+                            p.push(`</g>`);
+                          });
 
-    tracks.forEach((t, idx) => {
-      const top = staffTopForIndex(idx);
-      const bot = top + 36;
-      const clef = getTrackClef(t);
-      if (b === 0) p.push(`<line x1="${bg.x}" y1="${top}" x2="${bg.x}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
-      if (hasRepStart) {
-        p.push(`<line x1="${bg.x + 1}" y1="${top}" x2="${bg.x + 1}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.6"/><line x1="${bg.x + 5}" y1="${top}" x2="${bg.x + 5}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><circle cx="${bg.x + 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${bg.x + 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
-      }
-      if (metrics.hasKeyChange && clef !== 'perc') {
-        p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bg.x + metrics.keyOffsetX, top, clef, '#F0A943'));
-      }
-      if (metrics.hasTimeChange) {
-        p.push(drawTimeSignature(bg.x + metrics.timeOffsetX, top, curTs.numerator, curTs.denominator, true));
-      }
+                            // Subtle vertical dashed line for mid-system changes
+                            bars.forEach((bg) => {
+                              if (bg.bar <= sys.startBar) return;
+                              const metrics = getBarChangeHeaderMetrics(bg.bar, state);
+                              if (metrics.hasKeyChange || metrics.hasTimeChange) {
+                                const accentColor = metrics.hasKeyChange ? '#F0A943' : '#5A9BD4';
+                                p.push(`<line x1="${bg.x}" y1="18" x2="${bg.x}" y2="${viewH - 10}" stroke="${accentColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.42" pointer-events="none"/>`);
+                              }
+                            });
 
-      const rx = bg.x + bg.w;
-      const autoDouble = !bl && b < totalBars - 1 && Boolean(nextMetrics && (nextMetrics.hasKeyChange || nextMetrics.hasTimeChange));
-      if (bl === 'double' || autoDouble) {
-        const lineInk = bl === 'double' ? '#E8E4DA' : (nextMetrics?.hasKeyChange ? '#F0A943' : '#7CC4FA');
-        p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/>`);
-      } else if (bl === 'final' || (b === totalBars - 1 && !bl)) {
-        p.push(`<line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
-      } else if (bl === 'repeat-end' || bl === 'repeat-both') {
-        p.push(`<circle cx="${rx - 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx - 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/><line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
-        if (bl === 'repeat-both') p.push(`<circle cx="${rx + 5}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx + 5}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
-      } else {
-        p.push(`<line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
-      }
-    });
-  });
+                            p.push(`<rect class="svg-marquee" x="0" y="0" width="0" height="0" fill="rgba(90,155,212,0.18)" stroke="#5A9BD4" stroke-width="1.2" opacity="0" pointer-events="none" />`);
+                            p.push(`<g class="svg-hover-ghost" opacity="0" pointer-events="none"><ellipse class="svg-ghost-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" opacity="0.58" /><line class="svg-ghost-line" x1="0" y1="8" x2="0" y2="${viewH - 8}" stroke="#5A9BD4" stroke-width="0.65" stroke-dasharray="2 2" opacity="0.4" /></g>`);
+                            p.push(`<line id="svg-playhead-${sysIdx}" class="svg-playhead" x1="${SCORE_LEFT}" y1="6" x2="${SCORE_LEFT}" y2="${viewH - 6}" stroke="#E05A3A" stroke-width="1.8" opacity="0" />`);
+                            return p.join('');
+                          }
 
-  tracks.forEach((t, idx) => {
-    const top = staffTopForIndex(idx);
-    p.push(t.role === 'rhythm' ? drawRhythmStaffNotes(t, top, bars) : drawPitchedStaffNotes(t, top, bars));
-  });
+export function computeAnimationDiff(): void {
+                            const tracks = getAllTracks(state);
+                            const trackKeys = tracks.map((t) => getTrackKey(t));
+                            const systems = getScoreSystems();
+                            const totalBars = getTotalBars(state);
 
-  p.push(`<rect id="svg-marquee" x="0" y="0" width="0" height="0" fill="rgba(90,155,212,0.18)" stroke="#5A9BD4" stroke-width="1.2" opacity="0" pointer-events="none" />`);
-  p.push(`<g id="svg-hover-ghost" opacity="0" pointer-events="none"><ellipse id="svg-ghost-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" opacity="0.58" /><line id="svg-ghost-line" x1="0" y1="8" x2="0" y2="${viewH - 8}" stroke="#5A9BD4" stroke-width="0.65" stroke-dasharray="2 2" opacity="0.4" /></g>`);
-  p.push(`<line id="svg-playhead" x1="${SCORE_LEFT}" y1="6" x2="${SCORE_LEFT}" y2="${viewH - 6}" stroke="#E05A3A" stroke-width="1.8" opacity="0" />`);
-  svg.innerHTML = p.join('');
-}
+                            if (prevTrackKeysForAnim !== null) {
+                              trackKeys.forEach((k) => {
+                                if (!prevTrackKeysForAnim!.includes(k)) newlyAddedTrackKeys.add(k);
+                              });
+                            }
+                            newlyAddedBarStart = prevBarCountForAnim !== null && totalBars > prevBarCountForAnim ? prevBarCountForAnim : -1;
+                            newlyAddedSysStart = prevSysCountForAnim !== null && systems.length > prevSysCountForAnim ? prevSysCountForAnim : -1;
 
-export function updateScorePlayhead(progress01: number, visible: boolean): void {
-  const el = document.getElementById('svg-playhead');
-  if (!el) return;
-  const { bars, totalTicks } = getScoreLayout();
-  el.setAttribute('opacity', visible ? '1' : '0');
-  const x = xForTickInLayout(progress01 * totalTicks, bars);
-  el.setAttribute('x1', String(x));
-  el.setAttribute('x2', String(x));
-}
+                            prevTrackKeysForAnim = trackKeys;
+                            prevBarCountForAnim = totalBars;
+                            prevSysCountForAnim = systems.length;
+
+                            if (typeof window !== 'undefined' && (newlyAddedTrackKeys.size > 0 || newlyAddedBarStart >= 0 || newlyAddedSysStart >= 0)) {
+                              if (animClearTimer) window.clearTimeout(animClearTimer);
+                              animClearTimer = window.setTimeout(() => {
+                                newlyAddedTrackKeys.clear();
+                                newlyAddedBarStart = -1;
+                                newlyAddedSysStart = -1;
+                                animClearTimer = null;
+                              }, 360);
+                            }
+                          }
+
+                          export function renderScoreSVG(): void {
+                            if (typeof document === 'undefined') return;
+                            const container = document.getElementById('score-systems');
+                            if (!container) return;
+
+                            const { systems, totalBars, tracks } = getScoreLayout();
+                            renderedNotes = [];
+
+                            systems.forEach((sys) => {
+                              const svg = container.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sys.sysIdx}"]`);
+                              if (!svg) return;
+                              svg.setAttribute('viewBox', `0 0 ${sys.viewW} ${sys.viewH}`);
+                              svg.style.width = `${sys.viewW}px`;
+                              svg.style.height = `${sys.viewH}px`;
+                              svg.innerHTML = renderSystemSvgMarkup(sys, tracks, totalBars);
+                            });
+                          }
+
+                          let lastScrolledPlayheadSys = -1;
+
+                          export function updateScorePlayhead(progress01: number, visible: boolean): void {
+                            if (typeof document === 'undefined') return;
+                            const { systems, totalTicks } = getScoreLayout();
+                            const tick = Math.max(0, Math.min(totalTicks, progress01 * totalTicks));
+
+                            let activeSysIdx = 0;
+                            for (const sys of systems) {
+                              if (tick >= sys.startTick && tick < sys.endTick) {
+                                activeSysIdx = sys.sysIdx;
+                                break;
+                              }
+                              if (sys.sysIdx === systems.length - 1) activeSysIdx = sys.sysIdx;
+                            }
+
+                            systems.forEach((sys) => {
+                              const el = document.getElementById(`svg-playhead-${sys.sysIdx}`);
+                              if (!el) return;
+                              if (!visible || sys.sysIdx !== activeSysIdx) {
+                                el.setAttribute('opacity', '0');
+                                return;
+                              }
+                              const x = xForTickInLayout(tick, sys.bars);
+                              el.setAttribute('opacity', '1');
+                              el.setAttribute('x1', String(x));
+                              el.setAttribute('x2', String(x));
+                            });
+
+                            if (!visible) {
+                              lastScrolledPlayheadSys = -1;
+                              return;
+                            }
+
+                            // Gently follow playhead across wrapped systems during playback
+                            if (activeSysIdx !== lastScrolledPlayheadSys) {
+                              lastScrolledPlayheadSys = activeSysIdx;
+                              const sysCard = document.querySelector<HTMLElement>(`.score-system[data-sys-idx="${activeSysIdx}"]`);
+                              const scroller = document.getElementById('score-scroll');
+                              if (sysCard && scroller) {
+                                const sRect = scroller.getBoundingClientRect();
+                                const cRect = sysCard.getBoundingClientRect();
+                                if (cRect.top < sRect.top || cRect.bottom > sRect.bottom) {
+                                  sysCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                }
+                              }
+                            }
+                          }

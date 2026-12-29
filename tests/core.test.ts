@@ -60,6 +60,7 @@ import { runLinter } from '../src/core/linter';
 import {
   addBars,
   addChordAtBarBeat,
+  addCoreTrack,
   addDynamicMark,
   addExtraTrack,
   addHairpin,
@@ -83,14 +84,17 @@ import {
   duplicateNotes,
   fitTrackNotesToRange,
   getAllTracks,
+  getAllPitchedTracks,
   getChordsForBar,
   getDrumPadConfig,
   getLoopRange,
   getNextSequentialSlotInBar,
+  getRemovedCoreTracks,
   getTotalBars,
   getTrackArp,
   getTrackKey,
   getTrackMixer,
+  isCoreTrackRemoved,
   harmonizeSelectedNotes,
   humanizeTrackNotes,
   insertBarAt,
@@ -108,6 +112,7 @@ import {
   redo,
   reflowBarVoice,
   removeExtraTrack,
+  removeCoreTrack,
   removeLastBars,
   repairAllPitchedBars,
   retrogradeMelody,
@@ -115,6 +120,8 @@ import {
   scaleSelectedRhythm,
   scaleSnapTrackNotes,
   serializeState,
+  applySerializedProject,
+  syncBarFromChord,
   setBarline,
   setDrumPadConfig,
   setKeySignatureChange,
@@ -1441,5 +1448,58 @@ describe('Deterministic Sequential Note & Rest Placement', () => {
     expect(b2.map((n) => n.startTick)).toEqual([1920, 2400, 2880, 3360]);
     expect(b3.some((n) => n.isRest)).toBe(false);
     expect(b3.map((n) => n.startTick)).toEqual([3840, 4320, 4800, 5280]);
+  });
+});
+
+describe('Optional Core Tracks (Harmony / Bass / Drums)', () => {
+  it('removes and re-adds harmony, bass, and drums cleanly while skipping chord sync for removed tracks', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(getAllTracks(s)).toHaveLength(4);
+    expect(getAllPitchedTracks(s)).toHaveLength(3);
+
+    expect(removeCoreTrack('harmony', s)).toBe(true);
+    expect(removeCoreTrack('bass', s)).toBe(true);
+    expect(removeCoreTrack('rhythm', s)).toBe(true);
+    expect(isCoreTrackRemoved('harmony', s)).toBe(true);
+    expect(isCoreTrackRemoved('bass', s)).toBe(true);
+    expect(isCoreTrackRemoved('rhythm', s)).toBe(true);
+    expect(getRemovedCoreTracks(s)).toEqual(['harmony', 'bass', 'rhythm']);
+    expect(getAllTracks(s).map((t) => getTrackKey(t))).toEqual(['melody']);
+    expect(getAllPitchedTracks(s).map((t) => getTrackKey(t))).toEqual(['melody']);
+
+    // Editing / syncing a chord must not repopulate removed harmony or bass tracks
+    s.tracks.harmony.notes = [];
+    s.tracks.bass.notes = [];
+    syncBarFromChord(0, s);
+    expect(s.tracks.harmony.notes).toHaveLength(0);
+    expect(s.tracks.bass.notes).toHaveLength(0);
+
+    // Serialization preserves removed tracks
+    const raw = serializeState(s);
+    const s2 = createInitialState();
+    applySerializedProject(JSON.parse(raw), s2);
+    expect(getRemovedCoreTracks(s2)).toEqual(['harmony', 'bass', 'rhythm']);
+    expect(getAllTracks(s2).map((t) => getTrackKey(t))).toEqual(['melody']);
+
+    // Adding them back restores them cleanly
+    expect(addCoreTrack('harmony', s2)).toBe(true);
+    expect(addCoreTrack('bass', s2)).toBe(true);
+    expect(addCoreTrack('rhythm', s2)).toBe(true);
+    expect(getRemovedCoreTracks(s2)).toEqual([]);
+    expect(getAllTracks(s2)).toHaveLength(4);
+  });
+
+  it('falls back active Sound Lab and Piano Roll lanes when harmony or bass is removed', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.soundLabLane = 'harmony';
+    s.activePrLane = 'bass';
+
+    removeCoreTrack('harmony', s);
+    expect(s.soundLabLane).toBe('melody');
+
+    removeCoreTrack('bass', s);
+    expect(s.activePrLane).toBe('melody');
   });
 });

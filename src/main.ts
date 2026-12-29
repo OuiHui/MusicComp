@@ -27,7 +27,6 @@ import {
 } from './core/selection';
 import {
   addBars,
-  addExtraTrack,
   applyEuclideanDrumRow,
   applyScoreDurationMutation,
   buildFullSongArrangement,
@@ -58,7 +57,6 @@ import {
   persistToLocalStorage,
   quantizeTrackNotes,
   redo,
-  removeLastBars,
   removeSectionAtBar,
   restoreFromLocalStorage,
   scaleSelectedRhythm,
@@ -92,7 +90,12 @@ import {
   toggleNoteNames,
   updateScorePlayhead,
 } from './renderers/scoreSvg';
-import { registerTimelineModalCallbacks } from './renderers/scoreTimeline';
+import {
+  animateAndRemoveBar,
+  registerTimelineModalCallbacks,
+  renderScoreTrackActions,
+  syncScoreSystemsShell,
+} from './renderers/scoreTimeline';
 import { bindSoundLabEvents, getMiniPianoBaseMidi, highlightMiniPianoKey, syncSoundLabUI } from './renderers/soundLab';
 import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBar } from './renderers/stepGrid';
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
@@ -433,10 +436,12 @@ function renderAll(): void {
   refreshPlayButtonLabel();
   audioEngine.syncPlaybackRange();
   renderStudyButtons();
+  syncScoreSystemsShell();
   renderSectionStrip(renderAll);
   renderChordTrack(renderAll);
   renderLaneHeaders(renderAll);
   renderScoreSVG();
+  renderScoreTrackActions(renderAll);
   renderInspector(renderAll);
   renderStepGrid(renderAll);
   syncDrumSynthBar();
@@ -465,14 +470,23 @@ function bindGlobalControls(): void {
   );
 
   // Arrangement toolbar
+  const scrollToLastSystem = () => {
+    requestAnimationFrame(() => {
+      const systems = document.querySelectorAll<HTMLElement>('.score-system');
+      const last = systems[systems.length - 1];
+      last?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  };
   document.getElementById('btn-add-1bar')?.addEventListener('click', () => {
     const added = addBars(1);
     renderAll();
+    if (added) scrollToLastSystem();
     showToast(added ? `Extended song to ${state.totalBars} bars!` : 'Max 64 bars reached.');
   });
   document.getElementById('btn-add-4bars')?.addEventListener('click', () => {
     const added = addBars(4);
     renderAll();
+    if (added) scrollToLastSystem();
     showToast(added ? `Added ${added} bars (now ${state.totalBars} bars).` : 'Max 64 bars reached.');
   });
   document.getElementById('btn-insert-bar')?.addEventListener('click', () => {
@@ -487,6 +501,11 @@ function bindGlobalControls(): void {
   });
   document.getElementById('btn-del-bar')?.addEventListener('click', () => {
     const sel = getSelectedBarRange() ?? { start: state.selectedChordBar, end: state.selectedChordBar };
+    if (sel.start === sel.end) {
+      if (getTotalBars(state) <= 1) { showToast('Cannot delete the only bar.', true); return; }
+      animateAndRemoveBar(sel.start, renderAll);
+      return;
+    }
     const removed = deleteBarRange(sel.start, sel.end);
     if (removed > 0) {
       const nextB = Math.max(0, Math.min(getTotalBars(state) - 1, sel.start));
@@ -554,9 +573,9 @@ function bindGlobalControls(): void {
     showToast(added ? `Duplicated ${added} bars (now ${state.totalBars} bars).` : 'Max 64 bars reached.');
   });
   document.getElementById('btn-remove-bar')?.addEventListener('click', () => {
-    const rm = removeLastBars(1);
-    renderAll();
-    if (rm) showToast(`Removed last bar (now ${state.totalBars} bars).`);
+    const total = getTotalBars(state);
+    if (total <= 1) return;
+    animateAndRemoveBar(total - 1, renderAll);
   });
   document.getElementById('btn-build-song')?.addEventListener('click', () => {
     buildFullSongArrangement();
@@ -605,19 +624,35 @@ function bindGlobalControls(): void {
   document.getElementById('stage-score')?.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !getSelectedBarRange()) return;
     const t = e.target as HTMLElement;
-    if (t.closest('.sec-bar-cell, .chord-cell, #score-svg, #bar-selection-bar, #sig-changes-strip, button, input, select, label, .cs-wrap, .cs-menu, .bar-ctx-menu')) {
+    if (t.closest('.sec-bar-cell, .chord-cell, .score-system-svg, #bar-selection-bar, #sig-changes-strip, button, input, select, label, .cs-wrap, .cs-menu, .bar-ctx-menu')) {
       return;
     }
     clearSelectedBarRange();
     renderAll();
   });
-  document.getElementById('btn-score-add-track')?.addEventListener('click', () => {
-    const t = addExtraTrack('violin');
-    if (!t) { showToast('Maximum 6 extra layers reached.', true); return; }
-    audioEngine.syncAllChannelStrips();
-    renderAll();
-    showToast(`Added "${t.name}" (${t.sub})!`);
-  });
+
+  // Re-wrap score systems cleanly when the viewport / sidebar resizes
+  const scoreScrollEl = document.getElementById('score-scroll');
+  if (scoreScrollEl && typeof ResizeObserver !== 'undefined') {
+    let lastBucket = Math.round(scoreScrollEl.clientWidth / 16);
+    let resizeRaf = 0;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w < 120) return;
+      const bucket = Math.round(w / 16);
+      if (bucket === lastBucket) return;
+      lastBucket = bucket;
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        syncScoreSystemsShell();
+        renderSectionStrip(renderAll);
+        renderChordTrack(renderAll);
+        renderLaneHeaders(renderAll);
+        renderScoreSVG();
+      });
+    });
+    ro.observe(scoreScrollEl);
+  }
 
   // Tool, Key, Concert/Transposing Controls
   document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((btn) =>

@@ -1317,3 +1317,160 @@ body.is-dragging-bars {
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* Subtle Add / Remove Animations for Tracks, Bars & Wrapped Systems */
+@keyframes cl-fade-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cl-system-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cl-system-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+@keyframes cl-lane-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+@keyframes cl-staff-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cl-staff-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cl-bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+    background-color: rgba(79, 168, 139, 0.2);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cl-bar-out {
+  from {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  to {
+    opacity: 0;
+    transform: scaleX(0.86);
+  }
+}
+
+@keyframes cl-bar-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cl-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-lane-enter {
+  animation: cl-fade-slide-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.anim-lane-exit {
+  animation: cl-lane-out 0.17s cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+.anim-staff-enter {
+  animation: cl-staff-in 0.24s ease-out both;
+}
+.anim-staff-exit {
+  animation: cl-staff-out 0.17s ease-in both;
+  pointer-events: none;
+}
+.anim-system-enter {
+  animation: cl-system-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.anim-system-exit {
+  animation: cl-system-out 0.16s cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+.anim-bar-enter {
+  animation: cl-bar-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.anim-bar-exit {
+  animation: cl-bar-out 0.16s cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+  pointer-events: none;
+}
+.anim-bar-svg-flash {
+  animation: cl-bar-flash 0.36s ease-out both;
+}
+.anim-chip-enter {
+  animation: cl-chip-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-lane-enter,
+  .anim-lane-exit,
+  .anim-staff-enter,
+  .anim-staff-exit,
+  .anim-system-enter,
+  .anim-system-exit,
+  .anim-bar-enter,
+  .anim-bar-exit,
+  .anim-bar-svg-flash,
+  .anim-chip-enter {
+    animation: none !important;
+  }
+}

@@ -7,7 +7,9 @@ import {
   getStepGroupSizes,
   getTimeSigStepCount,
 } from '../core/meter';
-import { addBars, getDrumPadConfig, getTotalBars, removeLastBars, saveSnapshot, setDrumPadConfig, state } from '../core/state';
+import { addBars, addCoreTrack, getDrumPadConfig, getTotalBars, isCoreTrackRemoved, removeLastBars, saveSnapshot, setDrumPadConfig, state } from '../core/state';
+import { markTrackAddedForAnim } from './scoreDraw';
+import { showToast } from '../ui/toast';
 import { uid } from '../core/theory';
 import { markGuideStep } from '../ui/guide';
 
@@ -146,6 +148,22 @@ export function renderStepGrid(onChange: () => void): void {
   syncBarTabButtons(onChange);
   const container = document.getElementById('step-sequencer');
   if (!container) return;
+
+  if (isCoreTrackRemoved('rhythm', state)) {
+    container.innerHTML = `
+      <div class="h-full min-h-[120px] flex flex-col items-center justify-center gap-2.5 text-center py-6 anim-system-enter">
+        <span class="text-[12.5px] text-[#A6A196]">No drum line in this project right now.</span>
+        <button id="btn-grid-add-drums" type="button" class="hw-btn primary-active px-4 py-1.5 text-[12.5px]">+ Add Drum Line</button>
+      </div>`;
+    container.querySelector('#btn-grid-add-drums')?.addEventListener('click', () => {
+      if (addCoreTrack('rhythm')) {
+        markTrackAddedForAnim('rhythm');
+        onChange();
+        showToast('Added Drums line!');
+      }
+    });
+    return;
+  }
 
   const totalBars = getTotalBars(state);
   const allBarIndices = Array.from({ length: totalBars }, (_, i) => i);

@@ -19,6 +19,7 @@ import type {
   ChannelMixer,
   ChordEvent,
   ClefType,
+  CoreRemovableTrackKey,
   DrumPadConfig,
   InstrumentDef,
   PitchedRole,
@@ -113,6 +114,7 @@ export function createInitialState(): AppState {
       },
     },
     extraTracks: [],
+    removedTracks: [],
     history: [],
     future: [],
   };
@@ -131,12 +133,61 @@ export function getLoopRange(s: AppState = state): { startBar: number; endBar: n
   return { startBar, endBar: Math.max(startBar, Math.min(maxBar, s.loopEndBar)) };
 }
 
+const REMOVABLE_CORE_KEYS: CoreRemovableTrackKey[] = ['harmony', 'bass', 'rhythm'];
+
+export function isCoreTrackRemoved(key: string, s: AppState = state): boolean {
+  return Array.isArray(s.removedTracks) && s.removedTracks.includes(key as CoreRemovableTrackKey);
+}
+
+export function getRemovedCoreTracks(s: AppState = state): CoreRemovableTrackKey[] {
+  const list = s.removedTracks ?? [];
+  return REMOVABLE_CORE_KEYS.filter((k) => list.includes(k));
+}
+
+function ensureValidActivePitchedLanes(s: AppState): void {
+  const pitched = getAllPitchedTracks(s);
+  const fallback = pitched.length ? getTrackKey(pitched[0]) : 'melody';
+  const validKeys = new Set(pitched.map((t) => getTrackKey(t)));
+  if (!validKeys.has(s.soundLabLane)) s.soundLabLane = fallback;
+  if (!validKeys.has(s.activePrLane)) s.activePrLane = fallback;
+}
+
+export function removeCoreTrack(key: CoreRemovableTrackKey, targetState: AppState = state): boolean {
+  if (!REMOVABLE_CORE_KEYS.includes(key)) return false;
+  if (!Array.isArray(targetState.removedTracks)) targetState.removedTracks = [];
+  if (targetState.removedTracks.includes(key)) return false;
+  saveSnapshot(targetState);
+  targetState.removedTracks.push(key);
+  targetState.tracks[key].muted = false;
+  targetState.tracks[key].solo = false;
+  targetState.tracks[key].notes = [];
+  ensureValidActivePitchedLanes(targetState);
+  return true;
+}
+
+export function addCoreTrack(key: CoreRemovableTrackKey, targetState: AppState = state): boolean {
+  if (!REMOVABLE_CORE_KEYS.includes(key)) return false;
+  if (!Array.isArray(targetState.removedTracks)) targetState.removedTracks = [];
+  const idx = targetState.removedTracks.indexOf(key);
+  if (idx < 0) return false;
+  saveSnapshot(targetState);
+  targetState.removedTracks.splice(idx, 1);
+  targetState.tracks[key].muted = false;
+  targetState.tracks[key].solo = false;
+  return true;
+}
+
 export function getAllPitchedTracks(s: AppState = state): PitchedTrack[] {
-  return [s.tracks.melody, s.tracks.harmony, s.tracks.bass, ...(s.extraTracks ?? [])];
+  const out: PitchedTrack[] = [s.tracks.melody];
+  if (!isCoreTrackRemoved('harmony', s)) out.push(s.tracks.harmony);
+  if (!isCoreTrackRemoved('bass', s)) out.push(s.tracks.bass);
+  return [...out, ...(s.extraTracks ?? [])];
 }
 
 export function getAllTracks(s: AppState = state): Track[] {
-  return [...getAllPitchedTracks(s), s.tracks.rhythm];
+  const out: Track[] = [...getAllPitchedTracks(s)];
+  if (!isCoreTrackRemoved('rhythm', s)) out.push(s.tracks.rhythm);
+  return out;
 }
 
 export function getTrackKey(track: Track): string {
@@ -302,8 +353,16 @@ export function syncBarFromChord(barIdx: number, targetState: AppState = state):
   const barDur = getBarDurationTicks(barIdx, targetState);
   const barEnd = barStart + barDur;
 
-  targetState.tracks.harmony.notes = targetState.tracks.harmony.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
-  targetState.tracks.bass.notes = targetState.tracks.bass.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
+  const harmonyActive = !isCoreTrackRemoved('harmony', targetState);
+  const bassActive = !isCoreTrackRemoved('bass', targetState);
+  if (!harmonyActive && !bassActive) return;
+
+  if (harmonyActive) {
+    targetState.tracks.harmony.notes = targetState.tracks.harmony.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
+  }
+  if (bassActive) {
+    targetState.tracks.bass.notes = targetState.tracks.bass.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
+  }
 
   barChords.forEach((chord, ci) => {
     const localStart = Math.max(0, Math.min(barDur - STEP_TICKS, chord.beatOffsetTicks ?? 0));
@@ -314,25 +373,29 @@ export function syncBarFromChord(barIdx: number, targetState: AppState = state):
     const absStart = barStart + localStart;
 
     const pitches = buildChordPitches(chord, 3);
-    pitches.forEach((p) => {
-      targetState.tracks.harmony.notes.push({ id: uid(), pitchMidi: p, startTick: absStart, durationTicks: span, velocity: 0.68 });
-    });
+    if (harmonyActive) {
+      pitches.forEach((p) => {
+        targetState.tracks.harmony.notes.push({ id: uid(), pitchMidi: p, startTick: absStart, durationTicks: span, velocity: 0.68 });
+      });
+    }
 
-    const bassMidi = 36 + (((pitches[0] % 12) + 12) % 12);
-    if (span >= PPQ * 3) {
-      targetState.tracks.bass.notes.push(
-        { id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: PPQ * 2, velocity: 0.86 },
-        { id: uid(), pitchMidi: bassMidi, startTick: absStart + PPQ * 2, durationTicks: Math.max(PPQ * 0.5, span - PPQ * 2.5), velocity: 0.8 },
-        { id: uid(), pitchMidi: bassMidi + 7 <= 55 ? bassMidi + 7 : bassMidi, startTick: absStart + span - PPQ * 0.5, durationTicks: PPQ * 0.5, velocity: 0.72 }
-      );
-    } else if (span >= PPQ * 2) {
-      const half = Math.round(span * 0.65);
-      targetState.tracks.bass.notes.push(
-        { id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: half, velocity: 0.86 },
-        { id: uid(), pitchMidi: bassMidi, startTick: absStart + half, durationTicks: span - half, velocity: 0.76 }
-      );
-    } else {
-      targetState.tracks.bass.notes.push({ id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: span, velocity: 0.85 });
+    if (bassActive) {
+      const bassMidi = 36 + (((pitches[0] % 12) + 12) % 12);
+      if (span >= PPQ * 3) {
+        targetState.tracks.bass.notes.push(
+          { id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: PPQ * 2, velocity: 0.86 },
+          { id: uid(), pitchMidi: bassMidi, startTick: absStart + PPQ * 2, durationTicks: Math.max(PPQ * 0.5, span - PPQ * 2.5), velocity: 0.8 },
+          { id: uid(), pitchMidi: bassMidi + 7 <= 55 ? bassMidi + 7 : bassMidi, startTick: absStart + span - PPQ * 0.5, durationTicks: PPQ * 0.5, velocity: 0.72 }
+        );
+      } else if (span >= PPQ * 2) {
+        const half = Math.round(span * 0.65);
+        targetState.tracks.bass.notes.push(
+          { id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: half, velocity: 0.86 },
+          { id: uid(), pitchMidi: bassMidi, startTick: absStart + half, durationTicks: span - half, velocity: 0.76 }
+        );
+      } else {
+        targetState.tracks.bass.notes.push({ id: uid(), pitchMidi: bassMidi, startTick: absStart, durationTicks: span, velocity: 0.85 });
+      }
     }
   });
 }
@@ -466,6 +529,7 @@ export function serializeState(targetState: AppState = state): string {
       mixer: { ...getTrackMixer(t) },
       arp: { ...getTrackArp(t) },
     })),
+    removedTracks: getRemovedCoreTracks(targetState),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -557,13 +621,12 @@ export function applySerializedProject(data: SerializedProject, targetState: App
       })
     : [];
 
+  targetState.removedTracks = Array.isArray(data.removedTracks)
+    ? REMOVABLE_CORE_KEYS.filter((k) => data.removedTracks!.includes(k))
+    : [];
+
   clampIndicesAfterResize(targetState);
-  if (!['melody', 'harmony', 'bass'].includes(targetState.soundLabLane) && !targetState.extraTracks.some((t) => t.id === targetState.soundLabLane)) {
-    targetState.soundLabLane = 'melody';
-  }
-  if (!['melody', 'harmony', 'bass'].includes(targetState.activePrLane) && !targetState.extraTracks.some((t) => t.id === targetState.activePrLane)) {
-    targetState.activePrLane = 'melody';
-  }
+  ensureValidActivePitchedLanes(targetState);
 }
 
 export function saveSnapshot(targetState: AppState = state): void {
@@ -596,6 +659,7 @@ export function loadBlueprintIntoState(name: BlueprintName, pushHistory = true, 
   if (pushHistory) saveSnapshot(targetState);
   const bp = buildBlueprint(name);
   targetState.activeBlueprint = name;
+  targetState.removedTracks = [];
   targetState.bpm = bp.bpm;
   targetState.keyMode = bp.keyMode;
   targetState.timeSignature = { ...DEFAULT_TIME_SIG };

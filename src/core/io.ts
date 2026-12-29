@@ -82,16 +82,45 @@ export function downloadMusicXml(s: AppState): void {
 }
 
 export function downloadScoreSVG(s: AppState): void {
-  const svg = document.getElementById('score-svg');
-  if (!(svg instanceof SVGSVGElement)) return;
-  const clone = svg.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  const sysSvgs = Array.from(document.querySelectorAll<SVGSVGElement>('.score-system-svg'));
+  if (!sysSvgs.length) return;
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const gap = 18;
+  let maxW = 0;
+  let y = 12;
+  const placed: Array<{ node: SVGSVGElement; w: number; h: number; y: number }> = [];
+
+  sysSvgs.forEach((svg) => {
+    const vb = (svg.getAttribute('viewBox') ?? '0 0 900 300').split(/\s+/).map(Number);
+    const w = vb[2] || 900;
+    const h = vb[3] || 300;
+    maxW = Math.max(maxW, w);
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('x', '0');
+    clone.setAttribute('y', String(y));
+    clone.setAttribute('width', String(w));
+    clone.setAttribute('height', String(h));
+    placed.push({ node: clone, w, h, y });
+    y += h + gap;
+  });
+
+  const wrapper = document.createElementNS(ns, 'svg');
+  wrapper.setAttribute('xmlns', ns);
+  wrapper.setAttribute('viewBox', `0 0 ${maxW + 16} ${y}`);
+  wrapper.setAttribute('width', String(maxW + 16));
+  wrapper.setAttribute('height', String(y));
+  const bg = document.createElementNS(ns, 'rect');
   bg.setAttribute('width', '100%');
   bg.setAttribute('height', '100%');
   bg.setAttribute('fill', '#17191C');
-  clone.insertBefore(bg, clone.firstChild);
-  downloadBlob(s, new XMLSerializer().serializeToString(clone), 'image/svg+xml', '.svg');
+  wrapper.appendChild(bg);
+  placed.forEach((p) => {
+    p.node.setAttribute('x', '8');
+    wrapper.appendChild(p.node);
+  });
+
+  downloadBlob(s, new XMLSerializer().serializeToString(wrapper), 'image/svg+xml', '.svg');
 }
 
 export async function downloadWAV(s: AppState): Promise<void> {

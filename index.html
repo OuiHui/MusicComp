@@ -228,7 +228,8 @@
         </div>
         <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
             class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+Z / Y</kbd> — Undo / Redo ·
-          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all</div>
+          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all
+        </div>
         <div class="bg-[#141517] border border-[#23262C] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">4/4
             Button</strong> Change meter globally or mid-piece · <strong class="text-[#E8E4DA]">MusicXML &amp;
             MIDI</strong> import/export · <kbd
@@ -783,7 +784,11 @@
               </div>
             </div>
           </div>
-        </div>
+          <!-- Multi-System Wrapped Score (overflowing bars wrap down the page) -->
+          <div id="score-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-2.5 bg-[#141517]">
+            <div id="score-systems" class="flex flex-col gap-3 w-full"></div>
+            <div id="score-track-actions" class="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5 pb-2"></div>
+          </div>
       </section>
 
       <!-- VIEW 2: SOUNDS (MULTI-ENGINE SOUND LAB) -->

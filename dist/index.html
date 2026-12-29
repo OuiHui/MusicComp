@@ -10,8 +10,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-CUlo2zWt.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CQpi1fm4.css">
+  <script type="module" crossorigin src="./assets/index-DAys6Uwl.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-UKWW9ACi.css">
 </head>
 
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -750,41 +750,10 @@
           </div>
         </div>
 
-        <!-- Unified Scrollable Multi-Bar Manuscript Score -->
-        <div id="score-scroll" class="flex-1 overflow-auto p-2.5 bg-[#141517]">
-          <div id="score-grid-wrapper" class="flex border border-[#3B3F47] bg-[#17191C] rounded-[3px] w-max min-w-full">
-            <!-- Sticky Left Headers -->
-            <div class="sticky left-0 z-20 w-[184px] shrink-0 bg-[#1B1D20] border-r border-[#3B3F47] flex flex-col">
-              <div
-                class="h-[22px] px-2 border-b border-[#2C2F35] flex items-center text-[10px] font-mono-tech text-[#8C8880] uppercase">
-                Sections</div>
-              <div class="h-[46px] px-2 border-b border-[#2C2F35] flex flex-col justify-center">
-                <span class="micro-label text-[#E8E4DA]">Chords</span>
-                <span class="text-[10.5px] text-[#A6A196]">Click bar to edit</span>
-              </div>
-              <div id="lane-headers" class="flex flex-col divide-y divide-[#2C2F35]"></div>
-              <button id="btn-score-add-track"
-                class="w-full py-2.5 bg-[#15171A] hover:bg-[#232730] border-t border-[#2C2F35] text-[12px] font-semibold text-[#7CC4FA] cursor-pointer"
-                title="Add another instrument layer (up to 6 extra)">+ Add Track</button>
-            </div>
-
-            <!-- Scrollable Timeline: Section Markers + Chord Track + Score SVG -->
-            <div id="score-timeline" class="flex flex-col flex-1 bg-[#17191C]">
-              <div class="flex h-[22px] border-b border-[#2C2F35] bg-[#121417]">
-                <div class="w-[88px] shrink-0"></div>
-                <div id="section-strip" class="flex"></div>
-              </div>
-              <div class="flex h-[46px] border-b border-[#3B3F47] bg-[#1B1D20]">
-                <div id="chord-header-meter"
-                  class="w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]"
-                  title="Click to change Time Signature">4/4</div>
-                <div id="chord-track" class="flex divide-x divide-[#2C2F35]"></div>
-              </div>
-              <div class="relative bg-[#17191C]">
-                <svg id="score-svg" viewBox="0 0 920 400" class="block cursor-crosshair"></svg>
-              </div>
-            </div>
-          </div>
+        <!-- Multi-System Wrapped Score (overflowing bars wrap down the page) -->
+        <div id="score-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-2.5 bg-[#141517]">
+          <div id="score-systems" class="flex flex-col gap-3 w-full"></div>
+          <div id="score-track-actions" class="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5 pb-2"></div>
         </div>
       </section>
 
@@ -1472,27 +1441,6 @@
           <button data-harm-iv="4" class="harm-btn hw-btn text-[12px]">+5th</button>
           <button data-harm-iv="5" class="harm-btn hw-btn text-[12px]">+6th</button>
         </div>
-      </div>
-
-      <!-- Remix Melody -->
-      <div class="p-3 flex flex-col gap-2">
-        <span class="micro-label text-[#E8E4DA]">Remix Melody</span>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="btn-mut-invert" class="hw-btn py-2 text-[12px]">Flip Upside Down</button>
-          <button id="btn-mut-retrograde" class="hw-btn py-2 text-[12px]">Play Backwards</button>
-          <button id="btn-mut-shift" class="hw-btn py-2 text-[12px]">Shift Groove</button>
-          <button id="btn-mut-embellish" class="hw-btn py-2 text-[12px]">Spice Up</button>
-        </div>
-      </div>
-
-      <!-- Helpful Tips / Linter -->
-      <div class="p-3 flex flex-col gap-2 flex-1">
-        <div class="flex items-center justify-between">
-          <span class="micro-label text-[#E8E4DA]">Helpful Tips</span>
-          <span id="linter-count"
-            class="font-mono-tech text-[11px] px-2 py-0.5 rounded-[3px] bg-[#141517] border border-[#2C2F35]">0</span>
-        </div>
-        <div id="linter-list" class="flex flex-col gap-2"></div>
       </div>
     </aside>
   </div>

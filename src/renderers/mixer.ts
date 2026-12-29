@@ -1,9 +1,27 @@
 import { audioEngine } from '../audio/engine';
 import { computeEqCurvePoints } from '../audio/fxRack';
 import { DRUM_KITS, getTrackColor } from '../core/constants';
-import { addExtraTrack, getAllTracks, getTrackInstrument, getTrackKey, getTrackMixer, removeExtraTrack, state } from '../core/state';
-import type { DelayDivision, DriveMode, DrumKitId, ReverbType } from '../core/types';
+import {
+  addCoreTrack,
+  addExtraTrack,
+  getAllTracks,
+  getRemovedCoreTracks,
+  getTrackInstrument,
+  getTrackKey,
+  getTrackMixer,
+  removeCoreTrack,
+  removeExtraTrack,
+  state,
+} from '../core/state';
+import type { CoreRemovableTrackKey, DelayDivision, DriveMode, DrumKitId, ReverbType } from '../core/types';
+import { markTrackAddedForAnim } from './scoreDraw';
 import { showToast } from '../ui/toast';
+
+const CORE_META: Record<CoreRemovableTrackKey, { label: string; color: string }> = {
+  harmony: { label: 'Harmony', color: '#E5A23A' },
+  bass: { label: 'Bass', color: '#4FA88B' },
+  rhythm: { label: 'Drums', color: '#E8E4DA' },
+};
 
 function fmtDb(v: number): string {
   return `${v > 0 ? '+' : ''}${Math.round(v)}dB`;
@@ -47,7 +65,7 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     const key = getTrackKey(track);
     const m = getTrackMixer(track);
     const isRhythm = track.role === 'rhythm';
-    const isExtra = !isRhythm && track.id !== 'melody' && track.id !== 'harmony' && track.id !== 'bass';
+    const isRemovable = key !== 'melody';
     const accent = getTrackColor(track);
     const subtitle = isRhythm ? (DRUM_KITS.find((k) => k.id === state.drumKit)?.label ?? 'Drum Kit') : getTrackInstrument(key).name;
     const scOn = m.sidechainEnabled ?? (track.role === 'harmony' || track.role === 'bass');
@@ -89,7 +107,7 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
             <div class="flex items-center gap-1 shrink-0">
               <button type="button" data-mx-sc="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded border cursor-pointer ${scOn ? 'bg-[#5A1E16] border-[#E05A3A] text-[#FFD1C7]' : 'bg-[#141517] border-[#323640] text-[#8C8880]'}" title="Sidechain ducking from Kick">SC</button>
               ${isRhythm ? '' : `<button type="button" data-mx-edit="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded bg-[#141517] border border-[#323640] text-[#B8B3A8] hover:text-white cursor-pointer" title="Edit sound">SYN</button>`}
-              ${isExtra ? `<button type="button" data-mx-del="${key}" class="px-1.5 py-1 text-[10px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer">×</button>` : ''}
+              ${isRemovable ? `<button type="button" data-mx-del="${key}" class="px-1.5 py-1 text-[10px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Remove ${track.name}">×</button>` : ''}
             </div>
           </div>
           ${isRhythm ? `<select data-mx-kit class="lane-inst-select" title="Drum Kit Preset">${DRUM_KITS.map((k) => `<option value="${k.id}"${k.id === state.drumKit ? ' selected' : ''}>${k.label}</option>`).join('')}</select>` : ''}
@@ -187,8 +205,55 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     audioEngine.syncChannelStrip(key);
     callbacks.onChange();
   }));
+  // Render restore buttons next to "+ Add Instrument Layer" in mixer header
+  const addBtn = document.getElementById('btn-mixer-add-track');
+  if (addBtn?.parentElement) {
+    let restoreWrap = document.getElementById('mixer-restore-tracks');
+    if (!restoreWrap) {
+      restoreWrap = document.createElement('div');
+      restoreWrap.id = 'mixer-restore-tracks';
+      restoreWrap.className = 'flex items-center gap-1.5';
+      addBtn.parentElement.insertBefore(restoreWrap, addBtn);
+    }
+    const removed = getRemovedCoreTracks(state);
+    restoreWrap.innerHTML = removed
+      .map((k) => {
+        const meta = CORE_META[k];
+        return `<button type="button" data-mx-restore="${k}" class="hw-btn anim-chip-enter px-2.5 text-[11.5px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}">+ ${meta.label}</button>`;
+      })
+      .join('');
+    restoreWrap.querySelectorAll<HTMLButtonElement>('[data-mx-restore]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.mxRestore as CoreRemovableTrackKey;
+        if (addCoreTrack(k)) {
+          markTrackAddedForAnim(k);
+          audioEngine.syncAllChannelStrips();
+          callbacks.onChange();
+          showToast(`Added ${CORE_META[k].label} line!`);
+        }
+      })
+    );
+  }
+
   container.querySelectorAll<HTMLButtonElement>('[data-mx-del]').forEach((b) => b.addEventListener('click', () => {
-    if (removeExtraTrack(b.dataset.mxDel!)) { audioEngine.syncAllChannelStrips(); callbacks.onChange(); showToast('Removed layer.'); }
+    const key = b.dataset.mxDel!;
+    const strip = container.querySelector<HTMLElement>(`.mixer-strip[data-strip-key="${key}"]`);
+    const doRemove = () => {
+      const ok = key === 'harmony' || key === 'bass' || key === 'rhythm'
+        ? removeCoreTrack(key)
+        : removeExtraTrack(key);
+      if (ok) {
+        audioEngine.syncAllChannelStrips();
+        callbacks.onChange();
+        showToast(key === 'harmony' || key === 'bass' || key === 'rhythm' ? `Removed ${CORE_META[key].label} line.` : 'Removed layer.');
+      }
+    };
+    if (strip && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      strip.classList.add('anim-lane-exit');
+      window.setTimeout(doRemove, 170);
+    } else {
+      doRemove();
+    }
   }));
   container.querySelectorAll<HTMLSelectElement>('[data-mx-kit]').forEach((sel) => sel.addEventListener('change', () => { state.drumKit = sel.value as DrumKitId; callbacks.onChange(); }));
   container.querySelectorAll<HTMLSelectElement>('[data-mx-drvmode]').forEach((sel) => sel.addEventListener('change', () => {

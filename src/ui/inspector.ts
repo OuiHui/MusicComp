@@ -9,7 +9,6 @@ import {
   SECTION_PRESETS,
   TIME_SIGNATURE_PRESETS,
 } from '../core/constants';
-import { runLinter } from '../core/linter';
 import { formatTimeSig, getBarDurationTicks, getBarKeyMode, getBarTempo, getBarTimeSig } from '../core/meter';
 import { getSelectedNotes } from '../core/selection';
 import {
@@ -18,18 +17,14 @@ import {
   addHairpin,
   addTextMark,
   applyChordProgression,
-  applyLinterFix,
-  embellishMelody,
   getChordsForBar,
   getTotalBars,
   harmonizeSelectedNotes,
-  invertMelody,
   loadBlueprintIntoState,
   removeChordById,
   removeDynamicMark,
   removeHairpin,
   removeTextMark,
-  retrogradeMelody,
   saveSnapshot,
   setBarline,
   setKeySignatureChange,
@@ -38,7 +33,6 @@ import {
   setTempoChange,
   setTimeSignature,
   setVolta,
-  shiftMelodyRhythm,
   state,
   syncBarFromChord,
   toggleRepeatStart,
@@ -177,29 +171,6 @@ export function renderInspector(onChange: () => void): void {
       if (lyricInp && document.activeElement !== lyricInp) lyricInp.value = first.lyric ?? '';
     }
   }
-
-  const issues = runLinter(state);
-  setTxt('linter-count', String(issues.length));
-  const list = document.getElementById('linter-list');
-  if (!list) return;
-  if (!issues.length) {
-    list.innerHTML = `<div class="p-2.5 bg-[#141517] border border-[#2C2F35] rounded-[4px] text-[12px] text-[#4FA88B]">Clean mix &amp; playable ranges!</div>`;
-    return;
-  }
-  list.innerHTML = issues.slice(0, 12).map((iss, idx) => `
-    <div class="p-2.5 bg-[#141517] border ${iss.severity === 'warn' ? 'border-[#E5A23A]/55' : 'border-[#5A9BD4]/45'} rounded-[4px] flex flex-col gap-1.5">
-      <span class="text-[12px] font-semibold ${iss.severity === 'warn' ? 'text-[#E5A23A]' : 'text-[#5A9BD4]'}">${iss.title}</span>
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] text-[#A6A196] leading-snug">${iss.desc}</span>
-        <button data-issue-idx="${idx}" class="lint-fix hw-btn py-1 px-2.5 text-[11.5px] shrink-0">${iss.action}</button>
-      </div>
-    </div>`).join('');
-  list.querySelectorAll<HTMLButtonElement>('.lint-fix').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      const iss = issues[Number(btn.dataset.issueIdx)];
-      if (iss) { applyLinterFix(iss); onChange(); showToast(`Applied fix: ${iss.action}`); }
-    })
-  );
 }
 
 export function bindInspectorEvents(onChange: () => void): void {
@@ -373,9 +344,4 @@ export function bindInspectorEvents(onChange: () => void): void {
       if (added.length) { onChange(); showToast(`Added ${added.length} harmony note${added.length === 1 ? '' : 's'}.`); }
     })
   );
-
-  document.getElementById('btn-mut-invert')?.addEventListener('click', () => { if (invertMelody()) { onChange(); showToast('Flipped melody upside down!'); } });
-  document.getElementById('btn-mut-retrograde')?.addEventListener('click', () => { if (retrogradeMelody()) { onChange(); showToast('Reversed melody!'); } });
-  document.getElementById('btn-mut-shift')?.addEventListener('click', () => { if (shiftMelodyRhythm()) { onChange(); showToast('Shifted groove forward!'); } });
-  document.getElementById('btn-mut-embellish')?.addEventListener('click', () => { if (embellishMelody()) { onChange(); showToast(`Spiced up melody in ${state.keyMode}!`); } });
 }

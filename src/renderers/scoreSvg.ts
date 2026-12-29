@@ -42,8 +42,8 @@ import {
   ROW_STRIDE,
   SCORE_LEFT,
   STEP_PX,
+  getScoreSystems,
   getShowNoteNames,
-  getScoreLayout,
   renderScoreSVG,
   renderedNotes,
   setShowNoteNames,
@@ -54,6 +54,7 @@ import {
   xForTickInLayout,
   yForPitch,
   yToMidi,
+  type ScoreSystem,
 } from './scoreDraw';
 
 export { getShowNoteNames, renderScoreSVG, updateScorePlayhead };
@@ -65,10 +66,23 @@ export function toggleNoteNames(): boolean {
   return next;
 }
 
-function getSvgCoords(svg: SVGSVGElement, e: MouseEvent): { sx: number; sy: number } {
+function getSvgFromEvent(target: EventTarget | null): { svg: SVGSVGElement; sysIdx: number; sys: ScoreSystem } | null {
+  if (!(target instanceof Element)) return null;
+  const svg = target.closest<SVGSVGElement>('.score-system-svg');
+  if (!svg) return null;
+  const sysIdx = Number(svg.dataset.sysIdx);
+  const systems = getScoreSystems();
+  const sys = systems[sysIdx];
+  if (!sys) return null;
+  return { svg, sysIdx, sys };
+}
+
+function getSvgCoords(svg: SVGSVGElement, sys: ScoreSystem, e: MouseEvent): { sx: number; sy: number } {
   const rect = svg.getBoundingClientRect();
-  const { viewW, viewH } = getScoreLayout();
-  return { sx: ((e.clientX - rect.left) / rect.width) * viewW, sy: ((e.clientY - rect.top) / rect.height) * viewH };
+  return {
+    sx: ((e.clientX - rect.left) / Math.max(1, rect.width)) * sys.viewW,
+    sy: ((e.clientY - rect.top) / Math.max(1, rect.height)) * sys.viewH,
+  };
 }
 
 function findNoteById(id: string): { track: Track; trackKey: string; note: NoteEvent } | null {
@@ -81,23 +95,42 @@ function findNoteById(id: string): { track: Track; trackKey: string; note: NoteE
 
 const DEFAULT_READOUT = 'Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete';
 
+function hideAllGhosts(): void {
+  document.querySelectorAll('.svg-hover-ghost').forEach((g) => g.setAttribute('opacity', '0'));
+  document.querySelectorAll('.svg-hover-lane').forEach((l) => l.setAttribute('opacity', '0'));
+}
+
 export function bindScoreInteractions(onChange: () => void): void {
-  const svgEl = document.getElementById('score-svg');
-  if (!(svgEl instanceof SVGSVGElement)) return;
+  const root = document.getElementById('score-systems');
+  if (!root) return;
   const readout = document.getElementById('score-hover-readout');
   let isInteracting = false;
 
-  svgEl.addEventListener('mousemove', (e) => {
+  root.addEventListener('mousemove', (e) => {
     if (isInteracting) return;
-    const ghost = document.getElementById('svg-hover-ghost');
-    const head = document.getElementById('svg-ghost-head');
-    const line = document.getElementById('svg-ghost-line');
-    const laneBand = document.getElementById('svg-hover-lane');
+    const hitCtx = getSvgFromEvent(e.target);
+    if (!hitCtx) {
+      hideAllGhosts();
+      return;
+    }
+    const { svg, sys } = hitCtx;
+    // Hide ghosts on other systems
+    document.querySelectorAll<SVGSVGElement>('.score-system-svg').forEach((other) => {
+      if (other !== svg) {
+        other.querySelector('.svg-hover-ghost')?.setAttribute('opacity', '0');
+        other.querySelector('.svg-hover-lane')?.setAttribute('opacity', '0');
+      }
+    });
+
+    const ghost = svg.querySelector('.svg-hover-ghost');
+    const head = svg.querySelector('.svg-ghost-head');
+    const line = svg.querySelector('.svg-ghost-line');
+    const laneBand = svg.querySelector('.svg-hover-lane');
     if (!ghost || !head || !line) return;
 
-    const { bars, totalTicks, scoreW, tracks } = getScoreLayout();
+    const tracks = getAllTracks(state);
     const hitId = (e.target as Element | null)?.getAttribute('data-note-id');
-    const { sx, sy } = getSvgCoords(svgEl, e);
+    const { sx, sy } = getSvgCoords(svg, sys, e);
 
     if (hitId) {
       ghost.setAttribute('opacity', '0');
@@ -149,7 +182,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       return;
     }
 
-    if (sx < SCORE_LEFT || sx > SCORE_LEFT + scoreW || getPointerTool() === 'select') {
+    if (sx < SCORE_LEFT || sx > SCORE_LEFT + sys.scoreW || getPointerTool() === 'select' || !tracks.length) {
       ghost.setAttribute('opacity', '0');
       laneBand?.setAttribute('opacity', '0');
       if (readout) readout.textContent = DEFAULT_READOUT;
@@ -159,7 +192,7 @@ export function bindScoreInteractions(onChange: () => void): void {
     const staffIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor((sy - 14) / ROW_STRIDE)));
     const track = tracks[staffIdx];
     const staffTop = staffTopForIndex(staffIdx);
-    const rawTick = tickForXInLayout(sx, bars);
+    const rawTick = tickForXInLayout(sx, sys.bars);
     const isRhythm = track.role === 'rhythm';
 
     if (laneBand) {
@@ -172,18 +205,18 @@ export function bindScoreInteractions(onChange: () => void): void {
     let gy = sy;
     let label = '';
     if (isRhythm) {
-      const tick = Math.max(0, Math.min(totalTicks - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
+      const tick = Math.max(sys.startTick, Math.min(sys.endTick - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
       const bar = getBarAtTick(tick, state);
       const beat = ((tick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
       const offsetDelta = staffTop - 320;
       const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - sy) < Math.abs(a.staffY + offsetDelta - sy) ? b : a));
-      gx = xForTickInLayout(tick, bars) + 6;
+      gx = xForTickInLayout(tick, sys.bars) + 6;
       gy = row.staffY + offsetDelta;
       label = `Drums · ${row.label} · Bar ${bar + 1}, Beat ${beat}`;
     } else {
-      const bar = getBarAtTick(rawTick, state);
+      const bar = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(rawTick, state)));
       const barKey = getBarKeyMode(bar, state);
-      const barBg = bars[bar];
+      const barBg = sys.bars.find((b) => b.bar === bar);
       const slot = getNextSequentialSlotInBar(track, bar, state.entryVoice, state);
       if (!slot || !barBg) {
         ghost.setAttribute('opacity', '0');
@@ -215,14 +248,15 @@ export function bindScoreInteractions(onChange: () => void): void {
     if (readout) readout.textContent = label;
   });
 
-  svgEl.addEventListener('mouseleave', () => {
+  root.addEventListener('mouseleave', () => {
     if (isInteracting) return;
-    document.getElementById('svg-hover-ghost')?.setAttribute('opacity', '0');
-    document.getElementById('svg-hover-lane')?.setAttribute('opacity', '0');
+    hideAllGhosts();
     if (readout) readout.textContent = DEFAULT_READOUT;
   });
 
-  svgEl.addEventListener('dblclick', (e) => {
+  root.addEventListener('dblclick', (e) => {
+    const hitCtx = getSvgFromEvent(e.target);
+    if (!hitCtx) return;
     const hitId = (e.target as Element | null)?.getAttribute('data-note-id');
     if (!hitId) return;
     e.preventDefault();
@@ -232,11 +266,14 @@ export function bindScoreInteractions(onChange: () => void): void {
     onChange();
   });
 
-  svgEl.addEventListener('mousedown', (e) => {
+  root.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    const hitCtx = getSvgFromEvent(e.target);
+    if (!hitCtx) return;
+    const { svg, sysIdx, sys } = hitCtx;
     audioEngine.ensureInit();
-    const { bars, totalTicks, scoreW, tracks } = getScoreLayout();
-    const { sx: startX, sy: startY } = getSvgCoords(svgEl, e);
+    const tracks = getAllTracks(state);
+    const { sx: startX, sy: startY } = getSvgCoords(svg, sys, e);
     const hitId = (e.target as Element | null)?.getAttribute('data-note-id');
     const addMod = e.shiftKey || e.ctrlKey || e.metaKey;
 
@@ -266,24 +303,23 @@ export function bindScoreInteractions(onChange: () => void): void {
       renderScoreSVG();
 
       const onMove = (me: MouseEvent) => {
-        const { sx: curX, sy: curY } = getSvgCoords(svgEl, me);
+        const { sx: curX, sy: curY } = getSvgCoords(svg, sys, me);
         if (!dragged && Math.hypot(curX - startX, curY - startY) > 4) {
           dragged = true;
           if (!saved) { saveSnapshot(); saved = true; }
-          svgEl.style.cursor = 'grabbing';
+          svg.style.cursor = 'grabbing';
         }
         if (!dragged) return;
         const tickSnap = me.shiftKey ? STEP_TICKS : Math.min(240, state.prSnapTicks);
-        const dTicks = Math.round((tickForXInLayout(curX, bars) - tickForXInLayout(startX, bars)) / tickSnap) * tickSnap;
+        const dTicks = Math.round((tickForXInLayout(curX, sys.bars) - tickForXInLayout(startX, sys.bars)) / tickSnap) * tickSnap;
         const dSteps = Math.round((startY - curY) / STEP_PX);
         const dDrumRows = Math.round((startY - curY) / 11);
 
         dragItems.forEach((d) => {
           if (d.track.role === 'rhythm') {
-            d.note.startTick = Math.max(0, Math.min(totalTicks - 60, d.origTick + dTicks));
+            d.note.startTick = Math.max(0, Math.min(sys.endTick - 60, d.origTick + dTicks));
             d.note.pitchMidi = getNextDrumMidi(d.origMidi, dDrumRows);
           } else {
-            // Keep pitched notes locked to their beat on the score (pitch-only drag)
             d.note.startTick = d.origTick;
             if (!d.note.isRest) {
               const clef = getTrackClef(d.track);
@@ -305,7 +341,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isInteracting = false;
-        svgEl.style.cursor = getPointerTool() === 'select' ? 'default' : 'crosshair';
+        svg.style.cursor = getPointerTool() === 'select' ? 'default' : 'crosshair';
         if (dragged) markGuideStep('edit');
         else if (anchor && !anchor.note.isRest && !addMod) audioEngine.triggerTrackNote(anchor.track, anchor.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.25, 0.8);
         onChange();
@@ -321,18 +357,19 @@ export function bindScoreInteractions(onChange: () => void): void {
     let boxDragging = false;
 
     const onMove = (me: MouseEvent) => {
-      const { sx: curX, sy: curY } = getSvgCoords(svgEl, me);
+      const { sx: curX, sy: curY } = getSvgCoords(svg, sys, me);
       if (!boxDragging && Math.hypot(curX - startX, curY - startY) > 5) {
         boxDragging = true;
-        document.getElementById('svg-hover-ghost')?.setAttribute('opacity', '0');
+        hideAllGhosts();
       }
       if (!boxDragging) return;
       const x1 = Math.min(startX, curX), y1 = Math.min(startY, curY), x2 = Math.max(startX, curX), y2 = Math.max(startY, curY);
       const nextIds = new Set(baseSelected);
-      renderedNotes.forEach((rn) => { if (rn.x >= x1 && rn.x <= x2 && rn.y >= y1 && rn.y <= y2) nextIds.add(rn.id); });
+      renderedNotes.forEach((rn) => { if (rn.sysIdx === sysIdx && rn.x >= x1 && rn.x <= x2 && rn.y >= y1 && rn.y <= y2) nextIds.add(rn.id); });
       setSelection(nextIds);
       renderScoreSVG();
-      const marq = document.getElementById('svg-marquee');
+      const liveSvg = document.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sysIdx}"]`);
+      const marq = liveSvg?.querySelector('.svg-marquee');
       if (marq) {
         marq.setAttribute('x', String(x1)); marq.setAttribute('y', String(y1));
         marq.setAttribute('width', String(x2 - x1)); marq.setAttribute('height', String(y2 - y1));
@@ -352,7 +389,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         onChange();
         return;
       }
-      if (startX < SCORE_LEFT || startX > SCORE_LEFT + scoreW || startY < 24 || startY > staffTopForIndex(tracks.length - 1) + 64) {
+      if (!tracks.length || startX < SCORE_LEFT || startX > SCORE_LEFT + sys.scoreW || startY < 24 || startY > staffTopForIndex(tracks.length - 1) + 64) {
         clearSelectedBarRange();
         onChange();
         return;
@@ -360,8 +397,8 @@ export function bindScoreInteractions(onChange: () => void): void {
       const staffIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor((startY - 14) / ROW_STRIDE)));
       const track = tracks[staffIdx];
       const staffTop = staffTopForIndex(staffIdx);
-      const rawTick = tickForXInLayout(startX, bars);
-      const barIdx = getBarAtTick(rawTick, state);
+      const rawTick = tickForXInLayout(startX, sys.bars);
+      const barIdx = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(rawTick, state)));
       const barKey = getBarKeyMode(barIdx, state);
       state.selectedChordBar = barIdx;
       const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
@@ -369,7 +406,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       if (track.role === 'rhythm') {
         saveSnapshot();
         const offsetDelta = staffTop - 320;
-        const stepTick = Math.max(0, Math.min(totalTicks - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
+        const stepTick = Math.max(sys.startTick, Math.min(sys.endTick - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
         const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - startY) < Math.abs(a.staffY + offsetDelta - startY) ? b : a));
         track.notes.push({ id: uid(), pitchMidi: row.midi, startTick: stepTick, durationTicks: STEP_TICKS, velocity: 0.85, isGhostNote: false });
         audioEngine.triggerTrackNote(track, row.midi, audioEngine.audioContext!.currentTime, 0.2, 0.85);

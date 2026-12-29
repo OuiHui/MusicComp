@@ -5,7 +5,6 @@ import {
   formatKeyShort,
   formatTimeSig,
   getBarKeyMode,
-  getBarLayoutWidthPx,
   getBarTimeSig,
   isKeyChangeBar,
   isTimeSigChangeBar,
@@ -18,6 +17,8 @@ import {
   setSelectedBarRange,
 } from '../core/selection';
 import {
+  addCoreTrack,
+  addExtraTrack,
   clearBarRange,
   copyBarRange,
   deleteBarAt,
@@ -29,6 +30,7 @@ import {
   getLoopRange,
   getPitchedTrackById,
   getPrimaryChordForBar,
+  getRemovedCoreTracks,
   getTotalBars,
   getTrackClef,
   getTrackInstrument,
@@ -37,6 +39,7 @@ import {
   insertBarAt,
   moveBarRange,
   pasteBarRange,
+  removeCoreTrack,
   removeExtraTrack,
   removeSectionAtBar,
   renameTrack,
@@ -46,8 +49,17 @@ import {
   state,
 } from '../core/state';
 import { buildChordPitches, computeRoman, formatChordSymbol } from '../core/theory';
-import type { ClefType } from '../core/types';
+import type { ClefType, CoreRemovableTrackKey } from '../core/types';
 import { showToast } from '../ui/toast';
+import {
+  computeAnimationDiff,
+  getNewlyAddedBarStart,
+  getNewlyAddedSysStart,
+  getNewlyAddedTrackKeys,
+  getScoreSystems,
+  markTrackAddedForAnim,
+  type ScoreSystem,
+} from './scoreDraw';
 
 export interface TimelineModalCallbacks {
   openKeyModal: (bar: number) => void;
@@ -63,9 +75,79 @@ export function registerTimelineModalCallbacks(cbs: TimelineModalCallbacks): voi
   modalCallbacks = cbs;
 }
 
-function getBarWidthPx(bar: number): number {
-  const baseBarW = Math.max(110, Math.min(280, state.scoreZoom || 204));
-  return getBarLayoutWidthPx(bar, baseBarW, state);
+const CORE_TRACK_META: Record<CoreRemovableTrackKey, { label: string; color: string }> = {
+  harmony: { label: 'Harmony', color: '#E5A23A' },
+  bass: { label: 'Bass', color: '#4FA88B' },
+  rhythm: { label: 'Drums', color: '#E8E4DA' },
+};
+
+const pendingTrackRemovals = new Set<string>();
+let pendingBarRemoval = false;
+
+export function animateAndRemoveTrack(key: string, onChange: () => void): void {
+  if (key === 'melody' || pendingTrackRemovals.has(key)) return;
+  pendingTrackRemovals.add(key);
+
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const targets = document.querySelectorAll<HTMLElement | SVGElement>(
+    `[data-lane-row="${key}"], .score-staff-group[data-staff-key="${key}"], .mixer-strip[data-strip-key="${key}"]`
+  );
+  targets.forEach((el) => {
+    el.classList.add(el instanceof SVGElement ? 'anim-staff-exit' : 'anim-lane-exit');
+  });
+
+  const finish = () => {
+    pendingTrackRemovals.delete(key);
+    let ok = false;
+    let label = key;
+    if (key === 'harmony' || key === 'bass' || key === 'rhythm') {
+      ok = removeCoreTrack(key);
+      label = CORE_TRACK_META[key].label;
+    } else {
+      ok = removeExtraTrack(key);
+      label = 'layer';
+    }
+    if (ok) {
+      audioEngine.syncAllChannelStrips();
+      onChange();
+      showToast(`Removed ${label}. You can add it back anytime below the score.`);
+    }
+  };
+
+  if (reduced || !targets.length) finish();
+  else window.setTimeout(finish, 170);
+}
+
+export function animateAndRemoveBar(barIdx: number, onChange: () => void): void {
+  if (pendingBarRemoval || getTotalBars(state) <= 1) return;
+  pendingBarRemoval = true;
+
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const systems = getScoreSystems();
+  const sys = systems.find((s) => barIdx >= s.startBar && barIdx <= s.endBar);
+  const isSoleBarInLastSys = Boolean(sys && systems.length > 1 && sys.startBar === sys.endBar && sys.sysIdx === systems.length - 1);
+
+  if (isSoleBarInLastSys && sys) {
+    document.querySelector(`.score-system[data-sys-idx="${sys.sysIdx}"]`)?.classList.add('anim-system-exit');
+  } else {
+    document.querySelectorAll(`[data-sec-bar="${barIdx}"], .chord-cell[data-cbar="${barIdx}"]`).forEach((el) => {
+      el.classList.add('anim-bar-exit');
+    });
+  }
+
+  const finish = () => {
+    pendingBarRemoval = false;
+    if (deleteBarAt(barIdx)) {
+      const nextBar = Math.max(0, Math.min(getTotalBars(state) - 1, barIdx));
+      setSelectedBarRange(nextBar, nextBar, nextBar);
+      state.selectedChordBar = nextBar;
+      onChange();
+      showToast(`Deleted Bar ${barIdx + 1}.`);
+    }
+  };
+
+  if (reduced) finish();
+  else window.setTimeout(finish, 155);
 }
 
 function getSectionRangeForBar(secBar: number): { start: number; end: number } {
@@ -99,6 +181,106 @@ function auditionTrackSample(trackKey: string): void {
   const sample = track.notes.find((n) => !n.isRest);
   const pitch = sample ? sample.pitchMidi : Math.round((inst.range.sweetMinMidi + inst.range.sweetMaxMidi) / 2);
   audioEngine.auditionNote(trackKey, pitch, 0.45, 0.84);
+}
+
+// =========================================================================
+// MULTI-SYSTEM SHELL (REBUILT ON RENDER)
+// =========================================================================
+export function syncScoreSystemsShell(): ScoreSystem[] {
+  const container = document.getElementById('score-systems');
+  const systems = getScoreSystems();
+  if (!container) return systems;
+
+  computeAnimationDiff();
+  const newSysStart = getNewlyAddedSysStart();
+
+  container.innerHTML = systems
+    .map((sys) => {
+      const si = sys.sysIdx;
+      const barLabel = sys.startBar === sys.endBar ? `Bar ${sys.startBar + 1}` : `Bars ${sys.startBar + 1}–${sys.endBar + 1}`;
+      const sysAnim = newSysStart >= 0 && si >= newSysStart ? ' anim-system-enter' : '';
+      const meterTxt = formatTimeSig(getBarTimeSig(sys.startBar, state));
+      return `
+        <div class="score-system flex border border-[#3B3F47] bg-[#17191C] rounded-[3px] w-full overflow-hidden${sysAnim}" data-sys-idx="${si}">
+          <div class="score-sys-headers w-[184px] shrink-0 bg-[#1B1D20] border-r border-[#3B3F47] flex flex-col">
+            <div class="h-[22px] px-2 border-b border-[#2C2F35] flex items-center justify-between text-[10px] font-mono-tech text-[#8C8880] uppercase">
+              <span>${barLabel}</span>
+              ${systems.length > 1 ? `<span class="text-[#5A9BD4]/85">Line ${si + 1}</span>` : ''}
+            </div>
+            <div class="h-[46px] px-2 border-b border-[#2C2F35] flex flex-col justify-center">
+              <span class="micro-label text-[#E8E4DA]">Chords</span>
+              <span class="text-[10.5px] text-[#A6A196]">Click bar to edit</span>
+            </div>
+            <div class="lane-headers-list flex flex-col divide-y divide-[#2C2F35]" data-sys-headers="${si}"></div>
+          </div>
+          <div class="score-sys-timeline relative flex flex-col flex-1 min-w-0 bg-[#17191C] overflow-hidden" data-sys-timeline="${si}">
+            <div class="flex h-[22px] border-b border-[#2C2F35] bg-[#121417]">
+              <div class="w-[88px] shrink-0"></div>
+              <div class="section-strip flex" data-sys-sec="${si}"></div>
+            </div>
+            <div class="flex h-[46px] border-b border-[#3B3F47] bg-[#1B1D20]">
+              <div class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</div>
+              <div class="chord-track flex divide-x divide-[#2C2F35]" data-sys-chord="${si}"></div>
+            </div>
+            <div class="relative bg-[#17191C]">
+              <svg class="score-system-svg block cursor-crosshair" data-sys-idx="${si}" viewBox="0 0 ${sys.viewW} ${sys.viewH}" style="width:${sys.viewW}px;height:${sys.viewH}px"></svg>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  container.querySelectorAll<HTMLElement>('.chord-header-meter').forEach((el) => {
+    el.addEventListener('click', () => {
+      const b = Number(el.dataset.sysMeter) || 0;
+      state.selectedChordBar = b;
+      modalCallbacks.openMeterModal(b);
+    });
+  });
+
+  return systems;
+}
+
+export function renderScoreTrackActions(onChange: () => void): void {
+  const el = document.getElementById('score-track-actions');
+  if (!el) return;
+  const removed = getRemovedCoreTracks(state);
+
+  const restoreBtns = removed
+    .map((key) => {
+      const meta = CORE_TRACK_META[key];
+      return `<button type="button" data-restore-core="${key}" class="hw-btn anim-chip-enter px-3 py-1.5 text-[12px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}" title="Add back the ${meta.label} line">
+        <span class="w-2 h-2 rounded-full" style="background:${meta.color}"></span>
+        <span>+ Add ${meta.label}</span>
+      </button>`;
+    })
+    .join('');
+
+  el.innerHTML = `
+    <button id="btn-score-add-track" type="button" class="hw-btn px-3 py-1.5 text-[12px] font-semibold text-[#7CC4FA] border-[#5A9BD4]/50" title="Add another instrument layer (up to 6 extra)">+ Add Track</button>
+    ${restoreBtns}
+  `;
+
+  el.querySelector('#btn-score-add-track')?.addEventListener('click', () => {
+    const t = addExtraTrack('violin');
+    if (!t) { showToast('Maximum 6 extra layers reached.', true); return; }
+    if (t.id) markTrackAddedForAnim(t.id);
+    audioEngine.syncAllChannelStrips();
+    onChange();
+    showToast(`Added "${t.name}" (${t.sub})!`);
+  });
+
+  el.querySelectorAll<HTMLButtonElement>('[data-restore-core]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.restoreCore as CoreRemovableTrackKey;
+      if (addCoreTrack(key)) {
+        markTrackAddedForAnim(key);
+        audioEngine.syncAllChannelStrips();
+        onChange();
+        showToast(`Added ${CORE_TRACK_META[key].label} line!`);
+      }
+    });
+  });
 }
 
 // =========================================================================
@@ -240,13 +422,17 @@ function openBarContextMenu(bar: number, clientX: number, clientY: number, onCha
         onChange();
         showToast(`Cleared notes in ${label}.`);
       } else if (act === 'delete') {
-        const removed = deleteBarRange(sel.start, sel.end);
-        if (removed > 0) {
-          const nextBar = Math.max(0, Math.min(getTotalBars(state) - 1, sel.start));
-          setSelectedBarRange(nextBar, nextBar, nextBar);
-          state.selectedChordBar = nextBar;
-          onChange();
-          showToast(`Deleted ${removed} bar${removed === 1 ? '' : 's'}.`);
+        if (count === 1) {
+          animateAndRemoveBar(sel.start, onChange);
+        } else {
+          const removed = deleteBarRange(sel.start, sel.end);
+          if (removed > 0) {
+            const nextBar = Math.max(0, Math.min(getTotalBars(state) - 1, sel.start));
+            setSelectedBarRange(nextBar, nextBar, nextBar);
+            state.selectedChordBar = nextBar;
+            onChange();
+            showToast(`Deleted ${removed} bar${removed === 1 ? '' : 's'}.`);
+          }
         }
       }
     });
@@ -254,41 +440,72 @@ function openBarContextMenu(bar: number, clientX: number, clientY: number, onCha
 }
 
 // =========================================================================
-// DROP INDICATOR FOR BAR REORDERING
+// DROP INDICATOR FOR CROSS-SYSTEM BAR REORDERING
 // =========================================================================
-function getDropIndicator(): HTMLDivElement | null {
-  const tl = document.getElementById('score-timeline');
-  if (!tl) return null;
-  let el = document.getElementById('bar-drop-indicator') as HTMLDivElement | null;
-  if (!el) {
-    tl.style.position = 'relative';
-    el = document.createElement('div');
-    el.id = 'bar-drop-indicator';
-    el.className = 'bar-drop-indicator hidden';
-    tl.appendChild(el);
-  }
-  return el;
+function showDropIndicatorAt(sysIdx: number, lineLeftPx: number): void {
+  document.querySelectorAll('.bar-drop-indicator').forEach((el) => el.remove());
+  const tl = document.querySelector<HTMLElement>(`.score-sys-timeline[data-sys-timeline="${sysIdx}"]`);
+  if (!tl) return;
+  const el = document.createElement('div');
+  el.className = 'bar-drop-indicator';
+  el.style.left = `${lineLeftPx}px`;
+  tl.appendChild(el);
 }
 
 function hideDropIndicator(): void {
-  document.getElementById('bar-drop-indicator')?.classList.add('hidden');
+  document.querySelectorAll('.bar-drop-indicator').forEach((el) => el.remove());
 }
 
-function computeBarGapFromClientX(clientX: number, stripEl: HTMLElement): { gap: number; lineLeftPx: number } {
-  const cells = Array.from(stripEl.querySelectorAll<HTMLElement>('[data-sec-bar]'));
-  const tl = document.getElementById('score-timeline');
-  const tlLeft = tl ? tl.getBoundingClientRect().left : 0;
-  if (!cells.length) return { gap: 0, lineLeftPx: 88 };
+function computeBarGapFromPoint(clientX: number, clientY: number): { gap: number; sysIdx: number; lineLeftPx: number } {
+  const sysTimelines = Array.from(document.querySelectorAll<HTMLElement>('.score-sys-timeline'));
+  if (!sysTimelines.length) return { gap: 0, sysIdx: 0, lineLeftPx: 88 };
 
-  for (let i = 0; i < cells.length; i++) {
-    const r = cells[i].getBoundingClientRect();
-    const mid = r.left + r.width / 2;
-    if (clientX < mid) {
-      return { gap: i, lineLeftPx: r.left - tlLeft };
+  // Find system vertically closest to pointer
+  let targetTl = sysTimelines[0];
+  let bestDist = Infinity;
+  for (const tl of sysTimelines) {
+    const r = tl.getBoundingClientRect();
+    const dist = clientY >= r.top && clientY <= r.bottom ? 0 : Math.min(Math.abs(clientY - r.top), Math.abs(clientY - r.bottom));
+    if (dist < bestDist) {
+      bestDist = dist;
+      targetTl = tl;
     }
   }
-  const lastR = cells[cells.length - 1].getBoundingClientRect();
-  return { gap: cells.length, lineLeftPx: lastR.right - tlLeft };
+  const sysIdx = Number(targetTl.dataset.sysTimeline) || 0;
+  const tlLeft = targetTl.getBoundingClientRect().left;
+  const cells = Array.from(targetTl.querySelectorAll<HTMLElement>('[data-sec-bar]'));
+  if (!cells.length) return { gap: 0, sysIdx, lineLeftPx: 88 };
+
+  for (const cell of cells) {
+    const r = cell.getBoundingClientRect();
+    if (clientX < r.left + r.width / 2) {
+      return { gap: Number(cell.dataset.secBar), sysIdx, lineLeftPx: r.left - tlLeft };
+    }
+  }
+  const lastCell = cells[cells.length - 1];
+  const lastR = lastCell.getBoundingClientRect();
+  return { gap: Number(lastCell.dataset.secBar) + 1, sysIdx, lineLeftPx: lastR.right - tlLeft };
+}
+
+function findBarFromPoint(clientX: number, clientY: number, selector: string): number | null {
+  const hit = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>(selector);
+  if (hit) {
+    const v = Number(hit.dataset.secBar ?? hit.dataset.cbar);
+    if (Number.isFinite(v)) return v;
+  }
+  const sysTimelines = Array.from(document.querySelectorAll<HTMLElement>('.score-sys-timeline'));
+  for (const tl of sysTimelines) {
+    const r = tl.getBoundingClientRect();
+    if (clientY >= r.top - 16 && clientY <= r.bottom + 16) {
+      const cells = Array.from(tl.querySelectorAll<HTMLElement>(selector));
+      const matched = cells.find((c) => {
+        const cr = c.getBoundingClientRect();
+        return clientX >= cr.left && clientX <= cr.right;
+      });
+      if (matched) return Number(matched.dataset.secBar ?? matched.dataset.cbar);
+    }
+  }
+  return null;
 }
 
 function applyLiveBarSelectionClasses(start: number, end: number): void {
@@ -305,65 +522,72 @@ function applyLiveBarSelectionClasses(start: number, end: number): void {
 }
 
 // =========================================================================
-// SECTION / BAR RULER STRIP (DRAG SELECT + DRAG REORDER + INSERT + BADGES)
+// SECTION / BAR RULER STRIPS (ACROSS ALL WRAPPED SYSTEMS)
 // =========================================================================
 export function renderSectionStrip(onChange: () => void): void {
-  const el = document.getElementById('section-strip');
-  if (!el) return;
+  const systems = getScoreSystems();
   const totalBars = getTotalBars(state);
   const lr = getLoopRange(state);
-  let totalW = 0;
+  const newBarStart = getNewlyAddedBarStart();
 
-  el.innerHTML = Array.from({ length: totalBars })
-    .map((_, b) => {
-      const barW = getBarWidthPx(b);
-      totalW += barW;
-      const sec = state.sections.find((s) => s.bar === b);
-      const sel = isBarSelected(b);
-      const kChange = b > 0 && isKeyChangeBar(b, state);
-      const tsChange = b > 0 && isTimeSigChangeBar(b, state);
-      const loopTop = state.loopEnabled && b >= lr.startBar && b <= lr.endBar ? 'border-t-2 border-t-[#4FA88B]' : '';
-      const isLast = b === totalBars - 1;
+  systems.forEach((sys) => {
+    const el = document.querySelector<HTMLElement>(`.section-strip[data-sys-sec="${sys.sysIdx}"]`);
+    if (!el) return;
 
-      const kBadge = kChange
-        ? `<button type="button" data-open-key="${b}" class="sig-pill-key" title="Key changes to ${getBarKeyMode(b, state)} at Bar ${b + 1} (click to edit)">${formatKeyShort(getBarKeyMode(b, state))}</button>`
-        : '';
-      const tsBadge = tsChange
-        ? `<button type="button" data-open-meter="${b}" class="sig-pill-meter" title="Time signature changes to ${formatTimeSig(getBarTimeSig(b, state))} at Bar ${b + 1} (click to edit)">${formatTimeSig(getBarTimeSig(b, state))}</button>`
-        : '';
+    el.innerHTML = sys.bars
+      .map((bg) => {
+        const b = bg.bar;
+        const barW = bg.w;
+        const sec = state.sections.find((s) => s.bar === b);
+        const sel = isBarSelected(b);
+        const kChange = b > 0 && isKeyChangeBar(b, state);
+        const tsChange = b > 0 && isTimeSigChangeBar(b, state);
+        const loopTop = state.loopEnabled && b >= lr.startBar && b <= lr.endBar ? 'border-t-2 border-t-[#4FA88B]' : '';
+        const isLast = b === totalBars - 1;
+        const addAnim = newBarStart >= 0 && b >= newBarStart ? ' anim-bar-enter' : '';
 
-      const insLeft = `<button type="button" data-ins-bar="${b}" class="bar-ins-handle is-left" title="Insert bar before Bar ${b + 1}">+</button>`;
-      const insRight = isLast
-        ? `<button type="button" data-ins-bar="${totalBars}" class="bar-ins-handle is-right" title="Add bar after Bar ${totalBars}">+</button>`
-        : '';
+        const kBadge = kChange
+          ? `<button type="button" data-open-key="${b}" class="sig-pill-key" title="Key changes to ${getBarKeyMode(b, state)} at Bar ${b + 1} (click to edit)">${formatKeyShort(getBarKeyMode(b, state))}</button>`
+          : '';
+        const tsBadge = tsChange
+          ? `<button type="button" data-open-meter="${b}" class="sig-pill-meter" title="Time signature changes to ${formatTimeSig(getBarTimeSig(b, state))} at Bar ${b + 1} (click to edit)">${formatTimeSig(getBarTimeSig(b, state))}</button>`
+          : '';
 
-      const delBtn = totalBars > 1
-        ? `<button type="button" data-del-bar-btn="${b}" class="bar-del-btn" title="Delete Bar ${b + 1}">×</button>`
-        : '';
+        const insLeft = `<button type="button" data-ins-bar="${b}" class="bar-ins-handle is-left" title="Insert bar before Bar ${b + 1}">+</button>`;
+        const insRight = isLast || b === sys.endBar
+          ? `<button type="button" data-ins-bar="${b + 1}" class="bar-ins-handle is-right" title="Add bar after Bar ${b + 1}">+</button>`
+          : '';
 
-      return `<div data-sec-bar="${b}" style="width:${barW}px" class="sec-bar-cell shrink-0 h-full px-1 flex items-center justify-between gap-0.5 border-r border-[#25282F] relative group ${loopTop} ${sel ? 'is-bar-selected' : ''}" title="Drag to select range · Grab ⋮⋮ (or selected bar) to move · Right-click for bar options">
-        ${insLeft}
-        <div class="flex items-center gap-1 min-w-0 overflow-hidden">
-          <span data-drag-grip="${b}" class="bar-drag-grip" title="Drag to reorder Bar ${b + 1}${sel ? ' (or selected section)' : ''}">⋮⋮</span>
-          ${
-            sec
-              ? `<span class="inline-flex items-center rounded-[3px] text-[10px] font-semibold text-[#0E1012] overflow-hidden shrink-0" style="background:${sec.color}">
-                  <button type="button" data-sel-sec="${b}" class="px-1.5 py-0.5 cursor-pointer hover:brightness-110" title="Click to select ${sec.name} section">${sec.name}</button>
-                  <button type="button" data-del-sec="${b}" class="pr-1 pl-0.5 py-0.5 opacity-65 hover:opacity-100 cursor-pointer" title="Remove ${sec.name} tag">×</button>
-                </span>`
-              : `<span class="text-[10px] font-mono-tech text-[#787D87]">${b + 1}</span>`
-          }
-          ${kBadge}${tsBadge}
-        </div>
-        ${delBtn}
-        ${insRight}
-      </div>`;
-    })
-    .join('');
-  el.style.width = `${totalW}px`;
+        const delBtn = totalBars > 1
+          ? `<button type="button" data-del-bar-btn="${b}" class="bar-del-btn" title="Delete Bar ${b + 1}">×</button>`
+          : '';
 
-  // Wire insert between bars
-  el.querySelectorAll<HTMLButtonElement>('[data-ins-bar]').forEach((btn) =>
+        return `<div data-sec-bar="${b}" style="width:${barW}px" class="sec-bar-cell shrink-0 h-full px-1 flex items-center justify-between gap-0.5 border-r border-[#25282F] relative group ${loopTop} ${sel ? 'is-bar-selected' : ''}${addAnim}" title="Drag to select range · Grab ⋮⋮ (or selected bar) to move · Right-click for bar options">
+          ${insLeft}
+          <div class="flex items-center gap-1 min-w-0 overflow-hidden">
+            <span data-drag-grip="${b}" class="bar-drag-grip" title="Drag to reorder Bar ${b + 1}${sel ? ' (or selected section)' : ''}">⋮⋮</span>
+            ${
+              sec
+                ? `<span class="inline-flex items-center rounded-[3px] text-[10px] font-semibold text-[#0E1012] overflow-hidden shrink-0" style="background:${sec.color}">
+                    <button type="button" data-sel-sec="${b}" class="px-1.5 py-0.5 cursor-pointer hover:brightness-110" title="Click to select ${sec.name} section">${sec.name}</button>
+                    <button type="button" data-del-sec="${b}" class="pr-1 pl-0.5 py-0.5 opacity-65 hover:opacity-100 cursor-pointer" title="Remove ${sec.name} tag">×</button>
+                  </span>`
+                : `<span class="text-[10px] font-mono-tech text-[#787D87]">${b + 1}</span>`
+            }
+            ${kBadge}${tsBadge}
+          </div>
+          ${delBtn}
+          ${insRight}
+        </div>`;
+      })
+      .join('');
+    el.style.width = `${sys.scoreW}px`;
+  });
+
+  const root = document.getElementById('score-systems');
+  if (!root) return;
+
+  root.querySelectorAll<HTMLButtonElement>('[data-ins-bar]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const at = Number(btn.dataset.insBar);
@@ -378,23 +602,14 @@ export function renderSectionStrip(onChange: () => void): void {
     })
   );
 
-  // Wire delete bar button
-  el.querySelectorAll<HTMLButtonElement>('[data-del-bar-btn]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-del-bar-btn]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const b = Number(btn.dataset.delBarBtn);
-      if (deleteBarAt(b)) {
-        const nextBar = Math.max(0, Math.min(getTotalBars(state) - 1, b));
-        setSelectedBarRange(nextBar, nextBar, nextBar);
-        state.selectedChordBar = nextBar;
-        onChange();
-        showToast(`Deleted Bar ${b + 1}.`);
-      }
+      animateAndRemoveBar(Number(btn.dataset.delBarBtn), onChange);
     })
   );
 
-  // Wire section tag select & remove
-  el.querySelectorAll<HTMLButtonElement>('[data-sel-sec]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-sel-sec]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = Number(btn.dataset.selSec);
@@ -405,7 +620,8 @@ export function renderSectionStrip(onChange: () => void): void {
       showToast(`Selected Bars ${r.start + 1}–${r.end + 1}. Drag to move or right-click for actions.`);
     })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-del-sec]').forEach((btn) =>
+
+  root.querySelectorAll<HTMLButtonElement>('[data-del-sec]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       removeSectionAtBar(Number(btn.dataset.delSec));
@@ -413,8 +629,7 @@ export function renderSectionStrip(onChange: () => void): void {
     })
   );
 
-  // Wire clickable key & meter change badges
-  el.querySelectorAll<HTMLButtonElement>('[data-open-key]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-open-key]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = Number(btn.dataset.openKey);
@@ -422,7 +637,8 @@ export function renderSectionStrip(onChange: () => void): void {
       modalCallbacks.openKeyModal(b);
     })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-open-meter]').forEach((btn) =>
+
+  root.querySelectorAll<HTMLButtonElement>('[data-open-meter]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = Number(btn.dataset.openMeter);
@@ -431,8 +647,7 @@ export function renderSectionStrip(onChange: () => void): void {
     })
   );
 
-  // Wire pointer drag-select, drag-reorder, and right-click context menu
-  el.querySelectorAll<HTMLElement>('[data-sec-bar]').forEach((cell) => {
+  root.querySelectorAll<HTMLElement>('[data-sec-bar]').forEach((cell) => {
     const bar = Number(cell.dataset.secBar);
 
     cell.addEventListener('contextmenu', (e) => {
@@ -449,8 +664,8 @@ export function renderSectionStrip(onChange: () => void): void {
       const isGrip = Boolean(target.closest('[data-drag-grip]'));
       const alreadySel = isBarSelected(bar);
       const startX = e.clientX;
+      const startY = e.clientY;
 
-      // Mode A: Drag to REORDER bar or selected section
       if ((isGrip || alreadySel) && !e.shiftKey) {
         const range = alreadySel ? (getSelectedBarRange() ?? { start: bar, end: bar }) : { start: bar, end: bar };
         if (!alreadySel) {
@@ -460,23 +675,19 @@ export function renderSectionStrip(onChange: () => void): void {
         }
         let dragging = false;
         let currentGap = range.start;
-        const indicator = getDropIndicator();
 
         const onMove = (me: MouseEvent) => {
-          if (!dragging && Math.abs(me.clientX - startX) > 4) {
+          if (!dragging && Math.hypot(me.clientX - startX, me.clientY - startY) > 4) {
             dragging = true;
             document.body.classList.add('is-dragging-bars');
             for (let k = range.start; k <= range.end; k++) {
-              el.querySelector(`[data-sec-bar="${k}"]`)?.classList.add('is-bar-dragging');
+              root.querySelector(`[data-sec-bar="${k}"]`)?.classList.add('is-bar-dragging');
             }
           }
           if (!dragging) return;
-          const res = computeBarGapFromClientX(me.clientX, el);
+          const res = computeBarGapFromPoint(me.clientX, me.clientY);
           currentGap = res.gap;
-          if (indicator) {
-            indicator.style.left = `${res.lineLeftPx}px`;
-            indicator.classList.remove('hidden');
-          }
+          showDropIndicatorAt(res.sysIdx, res.lineLeftPx);
         };
 
         const onUp = () => {
@@ -484,7 +695,7 @@ export function renderSectionStrip(onChange: () => void): void {
           window.removeEventListener('mouseup', onUp);
           hideDropIndicator();
           document.body.classList.remove('is-dragging-bars');
-          el.querySelectorAll('.is-bar-dragging').forEach((n) => n.classList.remove('is-bar-dragging'));
+          root.querySelectorAll('.is-bar-dragging').forEach((n) => n.classList.remove('is-bar-dragging'));
           if (dragging) {
             const moved = moveBarRange(range.start, range.end, currentGap);
             if (moved) {
@@ -496,7 +707,6 @@ export function renderSectionStrip(onChange: () => void): void {
             }
             onChange();
           } else {
-            // Simple click on already-selected bar: toggle off if it's the only selected bar, otherwise narrow to it
             if (range.start === bar && range.end === bar) {
               clearSelectedBarRange();
             } else {
@@ -512,7 +722,6 @@ export function renderSectionStrip(onChange: () => void): void {
         return;
       }
 
-      // Mode B: Drag to SELECT a section/range of bars
       const anchor = e.shiftKey ? (getBarSelectionAnchor() ?? state.selectedChordBar) : bar;
       setSelectedBarRange(anchor, bar, anchor);
       state.selectedChordBar = bar;
@@ -520,21 +729,8 @@ export function renderSectionStrip(onChange: () => void): void {
       applyLiveBarSelectionClasses(anchor, bar);
 
       const onMove = (me: MouseEvent) => {
-        const hoverCell = document.elementFromPoint(me.clientX, me.clientY)?.closest<HTMLElement>('[data-sec-bar]');
-        if (!hoverCell) {
-          // Allow dragging slightly vertically outside ruler to still pick nearest X bar
-          const cells = Array.from(el.querySelectorAll<HTMLElement>('[data-sec-bar]'));
-          const hit = cells.find((c) => {
-            const r = c.getBoundingClientRect();
-            return me.clientX >= r.left && me.clientX <= r.right;
-          });
-          if (!hit) return;
-          const hb = Number(hit.dataset.secBar);
-          setSelectedBarRange(anchor, hb, anchor);
-          applyLiveBarSelectionClasses(anchor, hb);
-          return;
-        }
-        const hb = Number(hoverCell.dataset.secBar);
+        const hb = findBarFromPoint(me.clientX, me.clientY, '[data-sec-bar]');
+        if (hb === null) return;
         setSelectedBarRange(anchor, hb, anchor);
         applyLiveBarSelectionClasses(anchor, hb);
       };
@@ -551,59 +747,64 @@ export function renderSectionStrip(onChange: () => void): void {
 }
 
 // =========================================================================
-// CHORD TRACK (SHIFT+SELECT, DRAG SELECT, KEY/METER BADGES, CONTEXT MENU)
+// CHORD TRACKS (ACROSS ALL WRAPPED SYSTEMS)
 // =========================================================================
 export function renderChordTrack(onChange: () => void): void {
-  const el = document.getElementById('chord-track');
-  const meterHdr = document.getElementById('chord-header-meter');
-  if (meterHdr) meterHdr.textContent = formatTimeSig(getBarTimeSig(state.selectedChordBar, state));
-  if (!el) return;
-  const totalBars = getTotalBars(state);
-  let totalW = 0;
+  const systems = getScoreSystems();
+  const newBarStart = getNewlyAddedBarStart();
 
-  el.innerHTML = Array.from({ length: totalBars })
-    .map((_, b) => {
-      const barW = getBarWidthPx(b);
-      totalW += barW;
-      const barChords = getChordsForBar(b);
-      const sel = b === state.selectedChordBar;
-      const inRange = isBarSelected(b);
-      const barKey = getBarKeyMode(b, state);
-      const kChange = b > 0 && isKeyChangeBar(b, state);
-      const tsChange = b > 0 && isTimeSigChangeBar(b, state);
-      const kBadge = kChange
-        ? `<button type="button" data-c-key="${b}" class="text-[8.5px] font-mono-tech font-semibold text-[#FFD17A] bg-[#F0A943]/15 px-1 rounded-[2px] cursor-pointer hover:bg-[#F0A943]/30" title="Edit key change at Bar ${b + 1}">${formatKeyShort(barKey)}</button>`
-        : '';
-      const tsBadge = tsChange
-        ? `<button type="button" data-c-meter="${b}" class="text-[8.5px] font-mono-tech font-semibold text-[#7CC4FA] bg-[#5A9BD4]/15 px-1 rounded-[2px] cursor-pointer hover:bg-[#5A9BD4]/30" title="Edit meter change at Bar ${b + 1}">${formatTimeSig(getBarTimeSig(b, state))}</button>`
-        : '';
-      const borderAccent = kChange
-        ? 'box-shadow: inset 2px 0 0 #F0A943;'
-        : tsChange
-        ? 'box-shadow: inset 2px 0 0 #5A9BD4;'
-        : '';
-      const chips = barChords
-        .map((c) => {
-          const isCur = sel && (state.selectedChordId === c.id || (!state.selectedChordId && c === barChords[0]));
-          return `<button type="button" data-cid="${c.id}" data-cbar="${b}" class="chord-chip px-1 rounded-[2px] cursor-pointer ${isCur ? 'bg-[#32363E]' : 'hover:bg-white/5'}">
-            <span class="font-editorial font-semibold text-[13px] text-[#E8E4DA]">${formatChordSymbol(c)}</span>
-            <span class="font-mono-tech text-[9px] text-[#5A9BD4] ml-0.5">${computeRoman(c, barKey)}</span>
-          </button>`;
-        })
-        .join('');
-      return `
-        <div data-cbar="${b}" style="width:${barW}px; ${borderAccent}" class="chord-cell shrink-0 text-left px-1.5 py-0.5 transition cursor-pointer flex flex-col justify-between ${inRange ? 'is-bar-selected' : ''} ${sel ? 'bg-[#25282E] shadow-[inset_0_-2px_0_#E05A3A]' : 'bg-[#1B1D20] hover:bg-[#22252A]'}" title="Click to edit Bar ${b + 1} · Shift+Click or drag to select bars · Right-click for bar menu">
-          <div class="flex flex-wrap items-baseline gap-1 overflow-hidden">${chips}</div>
-          <div class="flex items-center justify-between gap-1 text-[8.5px] text-[#A6A196]">
-            <span>${sel ? `Editing Bar ${b + 1}` : `Bar ${b + 1}`}</span>
-            <span class="flex items-center gap-0.5">${kBadge}${tsBadge}</span>
-          </div>
-        </div>`;
-    })
-    .join('');
-  el.style.width = `${totalW}px`;
+  systems.forEach((sys) => {
+    const el = document.querySelector<HTMLElement>(`.chord-track[data-sys-chord="${sys.sysIdx}"]`);
+    if (!el) return;
 
-  el.querySelectorAll<HTMLButtonElement>('[data-c-key]').forEach((btn) =>
+    el.innerHTML = sys.bars
+      .map((bg) => {
+        const b = bg.bar;
+        const barW = bg.w;
+        const barChords = getChordsForBar(b);
+        const sel = b === state.selectedChordBar;
+        const inRange = isBarSelected(b);
+        const barKey = getBarKeyMode(b, state);
+        const kChange = b > 0 && isKeyChangeBar(b, state);
+        const tsChange = b > 0 && isTimeSigChangeBar(b, state);
+        const addAnim = newBarStart >= 0 && b >= newBarStart ? ' anim-bar-enter' : '';
+        const kBadge = kChange
+          ? `<button type="button" data-c-key="${b}" class="text-[8.5px] font-mono-tech font-semibold text-[#FFD17A] bg-[#F0A943]/15 px-1 rounded-[2px] cursor-pointer hover:bg-[#F0A943]/30" title="Edit key change at Bar ${b + 1}">${formatKeyShort(barKey)}</button>`
+          : '';
+        const tsBadge = tsChange
+          ? `<button type="button" data-c-meter="${b}" class="text-[8.5px] font-mono-tech font-semibold text-[#7CC4FA] bg-[#5A9BD4]/15 px-1 rounded-[2px] cursor-pointer hover:bg-[#5A9BD4]/30" title="Edit meter change at Bar ${b + 1}">${formatTimeSig(getBarTimeSig(b, state))}</button>`
+          : '';
+        const borderAccent = kChange
+          ? 'box-shadow: inset 2px 0 0 #F0A943;'
+          : tsChange
+          ? 'box-shadow: inset 2px 0 0 #5A9BD4;'
+          : '';
+        const chips = barChords
+          .map((c) => {
+            const isCur = sel && (state.selectedChordId === c.id || (!state.selectedChordId && c === barChords[0]));
+            return `<button type="button" data-cid="${c.id}" data-cbar="${b}" class="chord-chip px-1 rounded-[2px] cursor-pointer ${isCur ? 'bg-[#32363E]' : 'hover:bg-white/5'}">
+              <span class="font-editorial font-semibold text-[13px] text-[#E8E4DA]">${formatChordSymbol(c)}</span>
+              <span class="font-mono-tech text-[9px] text-[#5A9BD4] ml-0.5">${computeRoman(c, barKey)}</span>
+            </button>`;
+          })
+          .join('');
+        return `
+          <div data-cbar="${b}" style="width:${barW}px; ${borderAccent}" class="chord-cell shrink-0 text-left px-1.5 py-0.5 transition cursor-pointer flex flex-col justify-between ${inRange ? 'is-bar-selected' : ''} ${sel ? 'bg-[#25282E] shadow-[inset_0_-2px_0_#E05A3A]' : 'bg-[#1B1D20] hover:bg-[#22252A]'}${addAnim}" title="Click to edit Bar ${b + 1} · Shift+Click or drag to select bars · Right-click for bar menu">
+            <div class="flex flex-wrap items-baseline gap-1 overflow-hidden">${chips}</div>
+            <div class="flex items-center justify-between gap-1 text-[8.5px] text-[#A6A196]">
+              <span>${sel ? `Editing Bar ${b + 1}` : `Bar ${b + 1}`}</span>
+              <span class="flex items-center gap-0.5">${kBadge}${tsBadge}</span>
+            </div>
+          </div>`;
+      })
+      .join('');
+    el.style.width = `${sys.scoreW}px`;
+  });
+
+  const root = document.getElementById('score-systems');
+  if (!root) return;
+
+  root.querySelectorAll<HTMLButtonElement>('[data-c-key]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = Number(btn.dataset.cKey);
@@ -611,7 +812,7 @@ export function renderChordTrack(onChange: () => void): void {
       modalCallbacks.openKeyModal(b);
     })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-c-meter]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-c-meter]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = Number(btn.dataset.cMeter);
@@ -620,7 +821,7 @@ export function renderChordTrack(onChange: () => void): void {
     })
   );
 
-  el.querySelectorAll<HTMLElement>('.chord-cell').forEach((cell) => {
+  root.querySelectorAll<HTMLElement>('.chord-cell').forEach((cell) => {
     const bar = Number(cell.dataset.cbar);
 
     cell.addEventListener('contextmenu', (e) => {
@@ -645,20 +846,16 @@ export function renderChordTrack(onChange: () => void): void {
       }
 
       const startX = e.clientX;
+      const startY = e.clientY;
       let sweepActive = false;
       const onMove = (me: MouseEvent) => {
-        if (!sweepActive && Math.abs(me.clientX - startX) > 10) {
+        if (!sweepActive && Math.hypot(me.clientX - startX, me.clientY - startY) > 10) {
           sweepActive = true;
           setSelectedBarRange(bar, bar, bar);
         }
         if (!sweepActive) return;
-        const cells = Array.from(el.querySelectorAll<HTMLElement>('.chord-cell'));
-        const hit = cells.find((c) => {
-          const r = c.getBoundingClientRect();
-          return me.clientX >= r.left && me.clientX <= r.right;
-        });
-        if (!hit) return;
-        const hb = Number(hit.dataset.cbar);
+        const hb = findBarFromPoint(me.clientX, me.clientY, '.chord-cell');
+        if (hb === null) return;
         setSelectedBarRange(bar, hb, bar);
         applyLiveBarSelectionClasses(bar, hb);
       };
@@ -688,66 +885,103 @@ export function renderChordTrack(onChange: () => void): void {
   });
 }
 
+// =========================================================================
+// TRACK HEADERS (FULL ON LINE 1, COMPACT SYNCED ON WRAPPED LINES)
+// =========================================================================
 export function renderLaneHeaders(onChange?: () => void): void {
-  const el = document.getElementById('lane-headers');
-  if (!el) return;
   const preferFlats = (SCALES[state.keyMode] ?? SCALES['C Major']).preferFlats;
   const tracks = getAllTracks(state);
+  const systems = getScoreSystems();
+  const addedKeys = getNewlyAddedTrackKeys();
 
-  el.innerHTML = tracks
-    .map((t) => {
-      const key = getTrackKey(t);
-      const isRhythm = t.role === 'rhythm';
-      const isExtra = !isRhythm && key !== 'melody' && key !== 'harmony' && key !== 'bass';
-      const accent = getTrackColor(t);
+  systems.forEach((sys) => {
+    const el = document.querySelector<HTMLElement>(`.lane-headers-list[data-sys-headers="${sys.sysIdx}"]`);
+    if (!el) return;
+    const isPrimary = sys.sysIdx === 0;
 
-      let middleHtml = `<div class="text-[11px] text-[#A6A196] mt-0.5">${t.sub}</div>`;
-      if (!isRhythm) {
-        const inst = getTrackInstrument(key);
-        const clef = getTrackClef(t);
-        const rangeStr = formatRangeLabel(inst, preferFlats);
-        const outCount = getOutOfRangeNotes(t.notes.filter((n) => !n.isRest), inst).length;
-        const badge = outCount
-          ? `<button type="button" data-fit-lane="${key}" class="text-[9.5px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[3px] px-1.5 py-0.5 leading-none cursor-pointer" title="${outCount} out of ${inst.name} range (${rangeStr})">⚠ ${outCount}</button>`
-          : '';
-        middleHtml = `
-          <div class="mt-0.5 flex flex-col gap-1">
-            <select data-lane-inst="${key}" class="lane-inst-select" aria-label="${t.name} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
-            <div class="flex items-center justify-between gap-1">
-              <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[10px] text-[#D8D4CA] px-1 py-0.5 outline-none cursor-pointer" title="Clef">
-                ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
-              </select>
-              <span class="font-mono-tech text-[9.5px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
+    el.innerHTML = tracks
+      .map((t) => {
+        const key = getTrackKey(t);
+        const isRhythm = t.role === 'rhythm';
+        const isRemovable = key !== 'melody';
+        const accent = getTrackColor(t);
+        const animCls = addedKeys.has(key) ? ' anim-lane-enter' : '';
+        const rmTitle = key === 'harmony' || key === 'bass' || key === 'rhythm'
+          ? `Remove ${CORE_TRACK_META[key].label} line`
+          : 'Delete layer';
+
+        if (!isPrimary) {
+          const clef = getTrackClef(t);
+          const sub = isRhythm ? t.sub : getTrackInstrument(key).name;
+          return `
+          <div data-lane-row="${key}" class="h-[104px] px-2 py-2 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
+            <div class="min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <button data-preview-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer truncate" title="Click to preview ${t.name}">${t.name}</button>
+                <div class="flex gap-1 shrink-0">
+                  <button data-m="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                  <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                </div>
+              </div>
+              <div class="text-[10.5px] text-[#8C8880] truncate mt-0.5">${sub}</div>
+            </div>
+            <div class="flex items-center justify-between text-[9.5px] font-mono-tech text-[#6F7480] uppercase">
+              <span>${clef}</span>
+              <span>${Math.round(t.volume * 100)}%</span>
             </div>
           </div>`;
-      }
+        }
 
-      return `
-      <div class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]" style="border-left-color:${accent}">
-        <div class="min-w-0">
-          <div class="flex items-center justify-between gap-1">
-            <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1 truncate" title="Click to preview · Double-click to rename">
-              <span class="truncate">${t.name}</span><span class="text-[10px] opacity-60">♪</span>
-            </button>
-            <div class="flex gap-1 shrink-0">
-              <button data-m="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
-              <button data-s="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
-              ${isExtra ? `<button data-rm-track="${key}" class="w-6 h-6 text-[12px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Delete layer">×</button>` : ''}
+        let middleHtml = `<div class="text-[11px] text-[#A6A196] mt-0.5">${t.sub}</div>`;
+        if (!isRhythm) {
+          const inst = getTrackInstrument(key);
+          const clef = getTrackClef(t);
+          const rangeStr = formatRangeLabel(inst, preferFlats);
+          const outCount = getOutOfRangeNotes(t.notes.filter((n) => !n.isRest), inst).length;
+          const badge = outCount
+            ? `<button type="button" data-fit-lane="${key}" class="text-[9.5px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[3px] px-1.5 py-0.5 leading-none cursor-pointer" title="${outCount} out of ${inst.name} range (${rangeStr})">⚠ ${outCount}</button>`
+            : '';
+          middleHtml = `
+            <div class="mt-0.5 flex flex-col gap-1">
+              <select data-lane-inst="${key}" class="lane-inst-select" aria-label="${t.name} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
+              <div class="flex items-center justify-between gap-1">
+                <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[10px] text-[#D8D4CA] px-1 py-0.5 outline-none cursor-pointer" title="Clef">
+                  ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
+                </select>
+                <span class="font-mono-tech text-[9.5px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
+              </div>
+            </div>`;
+        }
+
+        return `
+        <div data-lane-row="${key}" class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
+          <div class="min-w-0">
+            <div class="flex items-center justify-between gap-1">
+              <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1 truncate" title="Click to preview · Double-click to rename">
+                <span class="truncate">${t.name}</span><span class="text-[10px] opacity-60">♪</span>
+              </button>
+              <div class="flex gap-1 shrink-0">
+                <button data-m="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                <button data-s="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                ${isRemovable ? `<button data-rm-track="${key}" class="w-6 h-6 text-[12px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : ''}
+              </div>
             </div>
+            ${middleHtml}
           </div>
-          ${middleHtml}
-        </div>
-        <div class="flex items-center gap-1.5">
-          <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
-          <span class="font-mono-tech text-[10.5px] text-[#A6A196] w-[26px] text-right">${Math.round(t.volume * 100)}</span>
-        </div>
-      </div>`;
-    })
-    .join('');
+          <div class="flex items-center gap-1.5">
+            <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
+            <span class="font-mono-tech text-[10.5px] text-[#A6A196] w-[26px] text-right">${Math.round(t.volume * 100)}</span>
+          </div>
+        </div>`;
+      })
+      .join('');
+  });
 
+  const root = document.getElementById('score-systems');
+  if (!root) return;
   const findTrack = (key: string) => getAllTracks(state).find((t) => getTrackKey(t) === key);
 
-  el.querySelectorAll<HTMLSelectElement>('[data-lane-inst]').forEach((sel) =>
+  root.querySelectorAll<HTMLSelectElement>('[data-lane-inst]').forEach((sel) =>
     sel.addEventListener('change', () => {
       const key = sel.dataset.laneInst!;
       const inst = setTrackInstrument(key, sel.value, true);
@@ -757,37 +991,41 @@ export function renderLaneHeaders(onChange?: () => void): void {
       auditionTrackSample(key);
     })
   );
-  el.querySelectorAll<HTMLSelectElement>('[data-lane-clef]').forEach((sel) =>
+  root.querySelectorAll<HTMLSelectElement>('[data-lane-clef]').forEach((sel) =>
     sel.addEventListener('change', () => { setTrackClef(sel.dataset.laneClef!, sel.value as ClefType); if (onChange) onChange(); })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-fit-lane]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-fit-lane]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const moved = fitTrackNotesToRange(btn.dataset.fitLane!, true);
       if (moved > 0) showToast(`Fitted ${moved} note${moved === 1 ? '' : 's'} into range.`);
       if (onChange) onChange();
     })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-rm-track]').forEach((btn) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-rm-track]').forEach((btn) =>
     btn.addEventListener('click', () => {
-      if (removeExtraTrack(btn.dataset.rmTrack!)) { audioEngine.syncAllChannelStrips(); if (onChange) onChange(); showToast('Removed layer.'); }
+      animateAndRemoveTrack(btn.dataset.rmTrack!, () => {
+        if (onChange) onChange();
+      });
     })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-preview-lane]').forEach((b) => {
+  root.querySelectorAll<HTMLButtonElement>('[data-preview-lane]').forEach((b) => {
     b.addEventListener('click', () => auditionTrackSample(b.dataset.previewLane!));
-    b.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      const key = b.dataset.renameLane!;
-      const next = window.prompt('Rename track:', findTrack(key)?.name ?? key);
-      if (next?.trim()) { renameTrack(key, next); if (onChange) onChange(); }
-    });
+    if (b.dataset.renameLane) {
+      b.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const key = b.dataset.renameLane!;
+        const next = window.prompt('Rename track:', findTrack(key)?.name ?? key);
+        if (next?.trim()) { renameTrack(key, next); if (onChange) onChange(); }
+      });
+    }
   });
-  el.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) =>
     b.addEventListener('click', () => { const t = findTrack(b.dataset.m!); if (t) { t.muted = !t.muted; renderLaneHeaders(onChange); } })
   );
-  el.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) =>
+  root.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) =>
     b.addEventListener('click', () => { const t = findTrack(b.dataset.s!); if (t) { t.solo = !t.solo; renderLaneHeaders(onChange); } })
   );
-  el.querySelectorAll<HTMLInputElement>('[data-v]').forEach((inp) =>
+  root.querySelectorAll<HTMLInputElement>('[data-v]').forEach((inp) =>
     inp.addEventListener('input', () => {
       const key = inp.dataset.v!, t = findTrack(key);
       if (!t) return;

@@ -1,7 +1,7 @@
 import { evaluateAutomation, getAutomationLane } from '../core/automation';
 import { PPQ, STEP_TICKS } from '../core/constants';
 import { expandPlaybackBarOrder, getBarDurationTicks, getBarStartTick, getBarTempo } from '../core/meter';
-import { getAllTracks, getDrumPadConfig, getTotalBars, getTrackArp, getTrackKey, getTrackMixer, state } from '../core/state';
+import { getAllTracks, getDrumPadConfig, getTotalBars, getTrackArp, getTrackKey, getTrackMixer, isCoreTrackRemoved, state } from '../core/state';
 import type { NoteEvent } from '../core/types';
 import { buildPingPongDelay, expandArpEvents, scheduleExpressiveNote } from './audioRouting';
 import { applyChannelFXSettings, buildChannelFXRack } from './fxRack';
@@ -49,7 +49,7 @@ export async function renderSongToWavOffline(onlyTrackKey?: string): Promise<Uin
 
   const scGain = off.createGain();
   scGain.connect(eqL);
-  if (state.sidechainDepth > 0) {
+  if (state.sidechainDepth > 0 && !isCoreTrackRemoved('rhythm', state)) {
     const dip = Math.max(0.14, 1 - (state.sidechainDepth / 100) * 0.82);
     const relSec = Math.max(0.05, Math.min(0.6, state.master.sidechainRelease ?? 0.22));
     barTimings.forEach(({ barIdx, startSec, secPerTick }) => {

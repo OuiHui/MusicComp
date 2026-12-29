@@ -1,5 +1,6 @@
 export type TrackRole = 'melody' | 'harmony' | 'bass' | 'rhythm';
 export type PitchedRole = 'melody' | 'harmony' | 'bass';
+export type CoreRemovableTrackKey = 'harmony' | 'bass' | 'rhythm';
 
 export type InstrumentFamily =
   | 'keys'
@@ -468,6 +469,7 @@ export interface AppState {
   chords: ChordEvent[];
   tracks: TracksMap;
   extraTracks: PitchedTrack[];
+  removedTracks: CoreRemovableTrackKey[];
   history: string[];
   future: string[];
 }
@@ -535,6 +537,7 @@ export interface SerializedProject {
     bass?: ArpConfig;
   };
   extraTracks?: PitchedTrack[];
+  removedTracks?: CoreRemovableTrackKey[];
 }
 
 export type LinterIssueType = 'mud' | 'clash' | 'flat' | 'parallel' | 'tension' | 'leap' | 'range';
