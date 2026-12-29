@@ -28,6 +28,7 @@ import {
 } from '../core/state';
 import type { SerializedProject } from '../core/types';
 import { showToast } from './toast';
+import { closeFileMenu } from './transport';
 
 type LibraryTab = 'tracks' | 'history';
 
@@ -923,13 +924,11 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
   });
 
   document.getElementById('btn-menu-open-library')?.addEventListener('click', () => {
-    document.getElementById('file-menu')?.classList.add('hidden');
-    document.getElementById('btn-file-menu')?.setAttribute('aria-expanded', 'false');
+    closeFileMenu();
     openTrackLibraryModal(false, 'tracks');
   });
   document.getElementById('btn-menu-save-cloud')?.addEventListener('click', () => {
-    document.getElementById('file-menu')?.classList.add('hidden');
-    document.getElementById('btn-file-menu')?.setAttribute('aria-expanded', 'false');
+    closeFileMenu();
     void quickSaveActiveTrack(onChange);
   });
 }

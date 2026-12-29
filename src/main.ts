@@ -79,6 +79,7 @@ import {
 import { bindSoundLabEvents, getMiniPianoBaseMidi, highlightMiniPianoKey, syncSoundLabUI } from './renderers/soundLab';
 import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBar } from './renderers/stepGrid';
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
+import { initCustomSelects } from './ui/customSelect';
 import { bindBottomDrawerResize } from './ui/drawerResize';
 import { bindGuideUI, closeHelpModal, isHelpModalOpen, markGuideStep } from './ui/guide';
 import {
@@ -103,6 +104,7 @@ import {
   closeFileMenu,
   closeMetaModal,
   closeMeterModal,
+  isFileMenuOpen,
   updatePlayButtonUI,
   updateTempoFeelUI,
   updateTimeSigButtonUI,
@@ -648,16 +650,17 @@ function bindGlobalControls(): void {
 
   // Global Shortcuts & Musical Typing / Live Recording
   window.addEventListener('keydown', (e) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
+    const targetEl = e.target as HTMLElement | null;
+    const tag = targetEl?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (targetEl?.closest('.cs-wrap, .cs-menu')) return;
 
     if (e.code === 'Escape') {
       if (isHelpModalOpen()) { closeHelpModal(); return; }
       if (isTrackLibraryOpen()) { closeTrackLibraryModal(); return; }
       closeMeterModal();
       closeMetaModal();
-      const fileMenu = document.getElementById('file-menu');
-      if (fileMenu && !fileMenu.classList.contains('hidden')) { closeFileMenu(); return; }
+      if (isFileMenuOpen()) { closeFileMenu(); return; }
       if (selectedNoteIds.size > 0) { clearSelection(); renderAll(); return; }
       if (audioEngine.isPlaying) { audioEngine.stop(); updatePlayButtonUI(false); }
       return;
@@ -835,6 +838,7 @@ bindGuideUI({
   },
 });
 bindGlobalControls();
+initCustomSelects();
 renderAll();
 hasBootstrapped = true;
 animLoop();

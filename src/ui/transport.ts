@@ -79,9 +79,26 @@ export function updateUndoButtons(): void {
   if (redoBtn) redoBtn.disabled = state.future.length === 0;
 }
 
+export function isFileMenuOpen(): boolean {
+  return Boolean(document.getElementById('file-menu')?.classList.contains('is-open'));
+}
+
+export function openFileMenu(): void {
+  const menu = document.getElementById('file-menu');
+  const menuBtn = document.getElementById('btn-file-menu');
+  if (!menu) return;
+  window.dispatchEvent(new CustomEvent('cadence:close-menus', { detail: { source: 'file-menu' } }));
+  menu.classList.add('is-open');
+  menu.setAttribute('aria-hidden', 'false');
+  menuBtn?.setAttribute('aria-expanded', 'true');
+}
+
 export function closeFileMenu(): void {
-  document.getElementById('file-menu')?.classList.add('hidden');
-  document.getElementById('btn-file-menu')?.setAttribute('aria-expanded', 'false');
+  const menu = document.getElementById('file-menu');
+  const menuBtn = document.getElementById('btn-file-menu');
+  menu?.classList.remove('is-open');
+  menu?.setAttribute('aria-hidden', 'true');
+  menuBtn?.setAttribute('aria-expanded', 'false');
 }
 
 export function openMeterModal(): void {
@@ -275,13 +292,40 @@ export function bindTransportEvents(onChange: () => void): void {
   menuBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!menu) return;
-    const willOpen = menu.classList.contains('hidden');
-    menu.classList.toggle('hidden', !willOpen);
-    menuBtn.setAttribute('aria-expanded', String(willOpen));
+    if (isFileMenuOpen()) closeFileMenu();
+    else openFileMenu();
   });
-  document.addEventListener('click', (e) => {
-    if (!menu || menu.classList.contains('hidden')) return;
+  menuBtn?.addEventListener('keydown', (e) => {
+    if (!menu) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isFileMenuOpen()) openFileMenu();
+      menu.querySelector<HTMLButtonElement>('.dropdown-item')?.focus();
+    }
+  });
+  menu?.addEventListener('keydown', (e) => {
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.dropdown-item'));
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFileMenu();
+      menuBtn?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!isFileMenuOpen() || !menu) return;
     if (!menu.contains(e.target as Node) && !menuBtn?.contains(e.target as Node)) closeFileMenu();
+  });
+  window.addEventListener('cadence:close-menus', (e) => {
+    const detail = (e as CustomEvent<{ source?: string }>).detail;
+    if (detail?.source !== 'file-menu') closeFileMenu();
   });
 
   document.getElementById('btn-export-wav')?.addEventListener('click', async () => {
