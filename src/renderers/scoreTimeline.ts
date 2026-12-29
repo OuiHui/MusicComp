@@ -35,10 +35,12 @@ import {
   getTrackClef,
   getTrackInstrument,
   getTrackKey,
+  hasActiveChordTrack,
   hasBarClipboard,
   insertBarAt,
   moveBarRange,
   pasteBarRange,
+  removeChordById,
   removeCoreTrack,
   removeExtraTrack,
   removeSectionAtBar,
@@ -57,7 +59,9 @@ import {
   getNewlyAddedSysStart,
   getNewlyAddedTrackKeys,
   getScoreSystems,
+  getShowChordSymbols,
   markTrackAddedForAnim,
+  setShowChordSymbols,
   type ScoreSystem,
 } from './scoreDraw';
 
@@ -186,7 +190,7 @@ function auditionTrackSample(trackKey: string): void {
 // =========================================================================
 // MULTI-SYSTEM SHELL (REBUILT ON RENDER)
 // =========================================================================
-export function syncScoreSystemsShell(): ScoreSystem[] {
+export function syncScoreSystemsShell(onChange?: () => void): ScoreSystem[] {
   const container = document.getElementById('score-systems');
   const systems = getScoreSystems();
   if (!container) return systems;
@@ -194,12 +198,43 @@ export function syncScoreSystemsShell(): ScoreSystem[] {
   computeAnimationDiff();
   const newSysStart = getNewlyAddedSysStart();
 
+  const showChords = getShowChordSymbols();
+  const hasChords = state.chords.length > 0;
+  const chordRowH = hasChords ? 'h-[46px]' : 'h-[28px]';
+  const chordTrackActive = hasActiveChordTrack(state);
+  const chordSub = !hasChords
+    ? 'Optional · click bar to add'
+    : chordTrackActive
+    ? 'Drives Harmony &amp; Bass'
+    : 'Guide only · no chord track';
+  const chordHeaderTitle = chordTrackActive
+    ? 'Optional lead-sheet chord symbols that also drive the Harmony and Bass tracks.'
+    : 'Optional lead-sheet chord symbols. They do not play audio until a Harmony or Bass track is added.';
+
   container.innerHTML = systems
     .map((sys) => {
       const si = sys.sysIdx;
       const barLabel = sys.startBar === sys.endBar ? `Bar ${sys.startBar + 1}` : `Bars ${sys.startBar + 1}–${sys.endBar + 1}`;
       const sysAnim = newSysStart >= 0 && si >= newSysStart ? ' anim-system-enter' : '';
       const meterTxt = formatTimeSig(getBarTimeSig(sys.startBar, state));
+      const chordHeaderHtml = showChords
+        ? `<div class="${chordRowH} px-2 border-b border-[#2C2F35] flex items-center justify-between gap-1 group/chd" title="${chordHeaderTitle}">
+              <div class="flex flex-col justify-center min-w-0">
+                <span class="micro-label text-[#E8E4DA] leading-tight">Chord Symbols</span>
+                ${hasChords ? `<span class="text-[10px] ${chordTrackActive ? 'text-[#A6A196]' : 'text-[#8C8880] italic'} leading-tight truncate">${chordSub}</span>` : ''}
+              </div>
+              <button type="button" data-hide-chord-row class="w-5 h-5 shrink-0 inline-flex items-center justify-center rounded-[3px] text-[12px] text-[#8C8880] hover:text-[#E8E4DA] hover:bg-white/10 cursor-pointer" title="Hide chord symbols row (toggle back with Chords button above)">×</button>
+            </div>`
+        : '';
+      const meterInRuler = showChords
+        ? `<div class="w-[88px] shrink-0"></div>`
+        : `<button type="button" class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</button>`;
+      const chordTimelineHtml = showChords
+        ? `<div class="flex ${chordRowH} border-b border-[#3B3F47] bg-[#1B1D20]">
+              <div class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</div>
+              <div class="chord-track flex divide-x divide-[#2C2F35]" data-sys-chord="${si}"></div>
+            </div>`
+        : '';
       return `
         <div class="score-system flex border border-[#3B3F47] bg-[#17191C] rounded-[3px] w-full overflow-hidden${sysAnim}" data-sys-idx="${si}">
           <div class="score-sys-headers w-[184px] shrink-0 bg-[#1B1D20] border-r border-[#3B3F47] flex flex-col">
@@ -207,21 +242,15 @@ export function syncScoreSystemsShell(): ScoreSystem[] {
               <span>${barLabel}</span>
               ${systems.length > 1 ? `<span class="text-[#5A9BD4]/85">Line ${si + 1}</span>` : ''}
             </div>
-            <div class="h-[46px] px-2 border-b border-[#2C2F35] flex flex-col justify-center">
-              <span class="micro-label text-[#E8E4DA]">Chords</span>
-              <span class="text-[10.5px] text-[#A6A196]">Click bar to edit</span>
-            </div>
+            ${chordHeaderHtml}
             <div class="lane-headers-list flex flex-col divide-y divide-[#2C2F35]" data-sys-headers="${si}"></div>
           </div>
           <div class="score-sys-timeline relative flex flex-col flex-1 min-w-0 bg-[#17191C] overflow-hidden" data-sys-timeline="${si}">
             <div class="flex h-[22px] border-b border-[#2C2F35] bg-[#121417]">
-              <div class="w-[88px] shrink-0"></div>
+              ${meterInRuler}
               <div class="section-strip flex" data-sys-sec="${si}"></div>
             </div>
-            <div class="flex h-[46px] border-b border-[#3B3F47] bg-[#1B1D20]">
-              <div class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</div>
-              <div class="chord-track flex divide-x divide-[#2C2F35]" data-sys-chord="${si}"></div>
-            </div>
+            ${chordTimelineHtml}
             <div class="relative bg-[#17191C]">
               <svg class="score-system-svg block cursor-crosshair" data-sys-idx="${si}" viewBox="0 0 ${sys.viewW} ${sys.viewH}" style="width:${sys.viewW}px;height:${sys.viewH}px"></svg>
             </div>
@@ -238,6 +267,15 @@ export function syncScoreSystemsShell(): ScoreSystem[] {
     });
   });
 
+  container.querySelectorAll<HTMLButtonElement>('[data-hide-chord-row]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setShowChordSymbols(false);
+      if (onChange) onChange();
+      showToast('Chord symbols row hidden — click "Chords" above to show it again.');
+    });
+  });
+
   return systems;
 }
 
@@ -251,7 +289,7 @@ export function renderScoreTrackActions(onChange: () => void): void {
       const meta = CORE_TRACK_META[key];
       return `<button type="button" data-restore-core="${key}" class="hw-btn anim-chip-enter px-3 py-1.5 text-[12px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}" title="Add back the ${meta.label} line">
         <span class="w-2 h-2 rounded-full" style="background:${meta.color}"></span>
-        <span>+ Add ${meta.label}</span>
+        <span>Add ${meta.label}</span>
       </button>`;
     })
     .join('');
@@ -750,8 +788,12 @@ export function renderSectionStrip(onChange: () => void): void {
 // CHORD TRACKS (ACROSS ALL WRAPPED SYSTEMS)
 // =========================================================================
 export function renderChordTrack(onChange: () => void): void {
+  if (!getShowChordSymbols()) return;
   const systems = getScoreSystems();
   const newBarStart = getNewlyAddedBarStart();
+
+  const hasAnyChords = state.chords.length > 0;
+  const chordTrackActive = hasActiveChordTrack(state);
 
   systems.forEach((sys) => {
     const el = document.querySelector<HTMLElement>(`.chord-track[data-sys-chord="${sys.sysIdx}"]`);
@@ -779,22 +821,30 @@ export function renderChordTrack(onChange: () => void): void {
           : tsChange
           ? 'box-shadow: inset 2px 0 0 #5A9BD4;'
           : '';
-        const chips = barChords
-          .map((c) => {
-            const isCur = sel && (state.selectedChordId === c.id || (!state.selectedChordId && c === barChords[0]));
-            return `<button type="button" data-cid="${c.id}" data-cbar="${b}" class="chord-chip px-1 rounded-[2px] cursor-pointer ${isCur ? 'bg-[#32363E]' : 'hover:bg-white/5'}">
-              <span class="font-editorial font-semibold text-[13px] text-[#E8E4DA]">${formatChordSymbol(c)}</span>
-              <span class="font-mono-tech text-[9px] text-[#5A9BD4] ml-0.5">${computeRoman(c, barKey)}</span>
-            </button>`;
-          })
-          .join('');
-        return `
-          <div data-cbar="${b}" style="width:${barW}px; ${borderAccent}" class="chord-cell shrink-0 text-left px-1.5 py-0.5 transition cursor-pointer flex flex-col justify-between ${inRange ? 'is-bar-selected' : ''} ${sel ? 'bg-[#25282E] shadow-[inset_0_-2px_0_#E05A3A]' : 'bg-[#1B1D20] hover:bg-[#22252A]'}${addAnim}" title="Click to edit Bar ${b + 1} · Shift+Click or drag to select bars · Right-click for bar menu">
-            <div class="flex flex-wrap items-baseline gap-1 overflow-hidden">${chips}</div>
-            <div class="flex items-center justify-between gap-1 text-[8.5px] text-[#A6A196]">
-              <span>${sel ? `Editing Bar ${b + 1}` : `Bar ${b + 1}`}</span>
+        const chips = barChords.length
+          ? barChords
+              .map((c) => {
+                const isCur = sel && (state.selectedChordId === c.id || (!state.selectedChordId && c === barChords[0]));
+                return `<span class="inline-flex items-center rounded-[2px] group/chip ${isCur ? 'bg-[#32363E]' : 'hover:bg-white/5'}">
+                  <button type="button" data-cid="${c.id}" data-cbar="${b}" class="chord-chip px-1 cursor-pointer">
+                    <span class="font-editorial font-semibold text-[13px] ${chordTrackActive ? 'text-[#E8E4DA]' : 'text-[#C8C3B8]'}">${formatChordSymbol(c)}</span>
+                    <span class="font-mono-tech text-[9px] text-[#5A9BD4] ml-0.5">${computeRoman(c, barKey)}</span>
+                  </button>
+                  <button type="button" data-rm-cid="${c.id}" class="pr-1 pl-0.5 text-[10px] leading-none text-[#8C8880] hover:text-[#FFB4A2] opacity-0 group-hover/chip:opacity-100 focus:opacity-100 transition cursor-pointer" title="Remove ${formatChordSymbol(c)} from Bar ${b + 1}">×</button>
+                </span>`;
+              })
+              .join('')
+          : `<span class="text-[9.5px] font-mono-tech text-[#6F7480] opacity-0 group-hover/cell:opacity-100 transition">+ Chord</span>`;
+        const footer = hasAnyChords
+          ? `<div class="flex items-center justify-between gap-1 text-[8.5px] text-[#A6A196]">
+              <span>${sel ? `Bar ${b + 1} selected` : `Bar ${b + 1}`}</span>
               <span class="flex items-center gap-0.5">${kBadge}${tsBadge}</span>
-            </div>
+            </div>`
+          : '';
+        return `
+          <div data-cbar="${b}" style="width:${barW}px; ${borderAccent}" class="chord-cell group/cell shrink-0 text-left px-1.5 py-0.5 transition cursor-pointer flex flex-col ${hasAnyChords ? 'justify-between' : 'justify-center'} ${inRange ? 'is-bar-selected' : ''} ${sel ? 'bg-[#25282E] shadow-[inset_0_-2px_0_#E05A3A]' : 'bg-[#1B1D20] hover:bg-[#22252A]'}${addAnim}" title="${barChords.length ? `Edit Bar ${b + 1} chord symbol` : `Bar ${b + 1} (no chord symbol) · Click to select or add`} · Shift+Click or drag to select bars · Right-click for bar menu">
+            <div class="flex flex-wrap items-baseline gap-1 overflow-hidden">${chips}</div>
+            ${footer}
           </div>`;
       })
       .join('');
@@ -803,6 +853,18 @@ export function renderChordTrack(onChange: () => void): void {
 
   const root = document.getElementById('score-systems');
   if (!root) return;
+
+  root.querySelectorAll<HTMLButtonElement>('[data-rm-cid]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cid = btn.dataset.rmCid!;
+      if (removeChordById(cid)) {
+        if (state.selectedChordId === cid) state.selectedChordId = undefined;
+        onChange();
+        showToast('Removed chord symbol.');
+      }
+    })
+  );
 
   root.querySelectorAll<HTMLButtonElement>('[data-c-key]').forEach((btn) =>
     btn.addEventListener('click', (e) => {
@@ -832,7 +894,7 @@ export function renderChordTrack(onChange: () => void): void {
     cell.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       const target = e.target as HTMLElement;
-      if (target.closest('[data-c-key], [data-c-meter]')) return;
+      if (target.closest('[data-c-key], [data-c-meter], [data-rm-cid]')) return;
       const chip = target.closest<HTMLButtonElement>('.chord-chip');
 
       if (e.shiftKey) {

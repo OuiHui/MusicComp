@@ -140,8 +140,8 @@ export function downloadJSON(s: AppState): void {
 export function validateProjectJSON(raw: string): SerializedProject {
   const parsed = JSON.parse(raw) as Partial<SerializedProject>;
   if (!parsed || typeof parsed !== 'object') throw new Error('Invalid project file format.');
-  if (!Array.isArray(parsed.chords) || parsed.chords.length < 1 || parsed.chords.length > MAX_BARS * 4) {
-    throw new Error(`Project must contain between 1 and ${MAX_BARS} bars of chords.`);
+  if (!Array.isArray(parsed.chords) || parsed.chords.length > MAX_BARS * 4) {
+    throw new Error(`Project must contain between 0 and ${MAX_BARS} bars of chord symbols.`);
   }
   if (!parsed.tracks || !Array.isArray(parsed.tracks.melody) || !Array.isArray(parsed.tracks.harmony) || !Array.isArray(parsed.tracks.bass) || !Array.isArray(parsed.tracks.rhythm)) {
     throw new Error('Project is missing one or more required tracks.');

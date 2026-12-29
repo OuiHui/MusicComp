@@ -342,8 +342,23 @@ export function getChordsForBar(barIdx: number, targetState: AppState = state): 
     .sort((a, b) => (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
 }
 
+export function hasActiveChordTrack(s: AppState = state): boolean {
+  return !isCoreTrackRemoved('harmony', s) || !isCoreTrackRemoved('bass', s);
+}
+
 export function getPrimaryChordForBar(barIdx: number, targetState: AppState = state): ChordEvent | undefined {
-  return getChordsForBar(barIdx, targetState)[0] ?? targetState.chords[barIdx];
+  return getChordsForBar(barIdx, targetState)[0];
+}
+
+function clearChordSyncedNotesInBar(barIdx: number, targetState: AppState): void {
+  const barStart = getBarStartTick(barIdx, targetState);
+  const barEnd = barStart + getBarDurationTicks(barIdx, targetState);
+  if (!isCoreTrackRemoved('harmony', targetState)) {
+    targetState.tracks.harmony.notes = targetState.tracks.harmony.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
+  }
+  if (!isCoreTrackRemoved('bass', targetState)) {
+    targetState.tracks.bass.notes = targetState.tracks.bass.notes.filter((n) => n.startTick < barStart || n.startTick >= barEnd);
+  }
 }
 
 export function syncBarFromChord(barIdx: number, targetState: AppState = state): void {
@@ -435,10 +450,31 @@ export function addChordAtBarBeat(
 
 export function removeChordById(chordId: string, targetState: AppState = state): boolean {
   const target = targetState.chords.find((c) => c.id === chordId);
-  if (!target || getChordsForBar(target.bar, targetState).length <= 1) return false;
+  if (!target) return false;
   saveSnapshot(targetState);
   targetState.chords = targetState.chords.filter((c) => c.id !== chordId);
-  syncBarFromChord(target.bar, targetState);
+  if (getChordsForBar(target.bar, targetState).length > 0) {
+    syncBarFromChord(target.bar, targetState);
+  } else {
+    clearChordSyncedNotesInBar(target.bar, targetState);
+  }
+  return true;
+}
+
+export function clearBarChords(barIdx: number, targetState: AppState = state): boolean {
+  if (!getChordsForBar(barIdx, targetState).length) return false;
+  saveSnapshot(targetState);
+  targetState.chords = targetState.chords.filter((c) => c.bar !== barIdx);
+  clearChordSyncedNotesInBar(barIdx, targetState);
+  return true;
+}
+
+export function clearAllChords(targetState: AppState = state): boolean {
+  if (!targetState.chords.length) return false;
+  saveSnapshot(targetState);
+  const bars = new Set(targetState.chords.map((c) => c.bar));
+  targetState.chords = [];
+  bars.forEach((b) => clearChordSyncedNotesInBar(b, targetState));
   return true;
 }
 
@@ -575,11 +611,6 @@ export function applySerializedProject(data: SerializedProject, targetState: App
   }));
   const maxChordBar = targetState.chords.length ? Math.max(...targetState.chords.map((c) => c.bar)) + 1 : 4;
   targetState.totalBars = Math.max(1, Math.min(MAX_BARS, data.totalBars || maxChordBar || 4));
-  for (let b = 0; b < targetState.totalBars; b++) {
-    if (!targetState.chords.some((c) => c.bar === b)) {
-      targetState.chords.push({ id: uid(), bar: b, beatOffsetTicks: 0, root: 'C', quality: 'maj', voicing: 'close', inversion: 0, strum: 18 });
-    }
-  }
   targetState.chords.sort((a, b) => a.bar - b.bar || (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
 
   targetState.loopEnabled = Boolean(data.loopEnabled);

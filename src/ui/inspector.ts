@@ -17,9 +17,12 @@ import {
   addHairpin,
   addTextMark,
   applyChordProgression,
+  clearAllChords,
+  clearBarChords,
   getChordsForBar,
   getTotalBars,
   harmonizeSelectedNotes,
+  hasActiveChordTrack,
   loadBlueprintIntoState,
   removeChordById,
   removeDynamicMark,
@@ -40,7 +43,7 @@ import {
 import { buildChordPitches, computeRoman, formatChordSymbol, midiToName } from '../core/theory';
 import type { BarlineType, BlueprintName, ChordQuality, NavMarker, VoicingLayout } from '../core/types';
 import { renderChordTrack, renderLaneHeaders, renderSectionStrip } from '../renderers/scoreTimeline';
-import { markGuideStep } from './guide';
+import { closeTemplatesModal, markGuideStep } from './guide';
 import { showToast } from './toast';
 
 export { renderChordTrack, renderLaneHeaders, renderSectionStrip };
@@ -77,7 +80,8 @@ export function renderStudyButtons(): void {
 
 function getActiveSelectedChord() {
   const barChords = getChordsForBar(state.selectedChordBar);
-  return barChords.find((c) => c.id === state.selectedChordId) ?? barChords[0] ?? state.chords[0];
+  if (!barChords.length) return undefined;
+  return barChords.find((c) => c.id === state.selectedChordId) ?? barChords[0];
 }
 
 function updateChordAdvSummary(): void {
@@ -90,8 +94,7 @@ export function renderInspector(onChange: () => void): void {
   const barIdx = state.selectedChordBar;
   const barChords = getChordsForBar(barIdx);
   const c = getActiveSelectedChord();
-  if (!c) return;
-  state.selectedChordId = c.id;
+  const chordTrackActive = hasActiveChordTrack(state);
 
   const setVal = (id: string, val: string) => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
@@ -103,29 +106,45 @@ export function renderInspector(onChange: () => void): void {
   };
 
   setTxt('insp-bar-num', String(barIdx + 1));
-  setTxt('insp-roman', `${formatChordSymbol(c)} · ${computeRoman(c, getBarKeyMode(barIdx, state))}`);
-  setVal('insp-root', c.root);
-  setVal('insp-quality', c.quality);
-  setVal('insp-bass', c.bassNote ?? '');
-  setVal('insp-strum', String(c.strum));
-  setTxt('val-strum', `${c.strum} ms`);
-
-  const barChordsEl = document.getElementById('insp-bar-chords');
-  if (barChordsEl) {
-    barChordsEl.innerHTML = barChords.length <= 1
-      ? ''
-      : barChords.map((ch) => `<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] text-[11px] font-mono-tech ${ch.id === c.id ? 'bg-[#3A404B] text-white' : 'bg-[#141517] text-[#A6A196]'}"><button type="button" data-pick-chord="${ch.id}" class="cursor-pointer">${formatChordSymbol(ch)}</button><button type="button" data-del-chord="${ch.id}" class="opacity-70 hover:opacity-100 cursor-pointer text-[13px] leading-none">×</button></span>`).join('');
-    barChordsEl.querySelectorAll<HTMLButtonElement>('[data-pick-chord]').forEach((b) =>
-      b.addEventListener('click', () => { state.selectedChordId = b.dataset.pickChord; onChange(); })
-    );
-    barChordsEl.querySelectorAll<HTMLButtonElement>('[data-del-chord]').forEach((b) =>
-      b.addEventListener('click', () => { if (removeChordById(b.dataset.delChord!)) { state.selectedChordId = undefined; onChange(); } })
-    );
+  const modeNote = document.getElementById('insp-chord-mode-note');
+  if (modeNote) {
+    modeNote.textContent = chordTrackActive
+      ? 'Optional label — also drives the Harmony & Bass tracks.'
+      : 'Guide label only — add Harmony or Bass to hear chords.';
   }
+  document.getElementById('insp-chord-empty')?.classList.toggle('hidden', Boolean(c));
+  document.getElementById('insp-chord-fields')?.classList.toggle('hidden', !c);
+  document.getElementById('btn-clear-all-chords')?.classList.toggle('hidden', state.chords.length === 0);
 
-  document.querySelectorAll<HTMLButtonElement>('.voicing-btn').forEach((b) => b.classList.toggle('active', b.dataset.voicing === c.voicing));
-  document.querySelectorAll<HTMLButtonElement>('.inv-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.inv) === c.inversion));
-  updateChordAdvSummary();
+  if (!c) {
+    state.selectedChordId = undefined;
+    setTxt('insp-roman', 'None');
+  } else {
+    state.selectedChordId = c.id;
+    setTxt('insp-roman', `${formatChordSymbol(c)} · ${computeRoman(c, getBarKeyMode(barIdx, state))}`);
+    setVal('insp-root', c.root);
+    setVal('insp-quality', c.quality);
+    setVal('insp-bass', c.bassNote ?? '');
+    setVal('insp-strum', String(c.strum));
+    setTxt('val-strum', `${c.strum} ms`);
+
+    const barChordsEl = document.getElementById('insp-bar-chords');
+    if (barChordsEl) {
+      barChordsEl.innerHTML = barChords.length <= 1
+        ? ''
+        : barChords.map((ch) => `<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] text-[11px] font-mono-tech ${ch.id === c.id ? 'bg-[#3A404B] text-white' : 'bg-[#141517] text-[#A6A196]'}"><button type="button" data-pick-chord="${ch.id}" class="cursor-pointer">${formatChordSymbol(ch)}</button><button type="button" data-del-chord="${ch.id}" class="opacity-70 hover:opacity-100 cursor-pointer text-[13px] leading-none">×</button></span>`).join('');
+      barChordsEl.querySelectorAll<HTMLButtonElement>('[data-pick-chord]').forEach((b) =>
+        b.addEventListener('click', () => { state.selectedChordId = b.dataset.pickChord; onChange(); })
+      );
+      barChordsEl.querySelectorAll<HTMLButtonElement>('[data-del-chord]').forEach((b) =>
+        b.addEventListener('click', () => { if (removeChordById(b.dataset.delChord!)) { state.selectedChordId = undefined; onChange(); } })
+      );
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('.voicing-btn').forEach((b) => b.classList.toggle('active', b.dataset.voicing === c.voicing));
+    document.querySelectorAll<HTMLButtonElement>('.inv-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.inv) === c.inversion));
+    updateChordAdvSummary();
+  }
 
   const ts = getBarTimeSig(barIdx, state);
   setTxt('meas-num', String(barIdx + 1));
@@ -214,7 +233,7 @@ export function bindInspectorEvents(onChange: () => void): void {
     secSel.innerHTML = `<option value="">Tag Bar…</option>` + SECTION_PRESETS.map((s) => `<option value="${s.name}|${s.color}">${s.name}</option>`).join('') + `<option value="__clear__">Remove tag</option>`;
   }
 
-  const loadBp = (name: BlueprintName) => { loadBlueprintIntoState(name, true); markGuideStep('mood'); onChange(); showToast(`Loaded "${BP_LABELS[name]}"`); };
+  const loadBp = (name: BlueprintName) => { loadBlueprintIntoState(name, true); markGuideStep('mood'); closeTemplatesModal(); onChange(); showToast(`Loaded "${BP_LABELS[name]}"`); };
   document.querySelectorAll<HTMLButtonElement>('.bp-btn').forEach((b) => b.addEventListener('click', () => loadBp(b.dataset.bp as BlueprintName)));
   document.querySelectorAll<HTMLButtonElement>('.study-btn').forEach((b) => b.addEventListener('click', () => loadBp(b.dataset.study as BlueprintName)));
 
@@ -249,6 +268,30 @@ export function bindInspectorEvents(onChange: () => void): void {
     const c = getActiveSelectedChord(); if (!c) return;
     saveSnapshot(); c.bassNote = (e.target as HTMLSelectElement).value || undefined;
     syncBarFromChord(c.bar); onChange();
+  });
+  document.getElementById('btn-add-bar-chord')?.addEventListener('click', () => {
+    const b = state.selectedChordBar;
+    const keyRoot = getBarKeyMode(b, state).split(' ')[0] || 'C';
+    const isMinor = getBarKeyMode(b, state).toLowerCase().includes('minor') || getBarKeyMode(b, state).toLowerCase().includes('dorian');
+    const created = addChordAtBarBeat(b, 0, { root: keyRoot, quality: isMinor ? 'min' : 'maj' });
+    state.selectedChordId = created.id;
+    onChange();
+    showToast(`Added ${formatChordSymbol(created)} symbol to Bar ${b + 1}.`);
+  });
+  document.getElementById('btn-clear-bar-chord')?.addEventListener('click', () => {
+    const b = state.selectedChordBar;
+    if (clearBarChords(b)) {
+      state.selectedChordId = undefined;
+      onChange();
+      showToast(`Removed chord symbol from Bar ${b + 1}.`);
+    }
+  });
+  document.getElementById('btn-clear-all-chords')?.addEventListener('click', () => {
+    if (clearAllChords()) {
+      state.selectedChordId = undefined;
+      onChange();
+      showToast('Cleared all chord symbols from the score.');
+    }
   });
   document.getElementById('btn-add-subchord')?.addEventListener('click', () => {
     const b = state.selectedChordBar;

@@ -1,7 +1,7 @@
 import './styles/main.css';
 
 import { audioEngine } from './audio/engine';
-import { markCloudTrackDirty } from './core/cloudTracks';
+import { getActiveCloudTrack, setCloudBaselineSnapshot, syncCloudTrackDirty } from './core/cloudTracks';
 import { KEYBOARD_NOTE_MAP } from './core/constants';
 import {
   formatKeyShort,
@@ -55,6 +55,7 @@ import {
   pasteBar,
   pasteNotes,
   persistToLocalStorage,
+  serializeState,
   quantizeTrackNotes,
   redo,
   removeSectionAtBar,
@@ -83,6 +84,7 @@ import {
 import type { AccidentalType, AppMode, ArticulationType, DrumKitId, OrnamentType } from './core/types';
 import { bindMixerAddTrackButton, renderMixerView, updateMixerMeters } from './renderers/mixer';
 import { renderPianoRoll, updatePianoRollPlayhead } from './renderers/pianoRoll';
+import { getShowChordSymbols, setShowChordSymbols } from './renderers/scoreDraw';
 import {
   bindScoreInteractions,
   getShowNoteNames,
@@ -101,7 +103,7 @@ import { bindDrumSynthBar, highlightPlayingStep, renderStepGrid, syncDrumSynthBa
 import { drawPeakMeter, drawSoundLabMeters } from './renderers/visualizers';
 import { initCustomSelects } from './ui/customSelect';
 import { bindBottomDrawerResize } from './ui/drawerResize';
-import { bindGuideUI, closeHelpModal, isHelpModalOpen, markGuideStep } from './ui/guide';
+import { bindGuideUI, closeHelpModal, closeTemplatesModal, isHelpModalOpen, isTemplatesModalOpen, markGuideStep } from './ui/guide';
 import {
   bindInspectorEvents,
   populateGroupedKeyOptions,
@@ -162,6 +164,8 @@ function jumpToSoundLab(trackKey: string): void {
 }
 
 function syncNoteNamesButton(): void {
+  const chBtn = document.getElementById('btn-chord-row');
+  if (chBtn) chBtn.classList.toggle('active', getShowChordSymbols());
   const btn = document.getElementById('btn-note-names');
   if (btn) btn.classList.toggle('active', getShowNoteNames());
   const hintBtn = document.getElementById('btn-mentor-overlay');
@@ -211,7 +215,7 @@ function syncToolButtons(): void {
   const cur = getPointerTool();
   document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((b) => {
     const active = b.dataset.tool === cur;
-    b.className = `tool-btn px-2.5 py-1 text-[12px] font-semibold rounded-[3px] cursor-pointer ${
+    b.className = `tool-btn font-semibold rounded-[3px] cursor-pointer ${
       active ? 'bg-[#E8E4DA] text-[#141517]' : 'text-[#A6A196] hover:text-[#E8E4DA]'
     }`;
   });
@@ -436,7 +440,7 @@ function renderAll(): void {
   refreshPlayButtonLabel();
   audioEngine.syncPlaybackRange();
   renderStudyButtons();
-  syncScoreSystemsShell();
+  syncScoreSystemsShell(renderAll);
   renderSectionStrip(renderAll);
   renderChordTrack(renderAll);
   renderLaneHeaders(renderAll);
@@ -453,7 +457,7 @@ function renderAll(): void {
   updateUndoButtons();
   persistToLocalStorage();
   if (hasBootstrapped) {
-    markCloudTrackDirty();
+    syncCloudTrackDirty(serializeState(state));
     updateLibraryButtonUI();
   }
 }
@@ -644,7 +648,7 @@ function bindGlobalControls(): void {
       lastBucket = bucket;
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(() => {
-        syncScoreSystemsShell();
+        syncScoreSystemsShell(renderAll);
         renderSectionStrip(renderAll);
         renderChordTrack(renderAll);
         renderLaneHeaders(renderAll);
@@ -796,6 +800,12 @@ function bindGlobalControls(): void {
     showToast(state.countIn ? '1-bar recording count-in ON.' : 'Count-in OFF.');
   });
 
+  document.getElementById('btn-chord-row')?.addEventListener('click', () => {
+    const next = !getShowChordSymbols();
+    setShowChordSymbols(next);
+    renderAll();
+    showToast(next ? 'Chord symbols row shown.' : 'Chord symbols row hidden — click "Chords" to show it again.');
+  });
   document.getElementById('btn-note-names')?.addEventListener('click', () => { toggleNoteNames(); syncNoteNamesButton(); });
   document.getElementById('btn-mentor-overlay')?.addEventListener('click', () => {
     state.mentorOverlay = !state.mentorOverlay;
@@ -918,6 +928,7 @@ function bindGlobalControls(): void {
 
     if (e.code === 'Escape') {
       if (isHelpModalOpen()) { closeHelpModal(); return; }
+      if (isTemplatesModalOpen()) { closeTemplatesModal(); return; }
       if (isTrackLibraryOpen()) { closeTrackLibraryModal(); return; }
       closeMeterModal();
       closeKeyModal();
@@ -929,7 +940,7 @@ function bindGlobalControls(): void {
       return;
     }
     if (e.code === 'Space') {
-      if (isHelpModalOpen()) return;
+      if (isHelpModalOpen() || isTemplatesModalOpen()) return;
       e.preventDefault();
       updatePlayButtonUI(audioEngine.toggle());
       return;
@@ -1104,8 +1115,19 @@ registerTimelineModalCallbacks({ openKeyModal, openMeterModal });
 bindTransportEvents(renderAll);
 bindScoreInteractions(renderAll);
 bindInspectorEvents(renderAll);
-bindSoundLabEvents({ onSynthChange: () => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); }, onInstrumentChange: renderAll });
-bindDrumSynthBar(() => { persistToLocalStorage(); markCloudTrackDirty(); updateLibraryButtonUI(); });
+bindSoundLabEvents({
+  onSynthChange: () => {
+    persistToLocalStorage();
+    syncCloudTrackDirty(serializeState(state));
+    updateLibraryButtonUI();
+  },
+  onInstrumentChange: renderAll,
+});
+bindDrumSynthBar(() => {
+  persistToLocalStorage();
+  syncCloudTrackDirty(serializeState(state));
+  updateLibraryButtonUI();
+});
 bindMixerAddTrackButton(renderAll);
 bindBottomDrawerResize();
 bindTrackLibraryEvents(renderAll);
@@ -1121,5 +1143,9 @@ bindGuideUI({
 bindGlobalControls();
 initCustomSelects();
 renderAll();
+if (!getActiveCloudTrack()) {
+  setCloudBaselineSnapshot(serializeState(state));
+  updateLibraryButtonUI();
+}
 hasBootstrapped = true;
 animLoop();

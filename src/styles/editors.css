@@ -1,0 +1,394 @@
+@layer components {
+  /* Hardware Step Sequencer Pad */
+  .step-pad {
+    position: relative;
+    background: #22252A;
+    border: 1px solid #121315;
+    border-radius: 3px;
+    height: 34px;
+    cursor: pointer;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    user-select: none;
+    transition: border-color 0.08s ease, background-color 0.08s ease;
+  }
+  .step-pad:hover {
+    border-color: #555B66;
+    background: #292D34;
+  }
+  .step-pad.is-active,
+  .step-pad.is-ghost {
+    cursor: ns-resize;
+  }
+  .step-pad .led-pip {
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 3px;
+    background: #383B40;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .step-pad.is-active .led-pip {
+    background: var(--vermilion);
+  }
+  .step-pad.is-ghost .led-pip {
+    background: var(--phosphor);
+  }
+  .step-pad.is-mixed .led-pip {
+    background: #6F7680;
+  }
+  .step-pad.is-playing {
+    border-color: var(--ivory-trace);
+    box-shadow: 0 0 0 1px rgba(232, 228, 218, 0.42);
+  }
+  .step-pad .vel-bar {
+    width: 100%;
+    background: rgba(232, 228, 218, 0.22);
+    pointer-events: none;
+    transition: height 0.04s linear;
+  }
+  .step-pad.is-active .vel-bar {
+    background: rgba(224, 90, 58, 0.78);
+  }
+  .step-pad.is-ghost .vel-bar {
+    background: rgba(229, 155, 56, 0.48);
+  }
+  .step-pad.is-mixed::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    right: 3px;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #E8E4DA;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .step-pad .ghost-mark {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    color: var(--ivory-trace);
+    pointer-events: none;
+  }
+
+  /* XY Pad Grid */
+  .xy-well {
+    background-color: var(--well);
+    background-image:
+      linear-gradient(to right, rgba(232, 228, 218, 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(232, 228, 218, 0.08) 1px, transparent 1px);
+    background-size: 25% 25%;
+    border: 1px solid var(--well-border);
+    border-radius: 3px;
+  }
+
+  /* Piano Roll Note Block */
+  .pr-note {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    border-radius: 2px;
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+    z-index: 3;
+    transition: box-shadow 0.08s ease;
+  }
+  .pr-note:active {
+    cursor: grabbing;
+  }
+  .pr-note.is-selected {
+    box-shadow: 0 0 0 2px #FCFBF7, 0 0 8px rgba(90, 155, 212, 0.65);
+    z-index: 5;
+  }
+  .pr-marquee {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(90, 155, 212, 0.18);
+    border: 1.5px solid #5A9BD4;
+    border-radius: 2px;
+    z-index: 12;
+  }
+  .svg-note-hit {
+    cursor: grab;
+  }
+  .svg-note-hit:active {
+    cursor: grabbing;
+  }
+  .pr-note-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: #101113;
+    padding-left: 3px;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .pr-note-resize {
+    width: 6px;
+    height: 100%;
+    cursor: ew-resize;
+    background: rgba(255, 255, 255, 0.28);
+    flex-shrink: 0;
+  }
+  .pr-note-resize:hover {
+    background: rgba(255, 255, 255, 0.72);
+  }
+
+  /* Sound Lab Interactive Mini Piano */
+  .mini-piano {
+    position: relative;
+    display: flex;
+    height: 46px;
+    user-select: none;
+    border-radius: 3px;
+    overflow: hidden;
+    border: 1px solid #0B0C0E;
+    background: #0D0E10;
+  }
+  .mini-key-white {
+    position: relative;
+    flex: 1;
+    background: #E8E4DA;
+    color: #2A2D33;
+    border-right: 1px solid #9A958B;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 4px;
+    cursor: pointer;
+    transition: background-color 0.06s ease;
+  }
+  .mini-key-white:last-child {
+    border-right: none;
+  }
+  .mini-key-white:hover {
+    background: #F4F1E8;
+  }
+  .mini-key-white.is-down {
+    background: #5A9BD4;
+    color: #FCFBF7;
+  }
+  .mini-key-white.is-oor {
+    background: #484642;
+    color: #9A958B;
+  }
+  .mini-key-white.is-oor:hover {
+    background: #57544E;
+  }
+  .mini-key-black {
+    position: absolute;
+    top: 0;
+    width: 7.4%;
+    height: 60%;
+    margin-left: -3.7%;
+    z-index: 2;
+    background: #1B1D21;
+    color: #F4F1E8;
+    font-weight: 600;
+    border: 1px solid #0A0B0D;
+    border-top: none;
+    border-radius: 0 0 3px 3px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 3px;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+    transition: background-color 0.06s ease;
+  }
+  .mini-key-black span {
+    color: #F4F1E8;
+  }
+  .mini-key-black:hover {
+    background: #2C3038;
+  }
+  .mini-key-black.is-down {
+    background: #E05A3A;
+    color: #FCFBF7;
+  }
+  .mini-key-black.is-oor {
+    background: #25262A;
+    opacity: 0.55;
+  }
+
+  /* Sound Lab Instrument Range Visualizer Bar (A0..C8) */
+  .range-bar-track {
+    position: relative;
+    height: 22px;
+    background: #0D0E10;
+    border: 1px solid #070809;
+    border-radius: 3px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .range-bar-playable {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 2px;
+    background: rgba(90, 155, 212, 0.28);
+    border: 1px solid rgba(90, 155, 212, 0.55);
+  }
+  .range-bar-sweet {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 1.5px;
+    background: rgba(79, 168, 139, 0.55);
+  }
+  .range-bar-oct {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid rgba(232, 228, 218, 0.12);
+    pointer-events: none;
+  }
+  .range-bar-oct-lbl {
+    position: absolute;
+    bottom: 1px;
+    left: 2px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 7.5px;
+    color: rgba(232, 228, 218, 0.42);
+    pointer-events: none;
+  }
+  .range-bar-note {
+    position: absolute;
+    top: 50%;
+    width: 4px;
+    height: 12px;
+    margin-left: -2px;
+    margin-top: -6px;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .range-bar-note.in-range {
+    background: #FCFBF7;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+  }
+  .range-bar-note.out-range {
+    background: #E05A3A;
+    box-shadow: 0 0 4px rgba(224, 90, 58, 0.85);
+  }
+
+  /* Piano Roll Out-of-Range Row Hatch */
+  .pr-row-oor {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(16, 17, 20, 0.72),
+      rgba(16, 17, 20, 0.72) 5px,
+      rgba(44, 30, 28, 0.42) 5px,
+      rgba(44, 30, 28, 0.42) 10px
+    ) !important;
+  }
+  .pr-key-oor {
+    opacity: 0.48;
+  }
+  .pr-key-sweet {
+    box-shadow: inset 3px 0 0 #4FA88B;
+  }
+
+  /* Mixer Console Channel Strips */
+  .mixer-strip {
+    width: 178px;
+    flex-shrink: 0;
+    background: #1B1D20;
+    border: 1px solid #30343C;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mx-mini-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    color: #A6A196;
+  }
+  .mx-mini-row > span:first-child {
+    width: 28px;
+    flex-shrink: 0;
+  }
+  .mx-mini-row input[type="range"].hw-slider {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+  .mx-mini-row .mx-val {
+    width: 42px;
+    text-align: right;
+    color: #D8D4CA;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .vu-well {
+    width: 9px;
+    height: 100%;
+    min-height: 60px;
+    background: #0A0B0D;
+    border: 1px solid #24272D;
+    border-radius: 2px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .vu-fill {
+    width: 100%;
+    background: #4FA88B;
+    transition: height 0.06s linear;
+  }
+
+  /* Velocity Lane in Piano Roll */
+  .vel-lane-bar {
+    position: absolute;
+    bottom: 0;
+    width: 6px;
+    margin-left: -3px;
+    border-radius: 1px 1px 0 0;
+    background: #5A9BD4;
+    cursor: ns-resize;
+    opacity: 0.85;
+  }
+  .vel-lane-bar:hover {
+    opacity: 1;
+    filter: brightness(1.2);
+  }
+
+  /* Compact Drawbar Slider */
+  .drawbar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: #A6A196;
+  }
+  .drawbar-col input[type="range"] {
+    width: 44px;
+    height: 14px;
+    transform: rotate(-90deg);
+    margin: 18px -12px;
+  }
+}

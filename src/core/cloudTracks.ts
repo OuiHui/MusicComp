@@ -49,10 +49,29 @@ export class CloudApiError extends Error {
 }
 
 const ACTIVE_TRACK_KEY = 'cadencelab_active_cloud_track_v1';
+const ACTIVE_DIRTY_KEY = 'cadencelab_cloud_dirty_v1';
 
 let activeCloudTrack: ActiveCloudTrackRef | null = loadActiveCloudTrack();
-let cloudDirty = false;
+let cloudDirty = loadCloudDirty();
+let savedSnapshot: string | null = null;
 let suppressNextDirty = false;
+
+function loadCloudDirty(): boolean {
+  try {
+    return localStorage.getItem(ACTIVE_DIRTY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistCloudDirty(dirty: boolean): void {
+  try {
+    if (dirty) localStorage.setItem(ACTIVE_DIRTY_KEY, '1');
+    else localStorage.removeItem(ACTIVE_DIRTY_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function getApiBase(): string {
   const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
@@ -98,14 +117,48 @@ export function getActiveCloudTrack(): ActiveCloudTrackRef | null {
   return activeCloudTrack;
 }
 
-export function setActiveCloudTrack(ref: ActiveCloudTrackRef | null): void {
+export function setActiveCloudTrack(ref: ActiveCloudTrackRef | null, baselineSnapshot?: string): void {
   activeCloudTrack = ref;
   cloudDirty = false;
-  suppressNextDirty = true;
+  savedSnapshot = baselineSnapshot ?? null;
+  suppressNextDirty = baselineSnapshot === undefined;
+  persistCloudDirty(false);
   persistActiveCloudTrack(ref);
 }
 
+export function updateActiveCloudTrackMeta(ref: ActiveCloudTrackRef): void {
+  activeCloudTrack = ref;
+  persistActiveCloudTrack(ref);
+}
+
+export function setCloudBaselineSnapshot(snapshot: string): void {
+  savedSnapshot = snapshot;
+  cloudDirty = false;
+  suppressNextDirty = false;
+  persistCloudDirty(false);
+}
+
 export function isCloudTrackDirty(): boolean {
+  return cloudDirty;
+}
+
+export function syncCloudTrackDirty(currentSnapshot: string): boolean {
+  if (savedSnapshot !== null) {
+    const nextDirty = currentSnapshot !== savedSnapshot;
+    if (nextDirty !== cloudDirty) {
+      cloudDirty = nextDirty;
+      persistCloudDirty(cloudDirty);
+    }
+    suppressNextDirty = false;
+    return cloudDirty;
+  }
+  if (suppressNextDirty) {
+    suppressNextDirty = false;
+    savedSnapshot = currentSnapshot;
+    return cloudDirty;
+  }
+  cloudDirty = true;
+  persistCloudDirty(true);
   return cloudDirty;
 }
 
@@ -115,10 +168,12 @@ export function markCloudTrackDirty(): void {
     return;
   }
   cloudDirty = true;
+  persistCloudDirty(true);
 }
 
 export function clearCloudTrackDirty(): void {
   cloudDirty = false;
+  persistCloudDirty(false);
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -229,6 +284,15 @@ export async function listTrackVersions(trackId: string): Promise<{
 }> {
   return requestJson<{ track: CloudTrackSummary; versions: CloudTrackVersionSummary[] }>(
     `/api/tracks/${encodeURIComponent(trackId)}/versions`
+  );
+}
+
+export async function getTrackVersion(
+  trackId: string,
+  versionId: string
+): Promise<{ version: CloudTrackVersionSummary; project: SerializedProject }> {
+  return requestJson<{ version: CloudTrackVersionSummary; project: SerializedProject }>(
+    `/api/tracks/${encodeURIComponent(trackId)}/versions/${encodeURIComponent(versionId)}`
   );
 }
 

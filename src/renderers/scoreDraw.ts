@@ -69,6 +69,20 @@ export function setShowNoteNames(v: boolean): void {
   } catch { /* Ignore */ }
 }
 
+const CHORD_SYMBOLS_KEY = 'cadencelab_chord_symbols_v1';
+let showChordSymbols = true;
+try {
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(CHORD_SYMBOLS_KEY) === 'false') showChordSymbols = false;
+} catch { /* Ignore */ }
+
+export function getShowChordSymbols(): boolean { return showChordSymbols; }
+export function setShowChordSymbols(v: boolean): void {
+  showChordSymbols = v;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CHORD_SYMBOLS_KEY, String(v));
+  } catch { /* Ignore */ }
+}
+
 export interface BarGeometry {
   bar: number;
   x: number;

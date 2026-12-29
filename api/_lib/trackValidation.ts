@@ -109,8 +109,8 @@ export function validateProjectPayload(rawProject: unknown): SerializedProject {
     throw new Error('Missing project payload.');
   }
   const p = rawProject as Partial<SerializedProject>;
-  if (!Array.isArray(p.chords) || p.chords.length < 1 || p.chords.length > MAX_BARS_ALLOWED * 4) {
-    throw new Error(`Project must include between 1 and ${MAX_BARS_ALLOWED} bars of chords.`);
+  if (!Array.isArray(p.chords) || p.chords.length > MAX_BARS_ALLOWED * 4) {
+    throw new Error(`Project must include between 0 and ${MAX_BARS_ALLOWED} bars of chord symbols.`);
   }
   if (
     !p.tracks ||

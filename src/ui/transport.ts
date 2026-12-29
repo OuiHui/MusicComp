@@ -35,7 +35,7 @@ import { updatePianoRollPlayhead } from '../renderers/pianoRoll';
 import { openPrintableScore } from '../renderers/printScore';
 import { updateScorePlayhead } from '../renderers/scoreSvg';
 import { highlightPlayingStep } from '../renderers/stepGrid';
-import { markGuideStep } from './guide';
+import { markGuideStep, openTemplatesModal } from './guide';
 import { showToast } from './toast';
 
 export function getTempoFeelLabel(bpm: number): string {
@@ -451,14 +451,6 @@ export function bindTransportEvents(onChange: () => void): void {
     audioEngine.setMasterVolume(Number((e.target as HTMLInputElement).value));
   });
 
-  document.getElementById('btn-timing')?.addEventListener('click', () => {
-    state.timingMode = state.timingMode === 'expressive' ? 'zero-delay' : 'expressive';
-    const lbl = document.getElementById('label-timing');
-    const dot = document.getElementById('dot-timing');
-    if (lbl) lbl.textContent = state.timingMode === 'expressive' ? 'Human Feel' : 'Exact Grid';
-    if (dot) dot.style.backgroundColor = state.timingMode === 'expressive' ? '#4FA88B' : '#5A9BD4';
-  });
-
   document.getElementById('btn-undo')?.addEventListener('click', () => {
     if (undo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); onChange(); showToast('Undid last change.'); }
   });
@@ -595,6 +587,11 @@ export function bindTransportEvents(onChange: () => void): void {
     } finally {
       fileInput.value = '';
     }
+  });
+
+  document.getElementById('btn-menu-templates')?.addEventListener('click', () => {
+    closeFileMenu();
+    openTemplatesModal();
   });
 
   document.getElementById('btn-menu-reset')?.addEventListener('click', () => {

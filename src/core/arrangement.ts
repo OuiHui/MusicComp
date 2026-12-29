@@ -16,6 +16,7 @@ import {
   getPrimaryChordForBar,
   getTotalBars,
   getTrackKey,
+  hasActiveChordTrack,
   saveSnapshot,
   state,
   syncBarFromChord,
@@ -88,7 +89,6 @@ function captureBarSnapshots(s: AppState): BarSnapshot[] {
 }
 
 function makeBlankBarSnapshot(template: BarSnapshot | undefined): BarSnapshot {
-  const tplChord = template?.chords[0];
   return {
     origIndex: -1,
     timeSig: template ? { ...template.timeSig } : { numerator: 4, denominator: 4 },
@@ -97,18 +97,7 @@ function makeBlankBarSnapshot(template: BarSnapshot | undefined): BarSnapshot {
     sections: [],
     dynamics: [],
     textMarks: [],
-    chords: [
-      {
-        id: uid(),
-        bar: 0,
-        beatOffsetTicks: 0,
-        root: tplChord?.root ?? 'C',
-        quality: tplChord?.quality ?? 'maj',
-        voicing: tplChord?.voicing ?? 'close',
-        inversion: tplChord?.inversion ?? 0,
-        strum: tplChord?.strum ?? 18,
-      },
-    ],
+    chords: [],
     notesByTrack: {},
   };
 }
@@ -243,21 +232,26 @@ export function addBars(count = 1, targetState: AppState = state): number {
   if (actual <= 0) return 0;
   saveSnapshot(targetState);
 
+  const syncChords = hasActiveChordTrack(targetState);
   for (let i = 0; i < actual; i++) {
     const newBarIdx = targetState.totalBars;
-    const tpl = getPrimaryChordForBar(Math.max(0, newBarIdx - 1), targetState);
-    targetState.chords.push({
-      id: uid(),
-      bar: newBarIdx,
-      beatOffsetTicks: 0,
-      root: tpl?.root ?? 'C',
-      quality: tpl?.quality ?? 'maj',
-      voicing: tpl?.voicing ?? 'close',
-      inversion: tpl?.inversion ?? 0,
-      strum: tpl?.strum ?? 18,
-    });
     targetState.totalBars = newBarIdx + 1;
-    syncBarFromChord(newBarIdx, targetState);
+    if (syncChords) {
+      const tpl = getPrimaryChordForBar(Math.max(0, newBarIdx - 1), targetState);
+      if (tpl) {
+        targetState.chords.push({
+          id: uid(),
+          bar: newBarIdx,
+          beatOffsetTicks: 0,
+          root: tpl.root,
+          quality: tpl.quality,
+          voicing: tpl.voicing,
+          inversion: tpl.inversion,
+          strum: tpl.strum,
+        });
+        syncBarFromChord(newBarIdx, targetState);
+      }
+    }
   }
   if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
   return actual;
@@ -447,15 +441,16 @@ export function buildFullSongArrangement(targetState: AppState = state): void {
   sections.forEach((sec) => {
     for (let i = 0; i < 4; i++) {
       const src = baseChords[i % baseChords.length];
+      if (!src) continue;
       targetState.chords.push({
         id: uid(),
         bar: sec.bar + i,
         beatOffsetTicks: 0,
-        root: src?.root ?? 'C',
-        quality: src?.quality ?? 'maj',
-        voicing: sec.name === 'Chorus' ? 'spread' : sec.name === 'Intro' ? 'open' : (src?.voicing ?? 'close'),
-        inversion: src?.inversion ?? 0,
-        strum: src?.strum ?? 18,
+        root: src.root,
+        quality: src.quality,
+        voicing: sec.name === 'Chorus' ? 'spread' : sec.name === 'Intro' ? 'open' : src.voicing,
+        inversion: src.inversion,
+        strum: src.strum,
       });
     }
 

@@ -70,6 +70,8 @@ import {
   applyScoreDurationMutation,
   buildFullSongArrangement,
   changeProjectKey,
+  clearAllChords,
+  clearBarChords,
   clearBarRange,
   copyBar,
   copyBarRange,
@@ -89,11 +91,13 @@ import {
   getDrumPadConfig,
   getLoopRange,
   getNextSequentialSlotInBar,
+  getPrimaryChordForBar,
   getRemovedCoreTracks,
   getTotalBars,
   getTrackArp,
   getTrackKey,
   getTrackMixer,
+  hasActiveChordTrack,
   isCoreTrackRemoved,
   harmonizeSelectedNotes,
   humanizeTrackNotes,
@@ -112,6 +116,7 @@ import {
   redo,
   reflowBarVoice,
   removeExtraTrack,
+  removeChordById,
   removeCoreTrack,
   removeLastBars,
   repairAllPitchedBars,
@@ -1501,5 +1506,56 @@ describe('Optional Core Tracks (Harmony / Bass / Drums)', () => {
 
     removeCoreTrack('bass', s);
     expect(s.activePrLane).toBe('melody');
+  });
+
+  it('allows bars without chord symbols, does not stamp fake chords onto blank bars, and clears chordless melody hints safely', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    expect(hasActiveChordTrack(s)).toBe(true);
+
+    // Removing the only chord on bar 0 works and clears auto-synced harmony/bass notes in bar 0
+    const bar0Chord = getPrimaryChordForBar(0, s)!;
+    expect(removeChordById(bar0Chord.id, s)).toBe(true);
+    expect(getChordsForBar(0, s)).toHaveLength(0);
+    expect(getPrimaryChordForBar(0, s)).toBeUndefined();
+    expect(s.tracks.harmony.notes.some((n) => n.startTick < BAR_TICKS)).toBe(false);
+    expect(s.tracks.bass.notes.some((n) => n.startTick < BAR_TICKS)).toBe(false);
+
+    // Inserting a blank bar leaves it chordless
+    expect(insertBarAt(1, s)).toBe(true);
+    expect(getChordsForBar(1, s)).toHaveLength(0);
+
+    // Removing both harmony and bass marks no chord track active and stops addBars from inventing chords
+    removeCoreTrack('harmony', s);
+    removeCoreTrack('bass', s);
+    expect(hasActiveChordTrack(s)).toBe(false);
+    const prevBars = getTotalBars(s);
+    expect(addBars(2, s)).toBe(2);
+    expect(getChordsForBar(prevBars, s)).toHaveLength(0);
+    expect(getChordsForBar(prevBars + 1, s)).toHaveLength(0);
+
+    // Melody hints on a chordless bar must not fall back to another bar's chord
+    expect(
+      classifyMelodyNote(
+        { id: 'nc1', pitchMidi: 61, startTick: 0, durationTicks: 480, velocity: 0.85 },
+        s.chords,
+        'C Major',
+        true,
+        { barIdx: 0, chord: undefined, beatTicks: 480 }
+      )
+    ).toBe('passing');
+
+    // Clear all chord symbols and round-trip JSON cleanly with 0 chords
+    expect(clearAllChords(s)).toBe(true);
+    expect(s.chords).toHaveLength(0);
+    const validated = validateProjectJSON(serializeState(s));
+    expect(validated.chords).toHaveLength(0);
+    const s2 = createInitialState();
+    applySerializedProject(validated, s2);
+    expect(s2.chords).toHaveLength(0);
+    expect(getTotalBars(s2)).toBe(prevBars + 2);
+
+    // clearBarChords is a safe no-op when already empty
+    expect(clearBarChords(0, s2)).toBe(false);
   });
 });

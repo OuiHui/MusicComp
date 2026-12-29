@@ -392,10 +392,10 @@ export function classifyMelodyNote(
 ): MelodyToneClass {
   if (!mentorOverlay || note.isRest) return 'passing';
   let chord = opts?.chord;
-  if (!chord) {
+  if (!chord && !(opts && ('chord' in opts || opts.barIdx !== undefined))) {
     const maxBar = Math.max(0, chords.length - 1);
-    const barIdx = opts?.barIdx ?? Math.min(maxBar, Math.max(0, Math.floor(note.startTick / BAR_TICKS)));
-    chord = chords.find((c) => c.bar === barIdx) ?? chords[barIdx];
+    const barIdx = Math.min(maxBar, Math.max(0, Math.floor(note.startTick / BAR_TICKS)));
+    chord = chords.find((c) => c.bar === barIdx);
   }
   if (!chord) return 'passing';
 

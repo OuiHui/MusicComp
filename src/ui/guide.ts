@@ -87,6 +87,19 @@ export function isHelpModalOpen(): boolean {
   return Boolean(el && !el.classList.contains('hidden'));
 }
 
+export function openTemplatesModal(): void {
+  document.getElementById('templates-modal')?.classList.remove('hidden');
+}
+
+export function closeTemplatesModal(): void {
+  document.getElementById('templates-modal')?.classList.add('hidden');
+}
+
+export function isTemplatesModalOpen(): boolean {
+  const el = document.getElementById('templates-modal');
+  return Boolean(el && !el.classList.contains('hidden'));
+}
+
 export function bindGuideUI(callbacks: { onPlayToggle: () => void; onResetStarter: () => void }): void {
   loadGuidePrefs();
   renderQuickStart();
@@ -103,7 +116,12 @@ export function bindGuideUI(callbacks: { onPlayToggle: () => void; onResetStarte
   });
 
   document.getElementById('qs-mood')?.addEventListener('click', () => {
-    spotlightElement(document.getElementById('mood-section'));
+    openTemplatesModal();
+  });
+
+  document.getElementById('btn-close-templates')?.addEventListener('click', closeTemplatesModal);
+  document.getElementById('templates-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeTemplatesModal();
   });
 
   document.getElementById('qs-edit')?.addEventListener('click', () => {
@@ -124,7 +142,7 @@ export function bindGuideUI(callbacks: { onPlayToggle: () => void; onResetStarte
     closeHelpModal();
   });
   document.getElementById('btn-help-reset-song')?.addEventListener('click', () => {
-    callbacks.onResetStarter();
     closeHelpModal();
+    openTemplatesModal();
   });
 }

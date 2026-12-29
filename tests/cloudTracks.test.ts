@@ -11,7 +11,14 @@ import {
   validateTrackInput,
 } from '../api/_lib/trackValidation.ts';
 import { GET as listTracksHandler } from '../api/tracks.ts';
-import { formatRelativeTime, parseTagsInput } from '../src/core/cloudTracks.ts';
+import {
+  formatRelativeTime,
+  isCloudTrackDirty,
+  parseTagsInput,
+  setActiveCloudTrack,
+  setCloudBaselineSnapshot,
+  syncCloudTrackDirty,
+} from '../src/core/cloudTracks.ts';
 import { addExtraTrack, createInitialState, loadBlueprintIntoState, serializeState } from '../src/core/state.ts';
 
 describe('MongoDB Cloud Track Validation & Helpers', () => {
@@ -165,5 +172,38 @@ describe('MongoDB Cloud Track Validation & Helpers', () => {
     } finally {
       if (prev !== undefined) process.env.MONGODB_URI = prev;
     }
+  });
+
+  it('tracks unsaved changes accurately against the saved snapshot and clears on undo or save', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    const snap1 = serializeState(s);
+
+    setActiveCloudTrack(
+      { id: 'track-1', title: 'Test Song', tags: [], latestVersion: 2, updatedAt: '' },
+      snap1
+    );
+    expect(isCloudTrackDirty()).toBe(false);
+
+    // No-op re-render with identical state stays clean
+    expect(syncCloudTrackDirty(serializeState(s))).toBe(false);
+    expect(isCloudTrackDirty()).toBe(false);
+
+    // Mutating state marks dirty
+    const origBpm = s.bpm;
+    s.bpm = origBpm + 8;
+    expect(syncCloudTrackDirty(serializeState(s))).toBe(true);
+    expect(isCloudTrackDirty()).toBe(true);
+
+    // Reverting back to saved state clears dirty automatically
+    s.bpm = origBpm;
+    expect(syncCloudTrackDirty(serializeState(s))).toBe(false);
+    expect(isCloudTrackDirty()).toBe(false);
+
+    // Saving a new baseline clears dirty for the edited state
+    s.bpm = origBpm + 12;
+    expect(syncCloudTrackDirty(serializeState(s))).toBe(true);
+    setCloudBaselineSnapshot(serializeState(s));
+    expect(isCloudTrackDirty()).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import {
   formatRelativeTime,
   getActiveCloudTrack,
   getCloudTrack,
+  getTrackVersion,
   isCloudTrackDirty,
   listCloudTracks,
   listTrackVersions,
@@ -14,6 +15,7 @@ import {
   renameCloudTrack,
   restoreTrackVersion,
   setActiveCloudTrack,
+  updateActiveCloudTrackMeta,
   updateCloudTrack,
   type CloudTrackSummary,
   type CloudTrackVersionSummary,
@@ -38,6 +40,12 @@ const SIDEBAR_OPEN_KEY = 'cadencelab_tracks_sidebar_open_v1';
 let cachedTracks: CloudTrackSummary[] = [];
 let cachedVersions: CloudTrackVersionSummary[] = [];
 let historyTrack: CloudTrackSummary | null = null;
+let sidebarVersions: CloudTrackVersionSummary[] = [];
+let sidebarVersionsTrackId: string | null = null;
+let viewingVersion: number | null = null;
+let expandedSidebarHistoryId: string | null = null;
+let loadingSidebarHistoryId: string | null = null;
+const sidebarTrackVersionsCache = new Map<string, CloudTrackVersionSummary[]>();
 let activeTab: LibraryTab = 'tracks';
 let currentQuery = '';
 let sidebarQuery = '';
@@ -56,10 +64,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function getSerializedProjectObject(): SerializedProject {
-  return JSON.parse(serializeState(state)) as SerializedProject;
 }
 
 function isSidebarOpen(): boolean {
@@ -92,28 +96,65 @@ export function updateLibraryButtonUI(): void {
   const dot = document.getElementById('lib-status-dot');
   const btn = document.getElementById('btn-library');
   const nameLbl = document.getElementById('lib-btn-label');
+  const unsavedBadge = document.getElementById('lib-unsaved-badge');
   const prevBtn = document.getElementById('btn-track-prev') as HTMLButtonElement | null;
   const nextBtn = document.getElementById('btn-track-next') as HTMLButtonElement | null;
   const active = getActiveCloudTrack();
   const dirty = isCloudTrackDirty();
 
   if (dot) {
-    if (!active) dot.className = 'w-2 h-2 rounded-full bg-[#5B606A] shrink-0';
-    else if (dirty) dot.className = 'w-2 h-2 rounded-full bg-[#E5A23A] shrink-0';
-    else dot.className = 'w-2 h-2 rounded-full bg-[#4FA88B] shrink-0';
+    if (dirty) dot.className = 'w-2 h-2 rounded-full unsaved-dot shrink-0';
+    else if (active && viewingVersion !== null) dot.className = 'w-2 h-2 rounded-full bg-[#5A9BD4] shrink-0';
+    else if (active) dot.className = 'w-2 h-2 rounded-full bg-[#4FA88B] shrink-0';
+    else dot.className = 'w-2 h-2 rounded-full bg-[#5B606A] shrink-0';
   }
   if (nameLbl) {
     if (active) {
       const short = active.title.length > 16 ? `${active.title.slice(0, 15)}…` : active.title;
-      nameLbl.textContent = `${short} · v${active.latestVersion}`;
+      const shownVer = viewingVersion ?? active.latestVersion;
+      nameLbl.textContent = `${short} · v${shownVer}`;
     } else {
       nameLbl.textContent = 'Library';
     }
   }
+  if (unsavedBadge) {
+    unsavedBadge.classList.toggle('hidden', !dirty);
+  }
   if (btn) {
-    if (!active) btn.title = 'Cloud Track Library (MongoDB) — Save & open composed tracks';
-    else if (dirty) btn.title = `"${active.title}" (v${active.latestVersion}) has unsaved changes (Ctrl+S to save)`;
-    else btn.title = `Synced with MongoDB: "${active.title}" (v${active.latestVersion})`;
+    const isViewingOld = Boolean(active) && viewingVersion !== null && !dirty;
+    btn.classList.toggle('lib-btn-dirty', dirty);
+    btn.classList.toggle('lib-btn-viewing', isViewingOld);
+    btn.classList.toggle('lib-btn-synced', Boolean(active) && !dirty && viewingVersion === null);
+    if (!active && dirty) {
+      btn.title = 'Unsaved changes — press Ctrl+S or click to save as v1 in MongoDB';
+    } else if (!active) {
+      btn.title = 'Cloud Track Library (MongoDB) — Save & open composed tracks';
+    } else if (dirty) {
+      const shownVer = viewingVersion ?? active.latestVersion;
+      btn.title = `"${active.title}" (from v${shownVer}) has unsaved changes — Ctrl+S saves as new version v${active.latestVersion + 1}`;
+    } else if (viewingVersion !== null) {
+      btn.title = `Viewing previous version v${viewingVersion} of "${active.title}" (latest is v${active.latestVersion}) — Save creates v${active.latestVersion + 1}`;
+    } else {
+      btn.title = `Saved in MongoDB: "${active.title}" (v${active.latestVersion}) · Next save creates v${active.latestVersion + 1}`;
+    }
+  }
+
+  // Sync Export/Save dropdown menu item label
+  const menuTitle = document.getElementById('menu-save-title');
+  const menuDesc = document.getElementById('menu-save-desc');
+  const menuBadge = document.getElementById('menu-save-badge');
+  if (menuTitle) {
+    menuTitle.textContent = active
+      ? `Save New Version v${active.latestVersion + 1} (Ctrl+S)`
+      : 'Save New Track · v1 (Ctrl+S)';
+  }
+  if (menuDesc) {
+    menuDesc.textContent = active
+      ? `Creates v${active.latestVersion + 1} · keeps v${active.latestVersion} preserved in History`
+      : 'Creates a new track (v1) in MongoDB';
+  }
+  if (menuBadge) {
+    menuBadge.classList.toggle('hidden', !dirty);
   }
 
   const canCycle = cachedTracks.length >= 2;
@@ -124,22 +165,209 @@ export function updateLibraryButtonUI(): void {
   if (sideBtn) sideBtn.classList.toggle('active', isSidebarOpen());
 
   updateSidebarActiveHeader();
+  updateActiveRowIndicators();
+  syncSaveFormFromState();
+}
+
+function updateActiveRowIndicators(): void {
+  const activeId = getActiveCloudTrack()?.id ?? null;
+  const dirty = isCloudTrackDirty();
+  const isViewingOld = viewingVersion !== null && !dirty;
+
+  document.querySelectorAll<HTMLElement>('.sb-track-item').forEach((row) => {
+    const isActive = Boolean(activeId && row.dataset.id === activeId);
+    if (!isActive) return;
+    row.classList.toggle('border-[#E5A23A]/75', dirty);
+    row.classList.toggle('bg-[#231D12]', dirty);
+    row.classList.toggle('border-[#5A9BD4]/70', isViewingOld);
+    row.classList.toggle('bg-[#14202C]', isViewingOld);
+    row.classList.toggle('border-[#4FA88B]/70', !dirty && !isViewingOld);
+    row.classList.toggle('bg-[#15221E]', !dirty && !isViewingOld);
+    const stateTag = row.querySelector<HTMLElement>('.sb-active-pill');
+    if (stateTag) {
+      if (dirty) {
+        stateTag.className = 'sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-dirty';
+        stateTag.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
+      } else if (viewingVersion !== null) {
+        stateTag.className = 'sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-viewing';
+        stateTag.textContent = `Viewing v${viewingVersion}`;
+      } else {
+        stateTag.className = 'sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-saved';
+        stateTag.textContent = 'Saved';
+      }
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>('.lib-track-row').forEach((row) => {
+    const isActive = Boolean(activeId && row.dataset.id === activeId);
+    if (!isActive || row.dataset.id === editingId) return;
+    row.classList.toggle('border-[#E5A23A]/75', dirty);
+    row.classList.toggle('bg-[#211B11]', dirty);
+    row.classList.toggle('border-[#5A9BD4]/65', isViewingOld);
+    row.classList.toggle('bg-[#14202C]', isViewingOld);
+    row.classList.toggle('border-[#4FA88B]/60', !dirty && !isViewingOld);
+    row.classList.toggle('bg-[#151D1A]', !dirty && !isViewingOld);
+    const stateTag = row.querySelector<HTMLElement>('.lib-active-pill');
+    if (stateTag) {
+      if (dirty) {
+        stateTag.className = 'lib-active-pill save-state-pill shrink-0 is-dirty';
+        stateTag.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
+      } else if (viewingVersion !== null) {
+        stateTag.className = 'lib-active-pill save-state-pill shrink-0 is-viewing';
+        stateTag.textContent = `Viewing v${viewingVersion}`;
+      } else {
+        stateTag.className = 'lib-active-pill save-state-pill shrink-0 is-saved';
+        stateTag.textContent = 'Saved';
+      }
+    }
+  });
+}
+
+function syncSidebarVersionSelect(): void {
+  const active = getActiveCloudTrack();
+  const picker = document.getElementById('sidebar-version-picker');
+  const sel = document.getElementById('sidebar-version-select') as HTMLSelectElement | null;
+  const latestBtn = document.getElementById('btn-sidebar-latest') as HTMLButtonElement | null;
+  if (!picker || !sel) return;
+
+  if (!active) {
+    picker.classList.add('hidden');
+    sel.innerHTML = '';
+    if (latestBtn) latestBtn.classList.add('hidden');
+    return;
+  }
+
+  picker.classList.remove('hidden');
+  const targetVer = viewingVersion ?? active.latestVersion;
+  const versions = sidebarVersionsTrackId === active.id ? sidebarVersions : [];
+
+  if (!versions.length) {
+    sel.innerHTML = `<option value="">v${active.latestVersion} (Latest)</option>`;
+    sel.disabled = true;
+  } else {
+    sel.disabled = isBusy;
+    sel.innerHTML = versions
+      .map((v) => {
+        const isLatest = v.version === active.latestVersion;
+        const noteRaw = (v.note || '').trim();
+        const noteShort = noteRaw ? ` · ${noteRaw.length > 18 ? `${noteRaw.slice(0, 17)}…` : noteRaw}` : '';
+        const rel = formatRelativeTime(v.createdAt);
+        const label = `v${v.version}${isLatest ? ' (Latest)' : ''}${noteShort || (rel ? ` · ${rel}` : '')}`;
+        return `<option value="${escapeHtml(v.id)}" data-ver="${v.version}">${escapeHtml(label)}</option>`;
+      })
+      .join('');
+    const matched = versions.find((v) => v.version === targetVer) ?? versions[0];
+    if (matched) sel.value = matched.id;
+  }
+
+  if (latestBtn) {
+    const showBack = viewingVersion !== null && viewingVersion !== active.latestVersion;
+    latestBtn.classList.toggle('hidden', !showBack);
+    latestBtn.textContent = `v${active.latestVersion}`;
+    latestBtn.title = `Return to latest version (v${active.latestVersion})`;
+  }
+}
+
+async function loadSidebarVersionsForActive(force = false): Promise<void> {
+  const active = getActiveCloudTrack();
+  if (!active) {
+    sidebarVersions = [];
+    sidebarVersionsTrackId = null;
+    syncSidebarVersionSelect();
+    return;
+  }
+  if (!force && sidebarVersionsTrackId === active.id && sidebarVersions.length > 0) {
+    syncSidebarVersionSelect();
+    return;
+  }
+  try {
+    const res = await listTrackVersions(active.id);
+    sidebarVersionsTrackId = active.id;
+    sidebarVersions = res.versions;
+    sidebarTrackVersionsCache.set(active.id, res.versions);
+    syncSidebarVersionSelect();
+  } catch {
+    syncSidebarVersionSelect();
+  }
 }
 
 function updateSidebarActiveHeader(): void {
   const active = getActiveCloudTrack();
+  const dirty = isCloudTrackDirty();
   const el = document.getElementById('sidebar-active-info');
+  const pill = document.getElementById('sidebar-dirty-pill');
+  const flowEl = document.getElementById('sidebar-version-flow');
+  const hintText = document.getElementById('sidebar-version-text');
+  const hintBox = document.getElementById('sidebar-version-hint');
+  const saveBtn = document.getElementById('btn-sidebar-save') as HTMLButtonElement | null;
   const verBtn = document.getElementById('btn-sidebar-history') as HTMLButtonElement | null;
+  const baseVer = active ? (viewingVersion ?? active.latestVersion) : null;
+
   if (el) {
     if (active) {
-      el.textContent = `${active.title} · v${active.latestVersion}${isCloudTrackDirty() ? ' •' : ''}`;
-      el.title = active.title;
+      el.textContent = active.title;
+      el.title = `${active.title} (viewing v${baseVer}, latest v${active.latestVersion})`;
     } else {
-      el.textContent = 'Unsaved track';
-      el.title = 'Save to create v1 in MongoDB';
+      el.textContent = state.metadata.title || 'Untitled Track';
+      el.title = 'Not yet saved to MongoDB';
     }
   }
+  if (pill) {
+    if (dirty && active) {
+      pill.className = 'save-state-pill is-dirty';
+      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>${viewingVersion !== null ? `Unsaved · v${viewingVersion}` : 'Unsaved'}`;
+    } else if (dirty) {
+      pill.className = 'save-state-pill is-dirty';
+      pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
+    } else if (active && viewingVersion !== null) {
+      pill.className = 'save-state-pill is-viewing';
+      pill.textContent = `Viewing v${viewingVersion}`;
+    } else if (active) {
+      pill.className = 'save-state-pill is-saved';
+      pill.textContent = `Saved · v${active.latestVersion}`;
+    } else {
+      pill.className = 'save-state-pill is-untracked';
+      pill.textContent = 'Not saved';
+    }
+  }
+  if (flowEl) {
+    if (active) {
+      flowEl.textContent = `v${baseVer} → v${active.latestVersion + 1}`;
+      flowEl.className = `font-semibold shrink-0 ${dirty ? 'text-[#FFD584]' : 'text-[#8AC4F7]'}`;
+    } else {
+      flowEl.textContent = 'New v1';
+      flowEl.className = `font-semibold shrink-0 ${dirty ? 'text-[#FFD584]' : 'text-[#8AC4F7]'}`;
+    }
+  }
+  if (hintText) {
+    hintText.textContent = active
+      ? dirty
+        ? `Save keeps v${active.latestVersion} in History`
+        : viewingVersion !== null
+          ? `Previewing · Save adds v${active.latestVersion + 1}`
+          : 'Creates a new version'
+      : 'Creates a new track';
+  }
+  if (hintBox) {
+    hintBox.className = `flex items-center gap-1.5 text-[10px] font-mono-tech px-1.5 py-1 rounded-[3px] border ${
+      dirty
+        ? 'bg-[#261D10] border-[#664C22] text-[#EED097]'
+        : viewingVersion !== null
+          ? 'bg-[#141F2B] border-[#2C4866] text-[#B8D8F8]'
+          : 'bg-[#161920] border-[#252A34] text-[#9A958B]'
+    }`;
+  }
+  if (saveBtn) {
+    const nextLabel = active ? `Save v${active.latestVersion + 1}` : 'Save v1';
+    saveBtn.textContent = nextLabel;
+    saveBtn.title = active
+      ? `Creates new version v${active.latestVersion + 1} — keeps v1–v${active.latestVersion} in History (Ctrl+S)`
+      : 'Saves a new track (v1) to MongoDB (Ctrl+S)';
+    saveBtn.classList.toggle('save-btn-dirty', dirty);
+    saveBtn.classList.toggle('primary-active', !dirty);
+  }
   if (verBtn) verBtn.disabled = !active;
+  syncSidebarVersionSelect();
 }
 
 function setStatusBanner(kind: 'loading' | 'ok' | 'error' | 'unconfigured', message: string): void {
@@ -185,28 +413,90 @@ function syncModalTabs(): void {
 
 function syncSaveFormFromState(): void {
   const active = getActiveCloudTrack();
+  const dirty = isCloudTrackDirty();
+  const modal = document.getElementById('library-modal');
+  const isModalVisible = Boolean(modal && !modal.classList.contains('hidden'));
   const titleInp = document.getElementById('lib-save-title') as HTMLInputElement | null;
   const tagsInp = document.getElementById('lib-save-tags') as HTMLInputElement | null;
+  const saveNewBtn = document.getElementById('btn-lib-save-new') as HTMLButtonElement | null;
   const updateBtn = document.getElementById('btn-lib-update-current') as HTMLButtonElement | null;
   const activeLbl = document.getElementById('lib-active-label');
+  const verCallout = document.getElementById('lib-version-callout');
+  const verFlow = document.getElementById('lib-version-flow');
+  const verDesc = document.getElementById('lib-version-desc');
 
-  if (titleInp) titleInp.value = active?.title || state.metadata.title || 'Untitled Composition';
-  if (tagsInp) tagsInp.value = (active?.tags ?? []).join(', ');
+  // Avoid overwriting what the user is actively typing while the modal is open
+  if (titleInp && (!isModalVisible || document.activeElement !== titleInp) && !titleInp.value.trim()) {
+    titleInp.value = active?.title || state.metadata.title || 'Untitled Composition';
+  }
+  if (tagsInp && (!isModalVisible || document.activeElement !== tagsInp) && !tagsInp.value.trim() && active?.tags?.length) {
+    tagsInp.value = active.tags.join(', ');
+  }
   if (updateBtn) {
     updateBtn.classList.toggle('hidden', !active);
     updateBtn.disabled = isBusy || !active;
-    if (active) updateBtn.textContent = `Save v${active.latestVersion + 1}`;
-  }
-  if (activeLbl) {
     if (active) {
-      const stateText = isCloudTrackDirty() ? 'unsaved edits' : 'synced';
-      activeLbl.textContent = `Editing "${active.title}" · v${active.latestVersion} (${stateText})`;
-      activeLbl.classList.remove('hidden');
-    } else {
-      activeLbl.textContent = 'Not yet saved to MongoDB';
-      activeLbl.classList.remove('hidden');
+      updateBtn.textContent = `Save New v${active.latestVersion + 1}`;
+      updateBtn.classList.toggle('save-btn-dirty', dirty);
+      updateBtn.classList.toggle('primary-active', !dirty);
     }
   }
+  if (saveNewBtn) {
+    saveNewBtn.disabled = isBusy;
+    saveNewBtn.textContent = active ? 'Save as Separate Track' : 'Save New Track (v1)';
+    saveNewBtn.classList.toggle('primary-active', !active && !dirty);
+    saveNewBtn.classList.toggle('save-btn-dirty', !active && dirty);
+  }
+  if (activeLbl) {
+    if (active && dirty) {
+      const shownVer = viewingVersion ?? active.latestVersion;
+      activeLbl.className = 'save-state-pill is-dirty';
+      activeLbl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved changes · v${shownVer}`;
+    } else if (active && viewingVersion !== null) {
+      activeLbl.className = 'save-state-pill is-viewing';
+      activeLbl.textContent = `Viewing v${viewingVersion} (latest v${active.latestVersion})`;
+    } else if (active) {
+      activeLbl.className = 'save-state-pill is-saved';
+      activeLbl.textContent = `Saved · v${active.latestVersion}`;
+    } else if (dirty) {
+      activeLbl.className = 'save-state-pill is-dirty';
+      activeLbl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved changes';
+    } else {
+      activeLbl.className = 'save-state-pill is-untracked';
+      activeLbl.textContent = 'Not saved yet';
+    }
+  }
+  if (verCallout && verFlow && verDesc) {
+    if (active) {
+      const baseVer = viewingVersion ?? active.latestVersion;
+      verFlow.textContent = `v${baseVer} → v${active.latestVersion + 1}`;
+      verDesc.textContent = `Saving creates a new version (v${active.latestVersion + 1}) — v1–v${active.latestVersion} stay preserved in History.`;
+      verCallout.className = `flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] ${
+        dirty
+          ? 'bg-[#251D11] border-[#664C22] text-[#F2D7A4]'
+          : viewingVersion !== null
+            ? 'bg-[#141F2B] border-[#2C4866] text-[#B8D8F8]'
+            : 'bg-[#141A22] border-[#2B3D52] text-[#B9CCE0]'
+      }`;
+    } else {
+      verFlow.textContent = 'New v1';
+      verDesc.textContent = 'Saving creates version v1 — future saves add new versions in History.';
+      verCallout.className = `flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] ${
+        dirty
+          ? 'bg-[#251D11] border-[#664C22] text-[#F2D7A4]'
+          : 'bg-[#141A22] border-[#2B3D52] text-[#B9CCE0]'
+      }`;
+    }
+  }
+}
+
+function populateSaveFormFields(): void {
+  const active = getActiveCloudTrack();
+  const titleInp = document.getElementById('lib-save-title') as HTMLInputElement | null;
+  const tagsInp = document.getElementById('lib-save-tags') as HTMLInputElement | null;
+  if (titleInp) titleInp.value = active?.title || state.metadata.title || 'Untitled Composition';
+  if (tagsInp) tagsInp.value = (active?.tags ?? []).join(', ');
+  syncSaveFormFromState();
 }
 
 function renderSidebarList(): void {
@@ -231,26 +521,74 @@ function renderSidebarList(): void {
   }
 
   const activeId = getActiveCloudTrack()?.id ?? null;
+  const dirty = isCloudTrackDirty();
+  const isViewingOld = viewingVersion !== null && !dirty;
   listEl.innerHTML = items
     .map((tr) => {
       const isActive = tr.id === activeId;
+      const isExpanded = expandedSidebarHistoryId === tr.id;
+      const isLoading = loadingSidebarHistoryId === tr.id;
+      const cachedVerList = sidebarTrackVersionsCache.get(tr.id) ?? [];
+      const activeBadge = isActive
+        ? dirty
+          ? '<span class="sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-dirty"><span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved</span>'
+          : viewingVersion !== null
+            ? `<span class="sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-viewing">Viewing v${viewingVersion}</span>`
+            : '<span class="sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-saved">Saved</span>'
+        : '';
+
+      const drawerHtml = isExpanded
+        ? `<div class="sb-ver-drawer">
+            ${
+              isLoading
+                ? '<div class="px-1.5 py-1 text-[10px] text-[#8C8880]">Loading versions…</div>'
+                : cachedVerList.length
+                  ? cachedVerList
+                      .map((v) => {
+                        const isLatest = v.version === tr.latestVersion;
+                        const isCur = isActive && (viewingVersion ?? tr.latestVersion) === v.version;
+                        const note = (v.note || '').trim();
+                        const rel = formatRelativeTime(v.createdAt);
+                        return `<button type="button" class="sb-ver-item ${isCur ? 'is-current' : ''}" data-sb-ver="${escapeHtml(v.id)}" data-sb-track="${escapeHtml(tr.id)}" title="${escapeHtml(note || 'Click to view this version')}">
+                          <span class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-mono-tech font-semibold shrink-0">v${v.version}</span>
+                            <span class="truncate text-[10px] opacity-85">${escapeHtml(note || (isLatest ? 'Latest' : 'Saved'))}</span>
+                          </span>
+                          <span class="font-mono-tech text-[9.5px] opacity-70 shrink-0">${isLatest ? 'latest' : escapeHtml(rel)}</span>
+                        </button>`;
+                      })
+                      .join('')
+                  : '<div class="px-1.5 py-1 text-[10px] text-[#8C8880]">No versions found.</div>'
+            }
+            <button type="button" class="mt-0.5 text-[9.5px] font-mono-tech text-[#8AC4F7] hover:underline text-left px-1.5 py-0.5 cursor-pointer" data-sb-act="history-modal">Open full history…</button>
+          </div>`
+        : '';
+
       return `
         <div class="sb-track-item p-2 rounded-[3px] border cursor-pointer transition-colors ${
           isActive
-            ? 'border-[#4FA88B]/70 bg-[#15221E]'
+            ? dirty
+              ? 'border-[#E5A23A]/75 bg-[#231D12]'
+              : isViewingOld
+                ? 'border-[#5A9BD4]/70 bg-[#14202C]'
+                : 'border-[#4FA88B]/70 bg-[#15221E]'
             : 'border-[#262930] bg-[#141517] hover:border-[#454A55] hover:bg-[#191C21]'
         }" data-id="${escapeHtml(tr.id)}">
           <div class="flex items-center justify-between gap-1.5 min-w-0">
             <span class="text-[12px] font-medium text-[#E8E4DA] truncate">${escapeHtml(tr.title)}</span>
-            <span class="font-mono-tech text-[9.5px] px-1 py-0.5 rounded bg-[#23262C] text-[#A6A196] shrink-0">v${tr.latestVersion}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              ${activeBadge}
+              <span class="font-mono-tech text-[9.5px] px-1 py-0.5 rounded bg-[#23262C] text-[#A6A196]">v${tr.latestVersion}</span>
+            </div>
           </div>
           <div class="flex items-center justify-between gap-1 mt-1">
             <span class="font-mono-tech text-[10px] text-[#8C8880] truncate">${escapeHtml(tr.keyMode)} · ${tr.bpm} · ${tr.totalBars}b</span>
             <div class="flex items-center gap-0.5 shrink-0">
-              <button type="button" class="px-1 py-0.5 rounded text-[10px] text-[#8AC4F7] hover:bg-white/10 cursor-pointer" data-sb-act="history" title="Version history">Hist</button>
+              <button type="button" class="px-1 py-0.5 rounded text-[10px] text-[#8AC4F7] hover:bg-white/10 cursor-pointer ${isExpanded ? 'bg-[#5A9BD4]/18' : ''}" data-sb-act="history" title="Expand or collapse version history" aria-expanded="${isExpanded}">Hist ${isExpanded ? '▴' : '▾'}</button>
               <button type="button" class="px-1 py-0.5 rounded text-[10px] text-[#A6A196] hover:bg-white/10 cursor-pointer" data-sb-act="copy" title="Make a copy">Copy</button>
             </div>
           </div>
+          ${drawerHtml}
         </div>
       `;
     })
@@ -259,10 +597,14 @@ function renderSidebarList(): void {
   listEl.querySelectorAll<HTMLElement>('.sb-track-item').forEach((row) => {
     const id = row.dataset.id!;
     row.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('[data-sb-act]')) return;
+      if ((e.target as HTMLElement).closest('[data-sb-act], [data-sb-ver]')) return;
       void handleOpenTrack(id, false);
     });
     row.querySelector<HTMLButtonElement>('[data-sb-act="history"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void toggleSidebarTrackHistory(id);
+    });
+    row.querySelector<HTMLButtonElement>('[data-sb-act="history-modal"]')?.addEventListener('click', (e) => {
       e.stopPropagation();
       void openHistoryForTrack(id);
     });
@@ -270,7 +612,103 @@ function renderSidebarList(): void {
       e.stopPropagation();
       void handleDuplicateTrack(id);
     });
+    row.querySelectorAll<HTMLButtonElement>('[data-sb-ver]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vid = btn.dataset.sbVer!;
+        const tid = btn.dataset.sbTrack!;
+        void handlePreviewVersion(tid, vid);
+      });
+    });
   });
+}
+
+async function toggleSidebarTrackHistory(trackId: string): Promise<void> {
+  if (expandedSidebarHistoryId === trackId) {
+    expandedSidebarHistoryId = null;
+    renderSidebarList();
+    return;
+  }
+  expandedSidebarHistoryId = trackId;
+  loadingSidebarHistoryId = !sidebarTrackVersionsCache.has(trackId) ? trackId : null;
+  renderSidebarList();
+  try {
+    const res = await listTrackVersions(trackId);
+    sidebarTrackVersionsCache.set(trackId, res.versions);
+    if (getActiveCloudTrack()?.id === trackId) {
+      sidebarVersionsTrackId = trackId;
+      sidebarVersions = res.versions;
+      syncSidebarVersionSelect();
+    }
+  } catch (err) {
+    handleCloudError(err, 'Could not load version history.');
+  } finally {
+    loadingSidebarHistoryId = null;
+    renderSidebarList();
+  }
+}
+
+async function handlePreviewVersion(trackId: string, versionId: string): Promise<void> {
+  if (isBusy || !versionId) return;
+  isBusy = true;
+  syncSidebarVersionSelect();
+  try {
+    const { version, project } = await getTrackVersion(trackId, versionId);
+    const trackMeta =
+      cachedTracks.find((t) => t.id === trackId) ??
+      (getActiveCloudTrack()?.id === trackId
+        ? {
+            id: trackId,
+            title: getActiveCloudTrack()!.title,
+            tags: getActiveCloudTrack()!.tags,
+            latestVersion: getActiveCloudTrack()!.latestVersion,
+            updatedAt: getActiveCloudTrack()!.updatedAt,
+          }
+        : null);
+
+    let resolvedTrack = trackMeta;
+    if (!resolvedTrack) {
+      const fetched = await listTrackVersions(trackId);
+      resolvedTrack = fetched.track;
+      sidebarTrackVersionsCache.set(trackId, fetched.versions);
+    }
+
+    saveSnapshot();
+    applySerializedProject(project);
+    repairAllPitchedBars(state, { fillGapsWithRests: true });
+    state.metadata.title = resolvedTrack.title;
+    viewingVersion = version.version === resolvedTrack.latestVersion ? null : version.version;
+    setActiveCloudTrack(
+      {
+        id: resolvedTrack.id,
+        title: resolvedTrack.title,
+        tags: resolvedTrack.tags,
+        latestVersion: resolvedTrack.latestVersion,
+        updatedAt: resolvedTrack.updatedAt,
+      },
+      serializeState(state)
+    );
+    audioEngine.syncAllChannelStrips();
+    audioEngine.syncAllLaneReverbs();
+    audioEngine.syncMasterFX();
+    updateLibraryButtonUI();
+    renderTrackList();
+    modalOnChange?.();
+    if (sidebarVersionsTrackId !== resolvedTrack.id) {
+      void loadSidebarVersionsForActive(true);
+    }
+    showToast(
+      viewingVersion !== null
+        ? `Viewing v${viewingVersion} of "${resolvedTrack.title}" (Save creates new v${resolvedTrack.latestVersion + 1}).`
+        : `Returned to latest v${resolvedTrack.latestVersion} of "${resolvedTrack.title}".`
+    );
+  } catch (err) {
+    handleCloudError(err, 'Could not load version.');
+  } finally {
+    isBusy = false;
+    syncSidebarVersionSelect();
+    updateLibraryButtonUI();
+  }
 }
 
 function renderTrackList(): void {
@@ -288,6 +726,7 @@ function renderTrackList(): void {
   }
 
   const activeId = getActiveCloudTrack()?.id ?? null;
+  const dirty = isCloudTrackDirty();
   listEl.innerHTML = cachedTracks
     .map((tr) => {
       const isActive = tr.id === activeId;
@@ -312,7 +751,13 @@ function renderTrackList(): void {
 
       return `
         <div class="lib-track-row p-2.5 rounded-[4px] border ${
-          isActive ? 'border-[#4FA88B]/60 bg-[#151D1A]' : 'border-[#2C2F35] bg-[#141517]'
+          isActive
+            ? dirty
+              ? 'border-[#E5A23A]/75 bg-[#211B11]'
+              : viewingVersion !== null
+                ? 'border-[#5A9BD4]/65 bg-[#14202C]'
+                : 'border-[#4FA88B]/60 bg-[#151D1A]'
+            : 'border-[#2C2F35] bg-[#141517]'
         } hover:border-[#454A55] flex flex-col sm:flex-row sm:items-center justify-between gap-2" data-id="${escapeHtml(tr.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 min-w-0">
@@ -320,7 +765,11 @@ function renderTrackList(): void {
               <span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech bg-[#23262C] text-[#B6B1A6] shrink-0">v${tr.latestVersion} (${tr.versionCount})</span>
               ${
                 isActive
-                  ? '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech font-semibold uppercase bg-[#4FA88B]/20 text-[#86D9BC] shrink-0">Open</span>'
+                  ? dirty
+                    ? '<span class="lib-active-pill save-state-pill is-dirty shrink-0"><span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved</span>'
+                    : viewingVersion !== null
+                      ? `<span class="lib-active-pill save-state-pill is-viewing shrink-0">Viewing v${viewingVersion}</span>`
+                      : '<span class="lib-active-pill save-state-pill is-saved shrink-0">Saved</span>'
                   : ''
               }
             </div>
@@ -545,7 +994,8 @@ async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string)
   syncSaveFormFromState();
   try {
     state.metadata.title = title;
-    const project = getSerializedProjectObject();
+    const snapshot = serializeState(state);
+    const project = JSON.parse(snapshot) as SerializedProject;
     const saved =
       mode === 'update' && active
         ? await updateCloudTrack(active.id, title, project, tags, note)
@@ -555,23 +1005,29 @@ async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string)
     const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
     if (sbNote) sbNote.value = '';
 
-    setActiveCloudTrack({
-      id: saved.id,
-      title: saved.title,
-      tags: saved.tags,
-      latestVersion: saved.latestVersion,
-      updatedAt: saved.updatedAt,
-    });
+    setActiveCloudTrack(
+      {
+        id: saved.id,
+        title: saved.title,
+        tags: saved.tags,
+        latestVersion: saved.latestVersion,
+        updatedAt: saved.updatedAt,
+      },
+      snapshot
+    );
+    viewingVersion = null;
+    sidebarTrackVersionsCache.delete(saved.id);
     updateLibraryButtonUI();
-    syncSaveFormFromState();
+    populateSaveFormFields();
     modalOnChange?.();
     await refreshTrackList();
+    void loadSidebarVersionsForActive(true);
     if (activeTab === 'history' && historyTrack?.id === saved.id) {
       await openHistoryForTrack(saved.id);
     }
     showToast(
       mode === 'update'
-        ? `Saved v${saved.latestVersion} of "${saved.title}".`
+        ? `Saved new version v${saved.latestVersion} of "${saved.title}" (previous version kept in History).`
         : `Saved "${saved.title}" (v1) to MongoDB!`
     );
   } catch (err) {
@@ -591,13 +1047,17 @@ async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
     applySerializedProject(project);
     repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = track.title;
-    setActiveCloudTrack({
-      id: track.id,
-      title: track.title,
-      tags: track.tags,
-      latestVersion: track.latestVersion,
-      updatedAt: track.updatedAt,
-    });
+    viewingVersion = null;
+    setActiveCloudTrack(
+      {
+        id: track.id,
+        title: track.title,
+        tags: track.tags,
+        latestVersion: track.latestVersion,
+        updatedAt: track.updatedAt,
+      },
+      serializeState(state)
+    );
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -605,6 +1065,7 @@ async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
     if (closeModal) closeTrackLibraryModal();
     renderTrackList();
     modalOnChange?.();
+    void loadSidebarVersionsForActive(true);
     showToast(`Opened "${track.title}" (v${track.latestVersion}, ${state.totalBars} bars).`);
   } catch (err) {
     handleCloudError(err, 'Could not open track.');
@@ -632,13 +1093,18 @@ async function handleRestoreVersion(trackId: string, versionId: string): Promise
     applySerializedProject(res.project);
     repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = res.track.title;
-    setActiveCloudTrack({
-      id: res.track.id,
-      title: res.track.title,
-      tags: res.track.tags,
-      latestVersion: res.track.latestVersion,
-      updatedAt: res.track.updatedAt,
-    });
+    viewingVersion = null;
+    sidebarTrackVersionsCache.delete(res.track.id);
+    setActiveCloudTrack(
+      {
+        id: res.track.id,
+        title: res.track.title,
+        tags: res.track.tags,
+        latestVersion: res.track.latestVersion,
+        updatedAt: res.track.updatedAt,
+      },
+      serializeState(state)
+    );
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -646,6 +1112,7 @@ async function handleRestoreVersion(trackId: string, versionId: string): Promise
     closeTrackLibraryModal();
     modalOnChange?.();
     void refreshTrackList(true);
+    void loadSidebarVersionsForActive(true);
     showToast(`Restored v${res.restoredFromVersion} as v${res.track.latestVersion} of "${res.track.title}".`);
   } catch (err) {
     handleCloudError(err, 'Could not restore version.');
@@ -663,13 +1130,18 @@ async function handleCopyVersion(trackId: string, versionId: string): Promise<vo
     applySerializedProject(res.project);
     repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = res.track.title;
-    setActiveCloudTrack({
-      id: res.track.id,
-      title: res.track.title,
-      tags: res.track.tags,
-      latestVersion: res.track.latestVersion,
-      updatedAt: res.track.updatedAt,
-    });
+    viewingVersion = null;
+    sidebarTrackVersionsCache.delete(res.track.id);
+    setActiveCloudTrack(
+      {
+        id: res.track.id,
+        title: res.track.title,
+        tags: res.track.tags,
+        latestVersion: res.track.latestVersion,
+        updatedAt: res.track.updatedAt,
+      },
+      serializeState(state)
+    );
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -677,6 +1149,7 @@ async function handleCopyVersion(trackId: string, versionId: string): Promise<vo
     closeTrackLibraryModal();
     modalOnChange?.();
     void refreshTrackList(true);
+    void loadSidebarVersionsForActive(true);
     showToast(`Created copy "${res.track.title}"!`);
   } catch (err) {
     handleCloudError(err, 'Could not copy version.');
@@ -696,7 +1169,7 @@ async function handleRenameTrack(id: string, rawTitle: string, tags: string[]): 
     const active = getActiveCloudTrack();
     if (active && active.id === id) {
       state.metadata.title = updated.title;
-      setActiveCloudTrack({
+      updateActiveCloudTrackMeta({
         id: updated.id,
         title: updated.title,
         tags: updated.tags,
@@ -704,7 +1177,7 @@ async function handleRenameTrack(id: string, rawTitle: string, tags: string[]): 
         updatedAt: updated.updatedAt,
       });
       updateLibraryButtonUI();
-      syncSaveFormFromState();
+      populateSaveFormFields();
     }
     editingId = null;
     await refreshTrackList();
@@ -730,7 +1203,12 @@ async function handleDeleteTrack(id: string): Promise<void> {
   try {
     await deleteCloudTrack(id);
     const active = getActiveCloudTrack();
+    sidebarTrackVersionsCache.delete(id);
+    if (expandedSidebarHistoryId === id) expandedSidebarHistoryId = null;
     if (active && active.id === id) {
+      viewingVersion = null;
+      sidebarVersions = [];
+      sidebarVersionsTrackId = null;
       setActiveCloudTrack(null);
       updateLibraryButtonUI();
       syncSaveFormFromState();
@@ -755,7 +1233,10 @@ export function toggleTracksSidebar(): void {
   sidebar.classList.toggle('flex', willOpen);
   saveSidebarPref(willOpen);
   updateLibraryButtonUI();
-  if (willOpen) void refreshTrackList(true);
+  if (willOpen) {
+    void refreshTrackList(true);
+    void loadSidebarVersionsForActive();
+  }
 }
 
 export function openTrackLibraryModal(focusSave = false, tab: LibraryTab = 'tracks'): void {
@@ -765,7 +1246,7 @@ export function openTrackLibraryModal(focusSave = false, tab: LibraryTab = 'trac
   confirmingDeleteId = null;
   activeTab = tab;
   syncModalTabs();
-  syncSaveFormFromState();
+  populateSaveFormFields();
   modal.classList.remove('hidden');
   if (tab === 'history') {
     const active = getActiveCloudTrack();
@@ -797,17 +1278,26 @@ export async function quickSaveActiveTrack(onChange: () => void, note = ''): Pro
   }
   try {
     const title = state.metadata.title?.trim() || active.title;
-    const saved = await updateCloudTrack(active.id, title, getSerializedProjectObject(), active.tags, note);
-    setActiveCloudTrack({
-      id: saved.id,
-      title: saved.title,
-      tags: saved.tags,
-      latestVersion: saved.latestVersion,
-      updatedAt: saved.updatedAt,
-    });
+    state.metadata.title = title;
+    const snapshot = serializeState(state);
+    const project = JSON.parse(snapshot) as SerializedProject;
+    const saved = await updateCloudTrack(active.id, title, project, active.tags, note);
+    viewingVersion = null;
+    sidebarTrackVersionsCache.delete(saved.id);
+    setActiveCloudTrack(
+      {
+        id: saved.id,
+        title: saved.title,
+        tags: saved.tags,
+        latestVersion: saved.latestVersion,
+        updatedAt: saved.updatedAt,
+      },
+      snapshot
+    );
     updateLibraryButtonUI();
     void refreshTrackList(true);
-    showToast(`Saved v${saved.latestVersion} of "${saved.title}".`);
+    void loadSidebarVersionsForActive(true);
+    showToast(`Saved new version v${saved.latestVersion} of "${saved.title}" (v${active.latestVersion} kept in History).`);
   } catch (err) {
     if (err instanceof CloudApiError && err.status === 404) {
       setActiveCloudTrack(null);
@@ -833,6 +1323,7 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
 
   updateLibraryButtonUI();
   void refreshTrackList(true);
+  void loadSidebarVersionsForActive(true);
 
   document.getElementById('btn-tracks-sidebar')?.addEventListener('click', toggleTracksSidebar);
   document.getElementById('btn-close-sidebar')?.addEventListener('click', toggleTracksSidebar);
@@ -893,14 +1384,37 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     const active = getActiveCloudTrack();
     if (active) void openHistoryForTrack(active.id);
   });
+  document.getElementById('sidebar-version-select')?.addEventListener('change', (e) => {
+    const active = getActiveCloudTrack();
+    const sel = e.target as HTMLSelectElement;
+    if (!active || !sel.value) return;
+    void handlePreviewVersion(active.id, sel.value);
+  });
+  document.getElementById('btn-sidebar-latest')?.addEventListener('click', () => {
+    const active = getActiveCloudTrack();
+    if (!active) return;
+    const latest =
+      sidebarVersionsTrackId === active.id
+        ? sidebarVersions.find((v) => v.version === active.latestVersion) ?? sidebarVersions[0]
+        : null;
+    if (latest) void handlePreviewVersion(active.id, latest.id);
+    else void handleOpenTrack(active.id, false);
+  });
   document.getElementById('btn-sidebar-new')?.addEventListener('click', () => {
     loadBlueprintIntoState('bright', true);
-    setActiveCloudTrack(null);
+    viewingVersion = null;
+    sidebarVersions = [];
+    sidebarVersionsTrackId = null;
+    setActiveCloudTrack(null, serializeState(state));
     updateLibraryButtonUI();
     onChange();
     showToast('Started a fresh 4-bar song (not yet saved to cloud).');
   });
-  document.getElementById('btn-sidebar-refresh')?.addEventListener('click', () => void refreshTrackList(true));
+  document.getElementById('btn-sidebar-refresh')?.addEventListener('click', () => {
+    sidebarTrackVersionsCache.clear();
+    void refreshTrackList(true);
+    void loadSidebarVersionsForActive(true);
+  });
   document.getElementById('sidebar-search')?.addEventListener('input', (e) => {
     sidebarQuery = (e.target as HTMLInputElement).value;
     window.clearTimeout(sidebarDebounceTimer);
@@ -920,7 +1434,10 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
 
   document.getElementById('btn-lib-new-song')?.addEventListener('click', () => {
     loadBlueprintIntoState('bright', true);
-    setActiveCloudTrack(null);
+    viewingVersion = null;
+    sidebarVersions = [];
+    sidebarVersionsTrackId = null;
+    setActiveCloudTrack(null, serializeState(state));
     updateLibraryButtonUI();
     closeTrackLibraryModal();
     onChange();
