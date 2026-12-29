@@ -29,15 +29,16 @@ import {
   addBars,
   addExtraTrack,
   applyEuclideanDrumRow,
+  applyScoreDurationMutation,
   buildFullSongArrangement,
   changeProjectKey,
   clearBarRange,
   clearRhythmBar,
   copyBar,
   copyNotes,
-  cutNotes,
   deleteBarRange,
   deleteNotesByIds,
+  deleteNotesOnScore,
   duplicateBarRange,
   duplicateBarRangeAt,
   duplicateNotes,
@@ -258,9 +259,20 @@ function runSelectionAction(action: string, fine = false): void {
   if (!selectedNoteIds.size) return;
   if (action === 'clear') { clearSelection(); renderAll(); return; }
   if (action === 'delete') {
-    const removed = deleteNotesByIds(selectedNoteIds);
-    clearSelection();
-    if (removed > 0) { markGuideStep('edit'); renderAll(); showToast(`Deleted ${removed} note${removed === 1 ? '' : 's'}.`); }
+    if (state.drawerTab === 'pr') {
+      const removed = deleteNotesByIds(selectedNoteIds);
+      clearSelection();
+      if (removed > 0) { markGuideStep('edit'); renderAll(); showToast(`Deleted ${removed} note${removed === 1 ? '' : 's'}.`); }
+    } else {
+      const res = deleteNotesOnScore(selectedNoteIds);
+      clearSelection();
+      if (res.deleted > 0 || res.rested > 0) {
+        markGuideStep('edit');
+        renderAll();
+        if (res.rested > 0 && res.deleted === 0) showToast(`Replaced ${res.rested} note${res.rested === 1 ? '' : 's'} with explicit rest${res.rested === 1 ? '' : 's'}.`);
+        else showToast(`Deleted ${res.deleted + res.rested} item${res.deleted + res.rested === 1 ? '' : 's'}${res.reflowed > 0 ? ' and closed gap' : ''}.`);
+      }
+    }
     return;
   }
   if (action === 'copy') {
@@ -269,7 +281,9 @@ function runSelectionAction(action: string, fine = false): void {
     return;
   }
   if (action === 'cut') {
-    const n = cutNotes(selectedNoteIds);
+    const n = copyNotes(selectedNoteIds);
+    if (state.drawerTab === 'pr') deleteNotesByIds(selectedNoteIds);
+    else deleteNotesOnScore(selectedNoteIds);
     clearSelection();
     renderAll();
     showToast(`Cut ${n} note${n === 1 ? '' : 's'}.`);
@@ -305,10 +319,18 @@ function runSelectionAction(action: string, fine = false): void {
     moveSelectedNotes(selectedNoteIds, fine ? { deltaSemitones: dir } : { deltaScaleSteps: dir });
     const first = getSelectedNotes().find((i) => i.role !== 'rhythm' && !i.note.isRest);
     if (first) audioEngine.auditionNote(first.trackId, first.note.pitchMidi, 0.24, 0.78);
-  } else if (action === 'left') {
-    moveSelectedNotes(selectedNoteIds, { deltaTicks: fine ? -60 : -240 });
-  } else if (action === 'right') {
-    moveSelectedNotes(selectedNoteIds, { deltaTicks: fine ? 60 : 240 });
+  } else if (action === 'left' || action === 'right') {
+    if (state.drawerTab !== 'pr') {
+      const drumIds = new Set(getSelectedNotes().filter((i) => i.role === 'rhythm').map((i) => i.note.id));
+      const hasPitched = getSelectedNotes().some((i) => i.role !== 'rhythm');
+      if (drumIds.size) moveSelectedNotes(drumIds, { deltaTicks: (action === 'left' ? -1 : 1) * (fine ? 60 : 240) });
+      if (hasPitched) {
+        showToast('Timing is locked in score view — double-click a rest to close gaps, press R for rests, or use Piano Roll.');
+        if (!drumIds.size) return;
+      }
+    } else {
+      moveSelectedNotes(selectedNoteIds, { deltaTicks: (action === 'left' ? -1 : 1) * (fine ? 60 : 240) });
+    }
   }
   markGuideStep('edit');
   renderAll();
@@ -624,17 +646,44 @@ function bindGlobalControls(): void {
     b.addEventListener('click', () => {
       const dur = Number(b.dataset.dur);
       state.drawDuration = dur;
-      if (selectedNoteIds.size > 0) setNoteDuration(selectedNoteIds, dur, state.entryDotted, state.entryTriplet);
+      if (selectedNoteIds.size > 0) {
+        if (state.drawerTab === 'pr') {
+          setNoteDuration(selectedNoteIds, dur, state.entryDotted, state.entryTriplet);
+        } else {
+          const res = applyScoreDurationMutation(selectedNoteIds, 'set', { baseTicks: dur, dotted: state.entryDotted, triplet: state.entryTriplet });
+          if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+        }
+      }
       renderAll();
     })
   );
   document.getElementById('btn-entry-dot')?.addEventListener('click', () => {
-    if (selectedNoteIds.size > 0) { toggleNoteDot(selectedNoteIds); renderAll(); }
-    else { state.entryDotted = !state.entryDotted; syncEntryToolbarUI(); }
+    if (selectedNoteIds.size > 0) {
+      if (state.drawerTab === 'pr') {
+        toggleNoteDot(selectedNoteIds);
+      } else {
+        const res = applyScoreDurationMutation(selectedNoteIds, 'dot');
+        if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+      }
+      renderAll();
+    } else {
+      state.entryDotted = !state.entryDotted;
+      syncEntryToolbarUI();
+    }
   });
   document.getElementById('btn-entry-triplet')?.addEventListener('click', () => {
-    if (selectedNoteIds.size > 0) { toggleNoteTriplet(selectedNoteIds); renderAll(); }
-    else { state.entryTriplet = !state.entryTriplet; syncEntryToolbarUI(); }
+    if (selectedNoteIds.size > 0) {
+      if (state.drawerTab === 'pr') {
+        toggleNoteTriplet(selectedNoteIds);
+      } else {
+        const res = applyScoreDurationMutation(selectedNoteIds, 'triplet');
+        if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+      }
+      renderAll();
+    } else {
+      state.entryTriplet = !state.entryTriplet;
+      syncEntryToolbarUI();
+    }
   });
   document.getElementById('btn-entry-rest')?.addEventListener('click', () => {
     state.entryRest = !state.entryRest;
@@ -902,13 +951,25 @@ function bindGlobalControls(): void {
       const durMap: Record<string, number> = { '1': 1920, '2': 960, '3': 480, '4': 240, '5': 120, '6': 60 };
       if (durMap[e.key]) {
         state.drawDuration = durMap[e.key];
-        if (selectedNoteIds.size > 0) setNoteDuration(selectedNoteIds, state.drawDuration, state.entryDotted, state.entryTriplet);
+        if (selectedNoteIds.size > 0) {
+          if (state.drawerTab === 'pr') {
+            setNoteDuration(selectedNoteIds, state.drawDuration, state.entryDotted, state.entryTriplet);
+          } else {
+            const res = applyScoreDurationMutation(selectedNoteIds, 'set', { baseTicks: state.drawDuration, dotted: state.entryDotted, triplet: state.entryTriplet });
+            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+          }
+        }
         renderAll();
         return;
       }
       if (e.key === '.') {
-        if (selectedNoteIds.size > 0) toggleNoteDot(selectedNoteIds);
-        else state.entryDotted = !state.entryDotted;
+        if (selectedNoteIds.size > 0) {
+          if (state.drawerTab === 'pr') toggleNoteDot(selectedNoteIds);
+          else {
+            const res = applyScoreDurationMutation(selectedNoteIds, 'dot');
+            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+          }
+        } else state.entryDotted = !state.entryDotted;
         renderAll(); return;
       }
       if (e.key === '=') {
@@ -933,8 +994,13 @@ function bindGlobalControls(): void {
         toggleNoteTie(selectedNoteIds); renderAll(); return;
       }
       if (e.key.toLowerCase() === 't' && !e.repeat && !state.recording) {
-        if (selectedNoteIds.size > 0) toggleNoteTriplet(selectedNoteIds);
-        else state.entryTriplet = !state.entryTriplet;
+        if (selectedNoteIds.size > 0) {
+          if (state.drawerTab === 'pr') toggleNoteTriplet(selectedNoteIds);
+          else {
+            const res = applyScoreDurationMutation(selectedNoteIds, 'triplet');
+            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
+          }
+        } else state.entryTriplet = !state.entryTriplet;
         renderAll(); return;
       }
       if (e.key === '[') {

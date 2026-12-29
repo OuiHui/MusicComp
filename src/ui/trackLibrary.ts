@@ -22,6 +22,7 @@ import {
 import {
   applySerializedProject,
   loadBlueprintIntoState,
+  repairAllPitchedBars,
   saveSnapshot,
   serializeState,
   state,
@@ -588,6 +589,7 @@ async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
     const { track, project } = await getCloudTrack(id);
     saveSnapshot();
     applySerializedProject(project);
+    repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = track.title;
     setActiveCloudTrack({
       id: track.id,
@@ -628,6 +630,7 @@ async function handleRestoreVersion(trackId: string, versionId: string): Promise
     const res = await restoreTrackVersion(trackId, versionId);
     saveSnapshot();
     applySerializedProject(res.project);
+    repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = res.track.title;
     setActiveCloudTrack({
       id: res.track.id,
@@ -658,6 +661,7 @@ async function handleCopyVersion(trackId: string, versionId: string): Promise<vo
     const res = await copyTrackFromVersion(trackId, versionId);
     saveSnapshot();
     applySerializedProject(res.project);
+    repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = res.track.title;
     setActiveCloudTrack({
       id: res.track.id,

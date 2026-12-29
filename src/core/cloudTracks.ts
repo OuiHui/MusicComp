@@ -141,12 +141,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
   const contentType = res.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
+    const isHtmlFallback = contentType.includes('text/html');
+    const isMissingApi = res.status === 404 || (res.status === 200 && isHtmlFallback);
     throw new CloudApiError(
-      res.status === 404
-        ? 'Cloud API endpoint (/api/tracks) not found. Run with `vercel dev` or deploy to Vercel to connect MongoDB.'
+      isMissingApi
+        ? 'Cloud API endpoint (/api/tracks) is unavailable — received HTML instead of JSON. Restart with `npm run dev` (or `vercel dev`), or check VITE_API_BASE_URL.'
         : `Unexpected response from track API (HTTP ${res.status}).`,
       res.status,
-      res.status === 404 ? 'API_NOT_FOUND' : 'INVALID_RESPONSE'
+      isMissingApi ? 'API_NOT_FOUND' : 'INVALID_RESPONSE'
     );
   }
 

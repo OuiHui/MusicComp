@@ -1,7 +1,16 @@
 import { audioEngine } from '../audio/engine';
 import { DRUM_ROWS, PPQ, SCALES, STEP_TICKS } from '../core/constants';
 import { formatRangeLabel, isMidiInRange } from '../core/instruments';
-import { classifyDurationTicks, getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick, getBarTimeSig, getEffectiveEntryDuration, getTimeSigBeatTicks } from '../core/meter';
+import {
+  classifyDurationTicks,
+  formatTimeSig,
+  getBarAtTick,
+  getBarKeyMode,
+  getBarStartTick,
+  getBarTimeSig,
+  getEffectiveEntryDuration,
+  getTimeSigBeatTicks,
+} from '../core/meter';
 import {
   clearSelectedBarRange,
   clearSelection,
@@ -13,10 +22,22 @@ import {
   setSelection,
   toggleSelection,
 } from '../core/selection';
-import { deleteNotesByIds, getAllTracks, getChordsForBar, getTrackClef, getTrackInstrument, getTrackKey, saveSnapshot, state } from '../core/state';
+import {
+  deleteNotesOnScore,
+  getAllTracks,
+  getChordsForBar,
+  getNextSequentialSlotInBar,
+  getTrackClef,
+  getTrackInstrument,
+  getTrackKey,
+  placeSequentialNoteInBar,
+  saveSnapshot,
+  state,
+} from '../core/state';
 import { classifyMelodyNote, diatonicStepToMidiInKey, formatChordSymbol, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
 import type { NoteEvent, Track } from '../core/types';
 import { markGuideStep } from '../ui/guide';
+import { showToast } from '../ui/toast';
 import {
   ROW_STRIDE,
   SCORE_LEFT,
@@ -29,6 +50,7 @@ import {
   staffTopForIndex,
   tickForXInLayout,
   updateScorePlayhead,
+  xForTickInBar,
   xForTickInLayout,
   yForPitch,
   yToMidi,
@@ -57,7 +79,7 @@ function findNoteById(id: string): { track: Track; trackKey: string; note: NoteE
   return null;
 }
 
-const DEFAULT_READOUT = 'Click empty: add · Alt+Click: chromatic · Drag note: move · Drag empty / Shift-click: multi-select · Double-click: delete';
+const DEFAULT_READOUT = 'Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete';
 
 export function bindScoreInteractions(onChange: () => void): void {
   const svgEl = document.getElementById('score-svg');
@@ -139,11 +161,6 @@ export function bindScoreInteractions(onChange: () => void): void {
     const staffTop = staffTopForIndex(staffIdx);
     const rawTick = tickForXInLayout(sx, bars);
     const isRhythm = track.role === 'rhythm';
-    const snap = isRhythm ? STEP_TICKS : Math.min(240, state.drawDuration);
-    const tick = Math.max(0, Math.min(totalTicks - snap, Math.round(rawTick / snap) * snap));
-    const bar = getBarAtTick(tick, state);
-    const barKey = getBarKeyMode(bar, state);
-    const beat = ((tick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
 
     if (laneBand) {
       laneBand.setAttribute('y', String(staffTop - 16));
@@ -151,23 +168,44 @@ export function bindScoreInteractions(onChange: () => void): void {
       laneBand.setAttribute('opacity', '0.035');
     }
 
-    const gx = xForTickInLayout(tick, bars) + (isRhythm ? 6 : 12);
+    let gx = 0;
     let gy = sy;
     let label = '';
     if (isRhythm) {
+      const tick = Math.max(0, Math.min(totalTicks - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
+      const bar = getBarAtTick(tick, state);
+      const beat = ((tick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
       const offsetDelta = staffTop - 320;
       const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - sy) < Math.abs(a.staffY + offsetDelta - sy) ? b : a));
+      gx = xForTickInLayout(tick, bars) + 6;
       gy = row.staffY + offsetDelta;
       label = `Drums · ${row.label} · Bar ${bar + 1}, Beat ${beat}`;
-    } else if (state.entryRest) {
-      gy = staffTop + 18;
-      label = `${track.name} · REST · Bar ${bar + 1}, Beat ${beat}`;
     } else {
-      const clef = getTrackClef(track);
-      const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-      gy = yForPitch(m, staffTop, clef, barKey);
-      const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
-      label = `${track.name} · ${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt} · Bar ${bar + 1}, Beat ${beat}`;
+      const bar = getBarAtTick(rawTick, state);
+      const barKey = getBarKeyMode(bar, state);
+      const barBg = bars[bar];
+      const slot = getNextSequentialSlotInBar(track, bar, state.entryVoice, state);
+      if (!slot || !barBg) {
+        ghost.setAttribute('opacity', '0');
+        if (readout) {
+          readout.textContent = `${track.name} · Bar ${bar + 1} is full (${formatTimeSig(getBarTimeSig(bar, state))}) — delete a note/rest or pick another bar`;
+        }
+        return;
+      }
+      const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
+      const beat = ((slot.startTick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
+      const fitTxt = effDur > slot.maxDurationTicks ? ` · fits ${slot.maxDurationTicks}t` : '';
+      gx = xForTickInBar(slot.startTick, barBg);
+      if (state.entryRest) {
+        gy = staffTop + 18;
+        label = `${track.name} · REST · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
+      } else {
+        const clef = getTrackClef(track);
+        const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+        gy = yForPitch(m, staffTop, clef, barKey);
+        const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
+        label = `${track.name} · ${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt} · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
+      }
     }
     head.setAttribute('cx', String(gx));
     head.setAttribute('cy', String(gy));
@@ -188,7 +226,7 @@ export function bindScoreInteractions(onChange: () => void): void {
     const hitId = (e.target as Element | null)?.getAttribute('data-note-id');
     if (!hitId) return;
     e.preventDefault();
-    deleteNotesByIds(new Set([hitId]));
+    deleteNotesOnScore(new Set([hitId]));
     pruneSelection();
     markGuideStep('edit');
     onChange();
@@ -241,14 +279,18 @@ export function bindScoreInteractions(onChange: () => void): void {
         const dDrumRows = Math.round((startY - curY) / 11);
 
         dragItems.forEach((d) => {
-          d.note.startTick = Math.max(0, Math.min(totalTicks - 60, d.origTick + dTicks));
           if (d.track.role === 'rhythm') {
+            d.note.startTick = Math.max(0, Math.min(totalTicks - 60, d.origTick + dTicks));
             d.note.pitchMidi = getNextDrumMidi(d.origMidi, dDrumRows);
-          } else if (!d.note.isRest) {
-            const clef = getTrackClef(d.track);
-            const bKey = getBarKeyMode(getBarAtTick(d.note.startTick, state), state);
-            const minM = clef === 'bass' ? 24 : 45, maxM = clef === 'bass' ? 60 : 88;
-            d.note.pitchMidi = Math.max(minM, Math.min(maxM, me.altKey ? d.origMidi + dSteps : diatonicStepToMidiInKey(d.origStep + dSteps, bKey)));
+          } else {
+            // Keep pitched notes locked to their beat on the score (pitch-only drag)
+            d.note.startTick = d.origTick;
+            if (!d.note.isRest) {
+              const clef = getTrackClef(d.track);
+              const bKey = getBarKeyMode(getBarAtTick(d.note.startTick, state), state);
+              const minM = clef === 'bass' ? 24 : 45, maxM = clef === 'bass' ? 60 : 88;
+              d.note.pitchMidi = Math.max(minM, Math.min(maxM, me.altKey ? d.origMidi + dSteps : diatonicStepToMidiInKey(d.origStep + dSteps, bKey)));
+            }
           }
         });
         const ai = dragItems.find((d) => d.id === hitId);
@@ -320,23 +362,30 @@ export function bindScoreInteractions(onChange: () => void): void {
       const staffTop = staffTopForIndex(staffIdx);
       const rawTick = tickForXInLayout(startX, bars);
       const barIdx = getBarAtTick(rawTick, state);
-      const barStart = getBarStartTick(barIdx, state);
-      const barDur = getBarDurationTicks(barIdx, state);
       const barKey = getBarKeyMode(barIdx, state);
       state.selectedChordBar = barIdx;
       const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
 
-      saveSnapshot();
       if (track.role === 'rhythm') {
+        saveSnapshot();
         const offsetDelta = staffTop - 320;
         const stepTick = Math.max(0, Math.min(totalTicks - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
         const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - startY) < Math.abs(a.staffY + offsetDelta - startY) ? b : a));
         track.notes.push({ id: uid(), pitchMidi: row.midi, startTick: stepTick, durationTicks: STEP_TICKS, velocity: 0.85, isGhostNote: false });
         audioEngine.triggerTrackNote(track, row.midi, audioEngine.audioContext!.currentTime, 0.2, 0.85);
       } else if (state.entryRest) {
-        const snap = Math.min(240, effDur);
-        const tick = Math.max(0, Math.min(totalTicks - 60, Math.round(rawTick / snap) * snap));
-        track.notes.push({ id: uid(), pitchMidi: 60, startTick: tick, durationTicks: Math.min(totalTicks - tick, effDur), velocity: 0, isRest: true, tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null, voice: state.entryVoice });
+        const res = placeSequentialNoteInBar(track, barIdx, {
+          durationTicks: effDur,
+          isRest: true,
+          tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+          voice: state.entryVoice,
+        });
+        if (!res) {
+          showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — delete a note/rest or pick another bar.`);
+          onChange();
+          return;
+        }
+        if (res.fitted) showToast(`Fitted rest to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
       } else {
         const clef = getTrackClef(track);
         let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
@@ -347,11 +396,9 @@ export function bindScoreInteractions(onChange: () => void): void {
         midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
 
         const isHarmony = getTrackKey(track) === 'harmony';
-        const snap = isHarmony ? barDur : Math.min(240, effDur);
-        const tick = isHarmony ? barStart : Math.max(0, Math.min(totalTicks - 60, Math.round(rawTick / snap) * snap));
-        track.notes.push({
-          id: uid(), pitchMidi: midi, startTick: tick,
-          durationTicks: isHarmony ? barDur : Math.min(totalTicks - tick, effDur),
+        const res = placeSequentialNoteInBar(track, barIdx, {
+          pitchMidi: midi,
+          durationTicks: effDur,
           velocity: isHarmony ? 0.68 : 0.85,
           accidental: state.entryAccidental !== 'auto' ? state.entryAccidental : undefined,
           preferredSpelling: state.entryAccidental === 'b' || state.entryAccidental === 'bb' ? 'flat' : state.entryAccidental === '#' || state.entryAccidental === '##' ? 'sharp' : undefined,
@@ -359,7 +406,13 @@ export function bindScoreInteractions(onChange: () => void): void {
           voice: state.entryVoice,
           articulations: state.entryArticulation ? [state.entryArticulation] : undefined,
         });
+        if (!res) {
+          showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — delete a note/rest or pick another bar.`);
+          onChange();
+          return;
+        }
         audioEngine.triggerTrackNote(track, midi, audioEngine.audioContext!.currentTime, 0.4, 0.82);
+        if (res.fitted) showToast(`Fitted note to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
       }
       markGuideStep('edit');
       onChange();

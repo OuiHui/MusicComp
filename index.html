@@ -705,11 +705,11 @@
 
         <!-- Live Guidance / Selection Action Bar -->
         <div id="score-info-strip"
-          class="shrink-0 min-h-[28px] bg-[#131417] border-b border-[#25282F] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] truncate">
-            Click empty: add · Drag note: move on scale · Drag empty / Shift-click: select many · Double-click: delete
+          class="shrink-0 h-[28px] bg-[#131417] border-b border-[#25282F] px-3 flex flex-nowrap items-center justify-between gap-3 text-[11.5px] overflow-hidden">
+          <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] min-w-0 flex-1 truncate">
+            Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete
           </div>
-          <div id="score-legend" class="hidden sm:flex items-center gap-3 text-[#A6A196] shrink-0">
+          <div id="score-legend" class="hidden sm:flex items-center gap-3 text-[#A6A196] shrink-0 whitespace-nowrap">
             <span class="flex items-center gap-1.5"><span
                 class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>Chord</span>
             <span class="flex items-center gap-1.5"><span

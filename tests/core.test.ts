@@ -66,6 +66,7 @@ import {
   applyChordProgression,
   applyEuclideanDrumRow,
   applyLinterFix,
+  applyScoreDurationMutation,
   buildFullSongArrangement,
   changeProjectKey,
   clearBarRange,
@@ -76,6 +77,7 @@ import {
   deleteBarAt,
   deleteBarRange,
   deleteNotesByIds,
+  deleteNotesOnScore,
   duplicateBarRange,
   duplicateBarRangeAt,
   duplicateNotes,
@@ -84,6 +86,7 @@ import {
   getChordsForBar,
   getDrumPadConfig,
   getLoopRange,
+  getNextSequentialSlotInBar,
   getTotalBars,
   getTrackArp,
   getTrackKey,
@@ -100,10 +103,13 @@ import {
   pasteBar,
   pasteBarRange,
   pasteNotes,
+  placeSequentialNoteInBar,
   quantizeTrackNotes,
   redo,
+  reflowBarVoice,
   removeExtraTrack,
   removeLastBars,
+  repairAllPitchedBars,
   retrogradeMelody,
   saveSnapshot,
   scaleSelectedRhythm,
@@ -124,6 +130,7 @@ import {
   setTrackInstrument,
   setVolta,
   shiftTrackOctave,
+  splitDurationIntoRestTicks,
   toggleEnharmonicSpelling,
   toggleNoteArticulation,
   toggleNoteDot,
@@ -1189,5 +1196,250 @@ describe('Bar Reordering, Range Editing & Key/Time Signature Changes', () => {
     expect(getSelectedBarRange()).toEqual({ start: 1, end: 2 });
     pruneBarSelection(1);
     expect(getSelectedBarRange()).toBeNull();
+  });
+});
+
+describe('Deterministic Sequential Note & Rest Placement', () => {
+  it('places quarter notes and explicit rests sequentially across a 4/4 bar and rejects when full', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [];
+
+    const r1 = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 60, durationTicks: 480 }, s);
+    const r2 = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 64, durationTicks: 480 }, s);
+    const r3 = placeSequentialNoteInBar(s.tracks.melody, 0, { durationTicks: 480, isRest: true }, s);
+    const r4 = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 67, durationTicks: 480 }, s);
+    const historyBeforeFull = s.history.length;
+    const r5 = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 72, durationTicks: 480 }, s);
+
+    expect(r1?.note.startTick).toBe(0);
+    expect(r2?.note.startTick).toBe(480);
+    expect(r3?.note.startTick).toBe(960);
+    expect(r3?.note.isRest).toBe(true);
+    expect(r4?.note.startTick).toBe(1440);
+    expect(r5).toBeNull();
+    expect(s.history.length).toBe(historyBeforeFull);
+    expect(getNextSequentialSlotInBar(s.tracks.melody, 0, 1, s)).toBeNull();
+
+    // Bar 2 starts deterministically at tick 1920 regardless of Bar 1
+    const b2 = placeSequentialNoteInBar(s.tracks.melody, 1, { pitchMidi: 62, durationTicks: 480 }, s);
+    expect(b2?.note.startTick).toBe(1920);
+  });
+
+  it('fits overflowing durations to remaining space in a bar and respects non-4/4 meters', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [];
+    setTimeSignature({ numerator: 3, denominator: 4 }, 0, s); // 1440 ticks
+
+    const a = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 60, durationTicks: 960 }, s);
+    expect(a?.fitted).toBe(false);
+    expect(a?.note.durationTicks).toBe(960);
+
+    // Only 480 ticks left in 3/4 -> placing a 960t half note fits to 480t
+    const b = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 64, durationTicks: 960, tuplet: { actual: 3, normal: 2 } }, s);
+    expect(b?.note.startTick).toBe(960);
+    expect(b?.note.durationTicks).toBe(480);
+    expect(b?.fitted).toBe(true);
+    expect(b?.note.tuplet).toBeNull();
+    expect(getNextSequentialSlotInBar(s.tracks.melody, 0, 1, s)).toBeNull();
+  });
+
+  it('fills interior gaps deterministically, collapses chord tones, and isolates voices', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'n1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.8, voice: 1 },
+      { id: 'n3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.8, voice: 1 },
+    ];
+
+    const slot = getNextSequentialSlotInBar(s.tracks.melody, 0, 1, s);
+    expect(slot).toEqual({ startTick: 480, maxDurationTicks: 480, isGap: true });
+
+    const placed = placeSequentialNoteInBar(s.tracks.melody, 0, { pitchMidi: 64, durationTicks: 480, voice: 1 }, s);
+    expect(placed?.note.startTick).toBe(480);
+    expect(getNextSequentialSlotInBar(s.tracks.melody, 0, 1, s)).toEqual({
+      startTick: 1440,
+      maxDurationTicks: 480,
+      isGap: false,
+    });
+
+    // Voice 2 advances independently from beat 1
+    expect(getNextSequentialSlotInBar(s.tracks.melody, 0, 2, s)).toEqual({
+      startTick: 0,
+      maxDurationTicks: 1920,
+      isGap: false,
+    });
+
+    // Simultaneous harmony chord tones filling bar 1 count as full
+    expect(getNextSequentialSlotInBar(s.tracks.harmony, 0, 1, s)).toBeNull();
+    s.tracks.harmony.notes = s.tracks.harmony.notes.filter((n) => n.startTick >= 1920);
+    const h1 = placeSequentialNoteInBar(s.tracks.harmony, 0, { pitchMidi: 60, durationTicks: 480 }, s);
+    const h2 = placeSequentialNoteInBar(s.tracks.harmony, 0, { pitchMidi: 64, durationTicks: 480 }, s);
+    expect(h1?.note.startTick).toBe(0);
+    expect(h2?.note.startTick).toBe(480);
+  });
+
+  it('gives the dorian blueprint explicit rests with no gaps in any bar', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('dorian', false, s);
+    for (let b = 0; b < 4; b++) {
+      expect(getNextSequentialSlotInBar(s.tracks.melody, b, 1, s)).toBeNull();
+    }
+    expect(s.tracks.melody.notes.some((n) => n.isRest)).toBe(true);
+  });
+
+  it('repairs overlapping staggered quarter notes into equally spaced beats and materializes interior rests', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    // Exact layout from legacy staggered placement:
+    // Bar 1: C(0), E(240), G(480), C(1440)  Bar 2: C(1920), B(2160), G(2400), E(2640)  Bar 3: C(3840)
+    s.tracks.melody.notes = [
+      { id: 'b1n1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'b1n2', pitchMidi: 64, startTick: 240, durationTicks: 480, velocity: 0.85 },
+      { id: 'b1n3', pitchMidi: 67, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'b1n4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+      { id: 'b2n1', pitchMidi: 72, startTick: 1920, durationTicks: 480, velocity: 0.85 },
+      { id: 'b2n2', pitchMidi: 71, startTick: 2160, durationTicks: 480, velocity: 0.85 },
+      { id: 'b2n3', pitchMidi: 67, startTick: 2400, durationTicks: 480, velocity: 0.85 },
+      { id: 'b2n4', pitchMidi: 64, startTick: 2640, durationTicks: 480, velocity: 0.85 },
+      { id: 'b3n1', pitchMidi: 60, startTick: 3840, durationTicks: 480, velocity: 0.85 },
+    ];
+    // Bar 4 has a non-overlapping interior gap: C(5760, 480) .. G(6720, 480)
+    s.tracks.melody.notes.push(
+      { id: 'b4n1', pitchMidi: 60, startTick: 5760, durationTicks: 480, velocity: 0.85 },
+      { id: 'b4n2', pitchMidi: 67, startTick: 6720, durationTicks: 480, velocity: 0.85 }
+    );
+
+    const harmBefore = s.tracks.harmony.notes.map((n) => n.startTick);
+    const res = repairAllPitchedBars(s, { fillGapsWithRests: true });
+    expect(res.packed).toBeGreaterThan(0);
+    expect(res.restsAdded).toBe(1);
+
+    const b1 = s.tracks.melody.notes.filter((n) => n.startTick < 1920);
+    const b2 = s.tracks.melody.notes.filter((n) => n.startTick >= 1920 && n.startTick < 3840);
+    const b3 = s.tracks.melody.notes.filter((n) => n.startTick >= 3840 && n.startTick < 5760);
+    const b4 = s.tracks.melody.notes.filter((n) => n.startTick >= 5760);
+
+    expect(b1.map((n) => n.startTick)).toEqual([0, 480, 960, 1440]);
+    expect(b2.map((n) => n.startTick)).toEqual([1920, 2400, 2880, 3360]);
+    expect(b3.map((n) => n.startTick)).toEqual([3840]);
+    expect(b4.map((n) => ({ tick: n.startTick, dur: n.durationTicks, rest: Boolean(n.isRest) }))).toEqual([
+      { tick: 5760, dur: 480, rest: false },
+      { tick: 6240, dur: 480, rest: true },
+      { tick: 6720, dur: 480, rest: false },
+    ]);
+    // Simultaneous chord tones in harmony are preserved
+    expect(s.tracks.harmony.notes.map((n) => n.startTick)).toEqual(harmBefore);
+  });
+
+  it('turns deleted middle notes into explicit rests, compacts when deleting rests, and removes trailing notes', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'm1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'm2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'm3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'm4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+    ];
+
+    // Deleting m2 (before m3, m4) replaces it with an explicit quarter rest
+    const r1 = deleteNotesOnScore(new Set(['m2']), s);
+    expect(r1).toEqual({ deleted: 0, rested: 1, reflowed: 0 });
+    expect(s.tracks.melody.notes.find((n) => n.id === 'm2')?.isRest).toBe(true);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'm3')?.startTick).toBe(960);
+
+    // Deleting the explicit rest removes it and packs m3 & m4 left
+    const r2 = deleteNotesOnScore(new Set(['m2']), s);
+    expect(r2.deleted).toBe(1);
+    expect(r2.reflowed).toBe(2);
+    expect(s.tracks.melody.notes.map((n) => n.startTick)).toEqual([0, 480, 960]);
+
+    // Deleting trailing m4 removes it cleanly with no leftover rest
+    const r3 = deleteNotesOnScore(new Set(['m4']), s);
+    expect(r3).toEqual({ deleted: 1, rested: 0, reflowed: 0 });
+    expect(s.tracks.melody.notes.map((n) => n.id)).toEqual(['m1', 'm3']);
+
+    // Selecting all remaining notes clears the bar cleanly
+    deleteNotesOnScore(new Set(['m1', 'm3']), s);
+    expect(s.tracks.melody.notes).toHaveLength(0);
+  });
+
+  it('reflows bar on score duration edits and reverts when growing would overflow the bar', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'd1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'd2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'd3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'd4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+    ];
+
+    // Turning d2 into a half note (960t) would total 2400 > 1920 -> reverted cleanly
+    const over = applyScoreDurationMutation(new Set(['d2']), 'set', { baseTicks: 960 }, s);
+    expect(over.overflowedBars).toEqual([1]);
+    expect(s.tracks.melody.notes.map((n) => ({ t: n.startTick, d: n.durationTicks }))).toEqual([
+      { t: 0, d: 480 },
+      { t: 480, d: 480 },
+      { t: 960, d: 480 },
+      { t: 1440, d: 480 },
+    ]);
+
+    // Shortening d2 to an eighth note (240t) pulls d3 & d4 left with no gap
+    const ok = applyScoreDurationMutation(new Set(['d2']), 'set', { baseTicks: 240 }, s);
+    expect(ok.overflowedBars).toEqual([]);
+    expect(s.tracks.melody.notes.map((n) => ({ t: n.startTick, d: n.durationTicks }))).toEqual([
+      { t: 0, d: 480 },
+      { t: 480, d: 240 },
+      { t: 720, d: 480 },
+      { t: 1200, d: 480 },
+    ]);
+
+    // Growing d2 back to quarter note (480t) now fits and pushes d3 & d4 right
+    const grow = applyScoreDurationMutation(new Set(['d2']), 'set', { baseTicks: 480 }, s);
+    expect(grow.overflowedBars).toEqual([]);
+    expect(s.tracks.melody.notes.map((n) => n.startTick)).toEqual([0, 480, 960, 1440]);
+    expect(splitDurationIntoRestTicks(720)).toEqual([480, 240]);
+    expect(reflowBarVoice(s.tracks.melody, 0, 1, s)).toEqual({ overflowed: false, moved: 0 });
+  });
+
+  it('strips overflowing rests in 4/4 bars and packs notes from beat 1 without adding bogus leading rests', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    // Bar 1: extra 8th rest + 16th rest + 4 quarter notes (> 1920 ticks)
+    // Bar 2: extra 8th rest + 4 quarter notes (2160 > 1920 ticks)
+    // Bar 3: 4 quarter notes shifted right by 240 ticks (spills past barEnd, no rests yet)
+    s.tracks.melody.notes = [
+      { id: 'r1a', pitchMidi: 60, startTick: 0, durationTicks: 240, velocity: 0, isRest: true },
+      { id: 'n1a', pitchMidi: 60, startTick: 120, durationTicks: 480, velocity: 0.85 },
+      { id: 'n1b', pitchMidi: 64, startTick: 600, durationTicks: 480, velocity: 0.85 },
+      { id: 'n1c', pitchMidi: 67, startTick: 1080, durationTicks: 480, velocity: 0.85 },
+      { id: 'r1b', pitchMidi: 60, startTick: 1560, durationTicks: 120, velocity: 0, isRest: true },
+      { id: 'n1d', pitchMidi: 71, startTick: 1680, durationTicks: 480, velocity: 0.85 },
+
+      { id: 'r2a', pitchMidi: 60, startTick: 1920, durationTicks: 240, velocity: 0, isRest: true },
+      { id: 'n2a', pitchMidi: 72, startTick: 2160, durationTicks: 480, velocity: 0.85 },
+      { id: 'n2b', pitchMidi: 71, startTick: 2640, durationTicks: 480, velocity: 0.85 },
+      { id: 'n2c', pitchMidi: 67, startTick: 3120, durationTicks: 480, velocity: 0.85 },
+      { id: 'n2d', pitchMidi: 64, startTick: 3600, durationTicks: 480, velocity: 0.85 },
+
+      { id: 'n3a', pitchMidi: 60, startTick: 4080, durationTicks: 480, velocity: 0.85 },
+      { id: 'n3b', pitchMidi: 62, startTick: 4560, durationTicks: 480, velocity: 0.85 },
+      { id: 'n3c', pitchMidi: 64, startTick: 5040, durationTicks: 480, velocity: 0.85 },
+      { id: 'n3d', pitchMidi: 65, startTick: 5520, durationTicks: 480, velocity: 0.85 },
+    ];
+
+    repairAllPitchedBars(s, { fillGapsWithRests: true });
+
+    const b1 = s.tracks.melody.notes.filter((n) => n.startTick < 1920);
+    const b2 = s.tracks.melody.notes.filter((n) => n.startTick >= 1920 && n.startTick < 3840);
+    const b3 = s.tracks.melody.notes.filter((n) => n.startTick >= 3840 && n.startTick < 5760);
+
+    expect(b1.some((n) => n.isRest)).toBe(false);
+    expect(b1.map((n) => n.startTick)).toEqual([0, 480, 960, 1440]);
+    expect(b2.some((n) => n.isRest)).toBe(false);
+    expect(b2.map((n) => n.startTick)).toEqual([1920, 2400, 2880, 3360]);
+    expect(b3.some((n) => n.isRest)).toBe(false);
+    expect(b3.map((n) => n.startTick)).toEqual([3840, 4320, 4800, 5280]);
   });
 });

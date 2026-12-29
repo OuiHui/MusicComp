@@ -542,19 +542,25 @@
   .mx-mini-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
+    min-width: 0;
     font-size: 10px;
     font-family: 'IBM Plex Mono', monospace;
     color: #A6A196;
   }
   .mx-mini-row > span:first-child {
-    width: 30px;
+    width: 28px;
     flex-shrink: 0;
   }
+  .mx-mini-row input[type="range"].hw-slider {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
   .mx-mini-row .mx-val {
-    width: 36px;
+    width: 42px;
     text-align: right;
     color: #D8D4CA;
+    white-space: nowrap;
     flex-shrink: 0;
   }
   .vu-well {

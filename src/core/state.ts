@@ -28,6 +28,8 @@ import type {
   Track,
 } from './types';
 
+import { repairAllPitchedBars } from './scoreOps';
+
 export * from './arrangement';
 export * from './scoreOps';
 export * from './transforms';
@@ -637,6 +639,8 @@ export function restoreFromLocalStorage(): boolean {
     const parsed = JSON.parse(raw) as SerializedProject;
     if (!parsed || !Array.isArray(parsed.chords) || !parsed.tracks) return false;
     applySerializedProject(parsed, state);
+    const repaired = repairAllPitchedBars(state, { fillGapsWithRests: true });
+    if (repaired.packed > 0 || repaired.restsAdded > 0) persistToLocalStorage();
     return true;
   } catch {
     return false;

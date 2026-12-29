@@ -23,6 +23,7 @@ import {
   getTrackKey,
   loadBlueprintIntoState,
   redo,
+  repairAllPitchedBars,
   saveSnapshot,
   setKeySignatureChange,
   setTimeSignature,
@@ -584,6 +585,7 @@ export function bindTransportEvents(onChange: () => void): void {
       }
       saveSnapshot();
       applySerializedProject(validated);
+      repairAllPitchedBars(state, { fillGapsWithRests: true });
       setActiveCloudTrack(null);
       audioEngine.syncAllLaneReverbs();
       onChange();

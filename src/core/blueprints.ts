@@ -30,6 +30,15 @@ const mkNote = (pitchMidi: number, startTick: number, durationTicks: number, vel
   velocity,
 });
 
+const mkRest = (startTick: number, durationTicks: number): NoteEvent => ({
+  id: uid(),
+  pitchMidi: 60,
+  startTick,
+  durationTicks,
+  velocity: 0,
+  isRest: true,
+});
+
 const mkDrum = (bar: number, step: number, midi: number, vel = 0.85, ghost = false): NoteEvent => ({
   id: uid(),
   pitchMidi: midi,
@@ -112,13 +121,20 @@ export function buildBlueprint(name: BlueprintName): BlueprintData {
       ],
       melody: [
         mkNote(62, 0, 240, 0.86),
+        mkRest(240, 240),
         mkNote(65, 480, 240, 0.84),
+        mkRest(720, 240),
         mkNote(69, 960, 480, 0.90),
+        mkRest(1440, 480),
         mkNote(67, 1920, 480, 0.84),
+        mkRest(2400, 480),
         mkNote(65, 2880, 480, 0.80),
+        mkRest(3360, 480),
         mkNote(62, 3840, 240, 0.86),
+        mkRest(4080, 240),
         mkNote(69, 4320, 480, 0.88),
         mkNote(72, 4800, 480, 0.90),
+        mkRest(5280, 480),
         mkNote(71, 5760, 960, 0.84),
         mkNote(69, 6720, 960, 0.80),
       ],

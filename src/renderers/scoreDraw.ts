@@ -14,7 +14,16 @@ import {
   getTimeSigBeatTicks,
 } from '../core/meter';
 import { getSelectedBarRange, isNoteSelected } from '../core/selection';
-import { getAllTracks, getLoopRange, getTotalBars, getTrackClef, getTrackInstrument, getTrackKey, state } from '../core/state';
+import {
+  getAllTracks,
+  getLoopRange,
+  getTotalBars,
+  getTrackClef,
+  getTrackInstrument,
+  getTrackKey,
+  splitDurationIntoRestTicks,
+  state,
+} from '../core/state';
 import {
   classifyMelodyNote,
   diatonicStepToMidiInKey,
@@ -107,6 +116,11 @@ export function getScoreLayout() {
   };
 }
 
+export function xForTickInBar(tick: number, bg: BarGeometry): number {
+  const padLeft = getBarChangeHeaderMetrics(bg.bar, state).padLeft;
+  return bg.x + padLeft + ((tick - bg.startTick) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
+}
+
 export function xForTickInLayout(tick: number, bars: BarGeometry[]): number {
   if (!bars.length) return SCORE_LEFT;
   for (const bg of bars) {
@@ -186,12 +200,41 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
       return chosen;
     };
     const barAlts = new Map<number, number>();
-    const padLeft = getBarChangeHeaderMetrics(bg.bar, state).padLeft;
-    const xForBarTick = (t: number) => bg.x + padLeft + ((t - barStart) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
+    const xForBarTick = (t: number) => xForTickInBar(t, bg);
 
     const barNotes = track.notes
       .filter((n) => n.startTick >= barStart && n.startTick < barEnd)
       .sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+
+    // Render safety-net rest glyphs for leading/interior gaps only when the voice fits cleanly inside the bar
+    const activeVoices = new Set<1 | 2>(barNotes.map((n) => (n.voice ?? 1) as 1 | 2));
+    activeVoices.forEach((voice) => {
+      const vNotes = barNotes.filter((n) => (n.voice ?? 1) === voice);
+      let cursor = barStart;
+      const gaps: Array<{ start: number; dur: number }> = [];
+      let validBar = true;
+      for (let i = 0; i < vNotes.length; ) {
+        const tick = vNotes[i].startTick;
+        let maxEnd = tick + vNotes[i].durationTicks;
+        let j = i + 1;
+        while (j < vNotes.length && vNotes[j].startTick === tick) {
+          maxEnd = Math.max(maxEnd, tick + vNotes[j].durationTicks);
+          j++;
+        }
+        if (tick < cursor || maxEnd > barEnd) { validBar = false; break; }
+        if (tick > cursor) gaps.push({ start: cursor, dur: tick - cursor });
+        cursor = maxEnd;
+        i = j;
+      }
+      if (!validBar) return;
+      for (const gap of gaps) {
+        let rt = gap.start;
+        for (const dur of splitDurationIntoRestTicks(gap.dur)) {
+          parts.push(`<g opacity="0.72">${drawRestGlyph(xForBarTick(rt), staffTop, dur, '#8C8880')}</g>`);
+          rt += dur;
+        }
+      }
+    });
 
     if (key === 'harmony') {
       const byTick = new Map<number, NoteEvent[]>();
@@ -270,11 +313,16 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, bars: BarG
         let bj = bi + 1;
         while (bj < pitchedBarNotes.length) {
           const cand = pitchedBarNotes[bj];
+          const prev = grp[grp.length - 1];
           const cCls = classifyDurationTicks(cand.durationTicks);
+          const hasRestBetween = barNotes.some(
+            (rn) => rn.isRest && (rn.voice ?? 1) === (n.voice ?? 1) && rn.startTick >= prev.startTick + prev.durationTicks && rn.startTick < cand.startTick
+          );
           if ((cCls.type === 'eighth' || cCls.type === '16th' || cCls.type === '32nd') &&
             Math.floor((cand.startTick - barStart) / beamGroupTicks) === beatGrp &&
             (cand.voice ?? 1) === (n.voice ?? 1) &&
-            cand.startTick - grp[grp.length - 1].startTick <= beamGroupTicks) {
+            !hasRestBetween &&
+            cand.startTick - prev.startTick <= beamGroupTicks) {
             grp.push(cand);
             bj++;
           } else break;
@@ -523,9 +571,8 @@ export function renderScoreSVG(): void {
       const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
       p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
     }
-    const padLeft = metrics.padLeft;
     for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
-      const bx = bg.x + padLeft + (bt / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
+      const bx = xForTickInBar(bg.startTick + bt, bg);
       p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
     }
   });
