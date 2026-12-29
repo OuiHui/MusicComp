@@ -1,8 +1,10 @@
 import { midiToFreq } from '../core/theory';
 import type { DelayDivision, LfoWaveType, ModRoute, NoiseColor, ReverbType, SynthPatch } from '../core/types';
+import { buildAcousticVoice, buildRealisticPluckBuffer, isAcousticModelActive } from './acousticModels';
 import { getDrumKit, synthesizeDrumVoice } from './drumVoices';
 import { makeDriveCurveByMode } from './fxRack';
 import { samplerStore } from './samplerStore';
+import { playSoundfontVoice, soundfontStore } from './soundfontStore';
 import { encodeWavBytes } from './wavEncode';
 import {
   DEFAULT_FM4_OPS,
@@ -66,27 +68,13 @@ export function buildReverbImpulse(
   return irBuf;
 }
 
-function buildKarplusPluckBuffer(ctx: BaseAudioContext, freq: number, durSec: number, damping01: number): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const safeFreq = Math.max(40, Math.min(4000, freq));
-  const length = Math.min(sr * 3, Math.max(Math.floor(sr * 0.2), Math.floor(sr * durSec)));
-  const buf = ctx.createBuffer(1, length, sr);
-  const out = buf.getChannelData(0);
-  const period = Math.max(2, Math.round(sr / safeFreq));
-  const ring = new Float32Array(period);
-  for (let i = 0; i < period; i++) ring[i] = Math.random() * 2 - 1;
-  const damp = 0.2 + Math.max(0, Math.min(1, damping01)) * 0.75;
-  const feedback = 0.992 - (1 - damp) * 0.009;
-  let ptr = 0;
-  let prev = 0;
-  for (let i = 0; i < length; i++) {
-    const cur = ring[ptr];
-    out[i] = cur;
-    ring[ptr] = 0.5 * (cur + prev) * feedback;
-    prev = cur;
-    ptr = (ptr + 1) % period;
-  }
-  return buf;
+function buildKarplusPluckBuffer(ctx: BaseAudioContext, freq: number, durSec: number, damping01: number, vel01 = 0.85): AudioBuffer {
+  return buildRealisticPluckBuffer(ctx, {
+    freq,
+    durSec,
+    damping01,
+    vel01,
+  });
 }
 
 function createLfoSource(
@@ -138,14 +126,32 @@ export interface SynthVoiceOptions {
   dest: AudioNode;
   vol: number;
   patch: SynthPatch;
+  instrumentId?: string;
   prevMidi?: number | null;
   bpm?: number;
 }
 
-/** Multi-engine Web Audio synthesizer (Analog, Wavetable, FM4, FM, Additive, Pluck, Formant, Pad, Sampler). */
+/** Multi-engine Web Audio synthesizer (Analog, Wavetable, FM4, FM, Additive, Pluck, Formant, Pad, Sampler) + Acoustic Models. */
 export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
-  const { ctx, noiseBuffer, midi, time, durSec, vel, dest, vol, patch, prevMidi, bpm = 108 } = opts;
+  const { ctx, noiseBuffer, midi, time, durSec, vel, dest, vol, patch, instrumentId, prevMidi, bpm = 108 } = opts;
   const engine = patch.engine ?? 'analog';
+
+  // Prefer real sampled SoundFont audio (MusyngKite / FluidR3_GM) when enabled and no custom engine override is set
+  if (soundfontStore.shouldUseSoundfont(instrumentId, engine)) {
+    const sfVoice = playSoundfontVoice({
+      ctx,
+      instrumentId: instrumentId!,
+      midi,
+      time,
+      durSec,
+      vel,
+      dest,
+      vol,
+      patch,
+    });
+    if (sfVoice) return sfVoice;
+  }
+
   const freq = midiToFreq(midi);
   const glide = patch.glide ?? 0;
   const startFreq = glide > 0.005 && prevMidi != null && prevMidi !== midi ? midiToFreq(prevMidi) : freq;
@@ -238,7 +244,69 @@ export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
     }
   };
 
-  if (engine === 'sampler') {
+  let vibratoDelaySec = 0;
+  let vibratoFadeSec = 0.22;
+  let acousticHandlesNoise = false;
+
+  const acoustic = isAcousticModelActive(instrumentId, engine)
+    ? buildAcousticVoice({
+        ctx,
+        noiseBuffer,
+        instrumentId: instrumentId!,
+        patch,
+        midi,
+        freq,
+        time,
+        durSec,
+        holdEnd,
+        stopTime,
+        att,
+        rel,
+        velFactor,
+        applyPitchEnvelope,
+      })
+    : null;
+
+  if (acoustic?.handled && acoustic.output) {
+    stoppable.push(...acoustic.stoppable);
+    freqTargets.push(...acoustic.freqTargets);
+    formantFilters.push(...acoustic.formantFilters);
+    vibratoDelaySec = acoustic.vibratoDelaySec ?? 0;
+    vibratoFadeSec = acoustic.vibratoFadeSec ?? 0.24;
+    acousticHandlesNoise = Boolean(acoustic.handlesNoise);
+
+    if (acoustic.gainTrim && Math.abs(acoustic.gainTrim - 1) > 0.01) {
+      sourceBus.gain.setValueAtTime(acoustic.gainTrim, time);
+    }
+    acoustic.output.connect(sourceBus);
+
+    // Expressive velocity-driven filter bloom (used by brass instruments)
+    if (acoustic.customFilterBloom) {
+      const { startHz, peakHz, sustainHz, attackSec, decaySec } = acoustic.customFilterBloom;
+      const applyBloom = (fNode: BiquadFilterNode) => {
+        fNode.frequency.cancelScheduledValues(time);
+        fNode.frequency.setValueAtTime(Math.max(70, Math.min(18000, startHz)), time);
+        fNode.frequency.exponentialRampToValueAtTime(Math.max(70, Math.min(18000, peakHz)), time + Math.max(0.01, attackSec));
+        fNode.frequency.exponentialRampToValueAtTime(Math.max(70, Math.min(18000, sustainHz)), time + Math.max(0.01, attackSec) + Math.max(0.04, decaySec));
+      };
+      applyBloom(filter);
+      if (filter2) applyBloom(filter2);
+    }
+
+    // Dual-stage piano decay (fast hammer drop into long warm string sustain)
+    if (acoustic.pianoDecay) {
+      const { fastDecaySec, midLevel, slowDecaySec } = acoustic.pianoDecay;
+      env.gain.cancelScheduledValues(time);
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(peak, time + att);
+      env.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * midLevel), time + att + fastDecaySec);
+      const tailEnd = Math.max(holdEnd, att + fastDecaySec + 0.08);
+      const tailFrac = Math.min(1, (tailEnd - (att + fastDecaySec)) / Math.max(0.1, slowDecaySec));
+      const endLevel = Math.max(0.0001, peak * midLevel * Math.pow(0.08, tailFrac));
+      env.gain.exponentialRampToValueAtTime(endLevel, time + tailEnd);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + tailEnd + rel);
+    }
+  } else if (engine === 'sampler') {
     const buf = samplerStore.getBuffer(patch.samplerId, Boolean(patch.samplerReverse));
     if (buf) {
       const src = ctx.createBufferSource();
@@ -366,7 +434,7 @@ export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
     });
   } else if (engine === 'pluck') {
     const src = ctx.createBufferSource();
-    src.buffer = buildKarplusPluckBuffer(ctx, freq, Math.max(0.35, durSec + rel), patch.pluckDamping ?? 0.55);
+    src.buffer = buildKarplusPluckBuffer(ctx, freq, Math.max(0.35, durSec + rel), patch.pluckDamping ?? 0.55, velFactor);
     const boost = ctx.createGain(); boost.gain.value = 1.6;
     src.connect(boost); boost.connect(sourceBus); src.start(time); src.stop(stopTime);
     stoppable.push(src);
@@ -515,7 +583,15 @@ export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
       g.gain.value = a * 6;
       srcNode.connect(g); g.connect(filter.Q);
     } else if (target === 'pitch' && freqTargets.length) {
-      g.gain.value = a * 38;
+      const targetDepth = a * 38;
+      if (vibratoDelaySec > 0.01) {
+        // Delayed expressive vibrato: straight onset, blooms naturally on sustained notes
+        g.gain.setValueAtTime(0.0001, time);
+        g.gain.setValueAtTime(0.0001, time + vibratoDelaySec);
+        g.gain.linearRampToValueAtTime(targetDepth, time + vibratoDelaySec + vibratoFadeSec);
+      } else {
+        g.gain.value = targetDepth;
+      }
       srcNode.connect(g); freqTargets.forEach((o) => g.connect(o.detune));
     } else if (target === 'amp') {
       g.gain.value = a * peak * 0.5;
@@ -544,7 +620,7 @@ export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
     else if (r.source === 'lfo2' && lfo2Node) connectMod(lfo2Node, r.target, r.amount * ((patch.lfo2Depth ?? 100) / 100));
   });
 
-  const noiseAmt = patch.noiseAmount ?? 0;
+  const noiseAmt = acousticHandlesNoise ? 0 : (patch.noiseAmount ?? 0);
   const nBuf = noiseAmt > 0 ? getNoiseBuffer(ctx, patch.noiseColor ?? 'white', noiseBuffer) : null;
   if (noiseAmt > 0 && nBuf) {
     const nSrc = ctx.createBufferSource();

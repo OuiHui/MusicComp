@@ -10,8 +10,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-CKtIJj0M.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BpIMEOJ-.css">
+  <script type="module" crossorigin src="./assets/index-BMA7cjqE.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CthmtaB5.css">
 </head>
 
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -832,6 +832,12 @@
             <div class="w-[1px] h-5 bg-[#2C2F35] mx-0.5"></div>
             <label for="synth-preset" class="micro-label">Instrument</label>
             <select id="synth-preset" class="hw-select max-w-[260px]"></select>
+            <select id="sl-sf-bank" class="hw-select text-[11px]" title="Choose real sampled SoundFont bank or built-in synth engine">
+              <option value="MusyngKite">MusyngKite SF</option>
+              <option value="FluidR3_GM">FluidR3 SF</option>
+              <option value="off">Synth Only</option>
+            </select>
+            <span id="sl-sf-status" class="px-1.5 py-0.5 rounded-[2px] bg-[#141517] border border-[#2C2F35] font-mono-tech text-[9.5px] uppercase text-[#A6A196]" title="Sampled SoundFont load status">Ready</span>
             <button id="btn-sl-random" class="hw-btn text-[12px] border-[#E5A23A]/55 text-[#F6CB7A]"
               title="Generate a random musical patch on any synth engine!">🎲 Surprise</button>
             <button id="btn-reset-patch" class="hw-btn text-[12px]" title="Restore default tone">Reset</button>

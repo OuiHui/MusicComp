@@ -12,6 +12,7 @@ import {
 } from '../core/meter';
 import { getPlaybackBarRange } from '../core/selection';
 import {
+  getAllPitchedTracks,
   getAllTracks,
   getDrumPadConfig,
   getLoopRange,
@@ -28,6 +29,7 @@ import type { NoteEvent, Track } from '../core/types';
 import { buildPingPongDelay, expandArpEvents, scheduleExpressiveNote, type PingPongDelayNodes } from './audioRouting';
 import { applyChannelFXSettings, buildChannelFXRack, type ChannelFXNodes } from './fxRack';
 import { renderSongToWavOffline } from './offlineRender';
+import { soundfontStore } from './soundfontStore';
 import {
   buildReverbImpulse,
   createNoiseBuffer,
@@ -159,6 +161,21 @@ class AudioEngine {
 
     this.syncMasterFX();
     this.syncAllChannelStrips();
+    this.preloadActiveSoundfonts();
+  }
+
+  public preloadInstrumentSoundfont(instrumentId: string | undefined): void {
+    if (!instrumentId) return;
+    void soundfontStore.preloadInstrument(this.ctx, instrumentId);
+  }
+
+  public preloadActiveSoundfonts(): void {
+    getAllPitchedTracks(state).forEach((t) => {
+      if (soundfontStore.shouldUseSoundfont(t.instrumentId, t.synth.engine)) {
+        const usedMidis = [...new Set(t.notes.filter((n) => !n.isRest).map((n) => n.pitchMidi))];
+        void soundfontStore.preloadInstrument(this.ctx, t.instrumentId, usedMidis.length ? usedMidis : undefined);
+      }
+    });
   }
 
   private getOrCreateStrip(track: Track): ChannelStrip | null {
@@ -275,6 +292,7 @@ class AudioEngine {
   public syncAllLaneReverbs(): void {
     this.syncAllChannelStrips();
     this.syncMasterFX();
+    this.preloadActiveSoundfonts();
   }
 
   public getTimeDomainData(): Uint8Array | null {
@@ -356,7 +374,7 @@ class AudioEngine {
         const prevVoice = this.lastVoiceByTrack.get(key);
         if (prevVoice) { prevVoice.stopAt(time); this.activeVoices.delete(prevVoice); }
       }
-      const voice = synthesizeSynthVoice({ ctx: this.ctx, noiseBuffer: this.noiseBuffer, midi, time, durSec, vel, dest: strip.input, vol: 1.0, patch, prevMidi, bpm: state.bpm });
+      const voice = synthesizeSynthVoice({ ctx: this.ctx, noiseBuffer: this.noiseBuffer, midi, time, durSec, vel, dest: strip.input, vol: 1.0, patch, instrumentId: track.instrumentId, prevMidi, bpm: state.bpm });
       this.lastVoiceByTrack.set(key, voice);
       this.registerVoice(voice, time + Math.max(durSec, track.synth.att + track.synth.dec) + track.synth.rel + 0.1);
     }
@@ -524,6 +542,7 @@ class AudioEngine {
     if (!this.ctx || this.playing) return;
     this.syncAllChannelStrips();
     this.syncMasterFX();
+    this.preloadActiveSoundfonts();
 
     const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
     const targetBar = typeof startAtBar === 'number' ? Math.max(0, Math.min(getTotalBars(state) - 1, startAtBar)) : startBar;

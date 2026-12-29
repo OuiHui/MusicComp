@@ -5,6 +5,7 @@ import { getAllTracks, getDrumPadConfig, getTotalBars, getTrackArp, getTrackKey,
 import type { NoteEvent } from '../core/types';
 import { buildPingPongDelay, expandArpEvents, scheduleExpressiveNote } from './audioRouting';
 import { applyChannelFXSettings, buildChannelFXRack } from './fxRack';
+import { soundfontStore } from './soundfontStore';
 import {
   buildReverbImpulse,
   createNoiseBuffer,
@@ -91,6 +92,18 @@ export async function renderSongToWavOffline(onlyTrackKey?: string): Promise<Uin
   const anySolo = getAllTracks(state).some((t) => t.solo);
   const expressive = state.timingMode === 'expressive';
 
+  // Ensure every active acoustic track's SoundFont samples are loaded & decoded for offline WAV rendering
+  await Promise.all(
+    getAllTracks(state).map((track) => {
+      const key = getTrackKey(track);
+      if (track.role === 'rhythm') return Promise.resolve(false);
+      if (onlyTrackKey ? key !== onlyTrackKey : !(anySolo ? track.solo : !track.muted)) return Promise.resolve(false);
+      if (!soundfontStore.shouldUseSoundfont(track.instrumentId, track.synth.engine)) return Promise.resolve(false);
+      const midis = [...new Set(track.notes.filter((n) => !n.isRest).map((n) => n.pitchMidi))];
+      return soundfontStore.preloadInstrument(off, track.instrumentId, midis);
+    })
+  );
+
   getAllTracks(state).forEach((track) => {
     const key = getTrackKey(track);
     if (onlyTrackKey ? key !== onlyTrackKey : !(anySolo ? track.solo : !track.muted)) return;
@@ -148,7 +161,7 @@ export async function renderSongToWavOffline(onlyTrackKey?: string): Promise<Uin
             expandArpEvents(group, arp, baseT, secPerTick, tick).forEach((ev) => {
               const autoCut = evaluateAutomation(cutoffLane, tick + ev.tickOffset);
               const patch = autoCut !== null ? { ...track.synth, cutoff: autoCut } : track.synth;
-              synthesizeSynthVoice({ ctx: off, noiseBuffer: noise, midi: ev.midi, time: ev.time, durSec: ev.durSec, vel: ev.vel, dest: fx.input, vol: 1.0, patch, bpm: barBpm });
+              synthesizeSynthVoice({ ctx: off, noiseBuffer: noise, midi: ev.midi, time: ev.time, durSec: ev.durSec, vel: ev.vel, dest: fx.input, vol: 1.0, patch, instrumentId: track.instrumentId, bpm: barBpm });
             });
           });
           return;
@@ -168,7 +181,7 @@ export async function renderSongToWavOffline(onlyTrackKey?: string): Promise<Uin
           if (track.role === 'rhythm') {
             synthesizeDrumVoice(off, noise, fx.input, kit, midi, nt, vel, 1.0, undefined, getDrumPadConfig(midi, state));
           } else {
-            synthesizeSynthVoice({ ctx: off, noiseBuffer: noise, midi, time: nt, durSec, vel, dest: fx.input, vol: 1.0, patch: patch!, prevMidi, bpm: barBpm });
+            synthesizeSynthVoice({ ctx: off, noiseBuffer: noise, midi, time: nt, durSec, vel, dest: fx.input, vol: 1.0, patch: patch!, instrumentId: track.instrumentId, prevMidi, bpm: barBpm });
             prevMidi = midi;
           }
         });

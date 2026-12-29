@@ -328,18 +328,18 @@ export function makeSynthPatch(role: PitchedRole): SynthPatch {
   }
   return {
     wave: 'triangle',
-    detune: 6,
-    cutoff: 3600,
-    res: 1.6,
-    att: 0.012,
-    dec: 0.28,
-    sus: 0.42,
-    rel: 0.34,
+    detune: 3,
+    cutoff: 5200,
+    res: 0.8,
+    att: 0.006,
+    dec: 0.42,
+    sus: 0.38,
+    rel: 0.42,
     lfoWave: 'sine',
-    lfoTarget: 'filter',
-    lfoRate: 3.2,
-    lfoDepth: 14,
-    macros: { brightness: 64, tightness: 60, warmth: 23, motion: 14, space: 28 },
+    lfoTarget: 'amp',
+    lfoRate: 4.2,
+    lfoDepth: 16,
+    macros: { brightness: 81, tightness: 100, warmth: 12, motion: 16, space: 30 },
   };
 }
 
