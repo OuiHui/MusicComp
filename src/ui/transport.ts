@@ -1,5 +1,6 @@
 import { audioEngine } from '../audio/engine';
 import { midiInput } from '../audio/midiInput';
+import { getLastChangeEntry } from '../core/changeLog';
 import { setActiveCloudTrack } from '../core/cloudTracks';
 import { TIME_SIGNATURE_PRESETS } from '../core/constants';
 import {
@@ -452,10 +453,22 @@ export function bindTransportEvents(onChange: () => void): void {
   });
 
   document.getElementById('btn-undo')?.addEventListener('click', () => {
-    if (undo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); onChange(); showToast('Undid last change.'); }
+    if (undo()) {
+      audioEngine.syncAllChannelStrips();
+      audioEngine.syncMasterFX();
+      onChange();
+      const last = getLastChangeEntry();
+      showToast(last ? `Undid (${last.summary}).` : 'Undid last change.');
+    }
   });
   document.getElementById('btn-redo')?.addEventListener('click', () => {
-    if (redo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); onChange(); showToast('Redid change.'); }
+    if (redo()) {
+      audioEngine.syncAllChannelStrips();
+      audioEngine.syncMasterFX();
+      onChange();
+      const last = getLastChangeEntry();
+      showToast(last ? `Redid (${last.summary}).` : 'Redid change.');
+    }
   });
 
   const menuBtn = document.getElementById('btn-file-menu');

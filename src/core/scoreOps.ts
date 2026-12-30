@@ -584,6 +584,13 @@ function reapplyBarRelativeNotes(
 
 export function setTimeSignature(ts: TimeSignature, barIdx?: number, targetState: AppState = state): void {
   const nextTs = normalizeTimeSig(ts);
+  if (barIdx === undefined || barIdx <= 0) {
+    if (timeSigEquals(normalizeTimeSig(targetState.timeSignature), nextTs) && !targetState.timeSigChanges[0]) {
+      return;
+    }
+  } else if (timeSigEquals(getBarTimeSig(barIdx, targetState), nextTs)) {
+    return;
+  }
   saveSnapshot(targetState);
   const captured = captureBarRelativeNotes(targetState);
 
@@ -618,9 +625,13 @@ export function setKeySignatureChange(
     if (keyMode && SCALES[keyMode]) changeProjectKey(keyMode, targetState);
     return;
   }
-  saveSnapshot(targetState);
   const prevKey = getBarKeyMode(barIdx - 1, targetState);
   const oldBarKey = getBarKeyMode(barIdx, targetState);
+  const nextEffective = !keyMode || !SCALES[keyMode] || prevKey === keyMode ? prevKey : keyMode;
+  if (oldBarKey === nextEffective && !opts?.transpose) {
+    return;
+  }
+  saveSnapshot(targetState);
   if (!keyMode || !SCALES[keyMode] || prevKey === keyMode) {
     delete targetState.keyChanges[barIdx];
     return;

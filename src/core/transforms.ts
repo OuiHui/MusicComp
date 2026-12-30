@@ -94,6 +94,7 @@ export function applyEuclideanDrumRow(
 }
 
 export function transposeProject(semitones: number, targetState: AppState = state): void {
+  if (semitones === 0) return;
   saveSnapshot(targetState);
   targetState.chords.forEach((c) => {
     c.root = transposeRootName(c.root, semitones);

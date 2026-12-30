@@ -1,0 +1,392 @@
+@layer components {
+  .diff-root {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--ink);
+  }
+  .diff-root.is-compact {
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .diff-compare-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .diff-chips-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .diff-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    border: 1px solid #353942;
+    background: #1B1E24;
+    color: #C4BEB3;
+    white-space: nowrap;
+  }
+  .diff-chip.is-added {
+    background: rgba(79, 168, 139, 0.16);
+    border-color: rgba(79, 168, 139, 0.55);
+    color: #9EE3CA;
+  }
+  .diff-chip.is-removed {
+    background: rgba(224, 90, 58, 0.16);
+    border-color: rgba(224, 90, 58, 0.55);
+    color: #FFB4A2;
+  }
+  .diff-chip.is-modified {
+    background: rgba(229, 162, 58, 0.16);
+    border-color: rgba(229, 162, 58, 0.55);
+    color: #FFD584;
+  }
+  .diff-chip.is-info {
+    background: rgba(90, 155, 212, 0.16);
+    border-color: rgba(90, 155, 212, 0.5);
+    color: #A8D6FF;
+  }
+
+  .diff-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #252932;
+  }
+  .diff-filter-pill {
+    padding: 3px 8px;
+    border-radius: 3px;
+    border: 1px solid #2F343F;
+    background: #13151A;
+    color: #A6A196;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+  }
+  .diff-filter-pill:hover {
+    color: #E8E4DA;
+    border-color: #4A5160;
+    background: #1C2027;
+  }
+  .diff-filter-pill.is-active {
+    background: #E8E4DA;
+    color: #141517;
+    border-color: #E8E4DA;
+    font-weight: 600;
+  }
+
+  .diff-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .diff-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .diff-section-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #8C8880;
+    padding-left: 1px;
+  }
+
+  .diff-rows-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .diff-row {
+    display: grid;
+    grid-template-columns: 14px minmax(72px, 118px) 1fr;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 7px;
+    border-radius: 3px;
+    background: #131519;
+    border-left: 2px solid #353942;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+  .diff-row.is-added {
+    border-left-color: #4FA88B;
+    background: rgba(79, 168, 139, 0.08);
+  }
+  .diff-row.is-removed {
+    border-left-color: #E05A3A;
+    background: rgba(224, 90, 58, 0.08);
+  }
+  .diff-row.is-modified {
+    border-left-color: #E5A23A;
+    background: rgba(229, 162, 58, 0.07);
+  }
+  .diff-sign {
+    font-weight: 700;
+    text-align: center;
+  }
+  .is-added .diff-sign { color: #8FE0C4; }
+  .is-removed .diff-sign { color: #FF9F89; }
+  .is-modified .diff-sign { color: #FFCB6B; }
+  .diff-key {
+    color: #C2BDB2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-vals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+  }
+  .diff-val-before {
+    color: #F2A594;
+    text-decoration: line-through;
+    text-decoration-color: rgba(242, 165, 148, 0.5);
+  }
+  .diff-arrow {
+    color: #78746C;
+  }
+  .diff-val-after {
+    color: #A7DFC9;
+    font-weight: 600;
+  }
+  .diff-extra {
+    color: #9ED1FF;
+    font-size: 10px;
+    margin-left: 4px;
+  }
+
+  .diff-tracks-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .diff-track-card {
+    background: #121418;
+    border: 1px solid #272B34;
+    border-radius: 4px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .diff-track-card.is-compact {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .diff-track-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid #222630;
+  }
+  .diff-mini-count {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+  .diff-mini-count.is-added {
+    background: rgba(79, 168, 139, 0.18);
+    color: #9EE3CA;
+  }
+  .diff-mini-count.is-removed {
+    background: rgba(224, 90, 58, 0.18);
+    color: #FFB4A2;
+  }
+  .diff-mini-count.is-modified {
+    background: rgba(229, 162, 58, 0.18);
+    color: #FFD584;
+  }
+
+  .diff-bar-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .diff-bar-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #8AC4F7;
+    padding-left: 2px;
+    margin-top: 2px;
+  }
+  .diff-bar-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .diff-note-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border-left: 2px solid #353942;
+    background: #171A20;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    line-height: 1.35;
+  }
+  .diff-note-row.is-added {
+    border-left-color: #4FA88B;
+    background: rgba(79, 168, 139, 0.08);
+  }
+  .diff-note-row.is-removed {
+    border-left-color: #E05A3A;
+    background: rgba(224, 90, 58, 0.08);
+  }
+  .diff-note-row.is-modified {
+    border-left-color: #E5A23A;
+    background: rgba(229, 162, 58, 0.08);
+  }
+  .diff-pos {
+    color: #9A958B;
+    min-width: 34px;
+    flex-shrink: 0;
+  }
+  .diff-note-main {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .diff-note-pill.is-added {
+    color: #A7DFC9;
+    font-weight: 600;
+  }
+  .diff-note-pill.is-removed {
+    color: #F2A594;
+    text-decoration: line-through;
+    text-decoration-color: rgba(242, 165, 148, 0.45);
+  }
+  .diff-note-detail {
+    color: #D2CBBF;
+    font-size: 9.5px;
+    opacity: 0.9;
+  }
+
+  .diff-expand-btn {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    border: 1px dashed #3B4252;
+    background: transparent;
+    color: #8AC4F7;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .diff-expand-btn:hover {
+    background: rgba(90, 155, 212, 0.12);
+    border-color: #5A9BD4;
+  }
+
+  .diff-empty {
+    padding: 12px;
+    text-align: center;
+    color: #8C8880;
+    font-size: 11.5px;
+    background: #121418;
+    border: 1px dashed #2C2F35;
+    border-radius: 4px;
+  }
+
+  /* Inline History Version Diff Drawer */
+  .ver-diff-drawer {
+    margin-top: 6px;
+    padding: 8px;
+    border-top: 1px solid #2A2F3A;
+    background: #0F1115;
+    border-radius: 0 0 4px 4px;
+  }
+
+  /* Live Changes Pill in Score Info Strip */
+  .changes-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 9999px;
+    border: 1px solid #353942;
+    background: #1A1D22;
+    color: #B6B1A6;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+  }
+  .changes-live-pill:hover {
+    background: #232830;
+    border-color: #545C6B;
+    color: #E8E4DA;
+  }
+  .changes-live-pill.has-changes {
+    background: rgba(229, 162, 58, 0.14);
+    border-color: rgba(229, 162, 58, 0.55);
+    color: #FFD584;
+  }
+  .changes-live-pill.has-changes:hover {
+    background: rgba(229, 162, 58, 0.24);
+    border-color: #F0B654;
+    color: #FFF0CF;
+  }
+  .changes-live-pill.is-clean {
+    border-color: rgba(79, 168, 139, 0.38);
+    color: #96D6BE;
+  }
+
+  /* Session Log Entry */
+  .changelog-entry {
+    background: #121418;
+    border: 1px solid #272B34;
+    border-radius: 4px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .changelog-entry-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .changelog-entry-body {
+    padding-top: 6px;
+    border-top: 1px solid #222630;
+  }
+}

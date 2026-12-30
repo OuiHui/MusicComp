@@ -1,3 +1,4 @@
+import { diffProjects, parseProjectSnapshot } from './projectDiff';
 import type { SerializedProject } from './types';
 
 export type TrackSortOrder = 'updated' | 'created' | 'title' | 'bpm';
@@ -138,13 +139,37 @@ export function setCloudBaselineSnapshot(snapshot: string): void {
   persistCloudDirty(false);
 }
 
+export function getCloudBaselineSnapshot(): string | null {
+  return savedSnapshot;
+}
+
+export function patchCloudBaselineTitle(newTitle: string): void {
+  if (!savedSnapshot) return;
+  const parsed = parseProjectSnapshot(savedSnapshot);
+  if (!parsed) return;
+  parsed.metadata = {
+    title: newTitle,
+    subtitle: parsed.metadata?.subtitle ?? '',
+    composer: parsed.metadata?.composer ?? '',
+    copyright: parsed.metadata?.copyright ?? '',
+  };
+  savedSnapshot = JSON.stringify(parsed, null, 2);
+}
+
 export function isCloudTrackDirty(): boolean {
   return cloudDirty;
 }
 
 export function syncCloudTrackDirty(currentSnapshot: string): boolean {
   if (savedSnapshot !== null) {
-    const nextDirty = currentSnapshot !== savedSnapshot;
+    let nextDirty: boolean;
+    if (currentSnapshot === savedSnapshot) {
+      nextDirty = false;
+    } else {
+      const prevProj = parseProjectSnapshot(savedSnapshot);
+      const curProj = parseProjectSnapshot(currentSnapshot);
+      nextDirty = prevProj && curProj ? !diffProjects(prevProj, curProj).isEmpty : true;
+    }
     if (nextDirty !== cloudDirty) {
       cloudDirty = nextDirty;
       persistCloudDirty(cloudDirty);

@@ -1,4 +1,5 @@
 import { audioEngine } from '../audio/engine';
+import { resetChangeObserver } from '../core/changeLog';
 import {
   CloudApiError,
   copyTrackFromVersion,
@@ -12,6 +13,7 @@ import {
   listCloudTracks,
   listTrackVersions,
   parseTagsInput,
+  patchCloudBaselineTitle,
   renameCloudTrack,
   restoreTrackVersion,
   setActiveCloudTrack,
@@ -21,6 +23,7 @@ import {
   type CloudTrackVersionSummary,
   type TrackSortOrder,
 } from '../core/cloudTracks';
+import { diffProjects, type ProjectDiff } from '../core/projectDiff';
 import {
   applySerializedProject,
   loadBlueprintIntoState,
@@ -30,6 +33,14 @@ import {
   state,
 } from '../core/state';
 import type { SerializedProject } from '../core/types';
+import {
+  bindChangeReviewEvents,
+  openSaveReviewModal,
+  setViewingVersionGetter,
+  updateLiveChangesUI,
+  type SaveReviewPayload,
+} from './changeReview';
+import { mountInteractiveDiff } from './diffView';
 import { showToast } from './toast';
 import { closeFileMenu } from './transport';
 
@@ -46,6 +57,11 @@ let viewingVersion: number | null = null;
 let expandedSidebarHistoryId: string | null = null;
 let loadingSidebarHistoryId: string | null = null;
 const sidebarTrackVersionsCache = new Map<string, CloudTrackVersionSummary[]>();
+const versionProjectCache = new Map<string, SerializedProject>();
+const versionDiffCache = new Map<string, ProjectDiff>();
+let expandedHistoryDiffId: string | null = null;
+let loadingHistoryDiffId: string | null = null;
+let comparePanelVisible = false;
 let activeTab: LibraryTab = 'tracks';
 let currentQuery = '';
 let sidebarQuery = '';
@@ -167,6 +183,7 @@ export function updateLibraryButtonUI(): void {
   updateSidebarActiveHeader();
   updateActiveRowIndicators();
   syncSaveFormFromState();
+  updateLiveChangesUI();
 }
 
 function updateActiveRowIndicators(): void {
@@ -549,13 +566,16 @@ function renderSidebarList(): void {
                         const isCur = isActive && (viewingVersion ?? tr.latestVersion) === v.version;
                         const note = (v.note || '').trim();
                         const rel = formatRelativeTime(v.createdAt);
-                        return `<button type="button" class="sb-ver-item ${isCur ? 'is-current' : ''}" data-sb-ver="${escapeHtml(v.id)}" data-sb-track="${escapeHtml(tr.id)}" title="${escapeHtml(note || 'Click to view this version')}">
-                          <span class="flex items-center gap-1.5 min-w-0">
-                            <span class="font-mono-tech font-semibold shrink-0">v${v.version}</span>
-                            <span class="truncate text-[10px] opacity-85">${escapeHtml(note || (isLatest ? 'Latest' : 'Saved'))}</span>
-                          </span>
-                          <span class="font-mono-tech text-[9.5px] opacity-70 shrink-0">${isLatest ? 'latest' : escapeHtml(rel)}</span>
-                        </button>`;
+                        return `<div class="flex items-center gap-0.5">
+                          <button type="button" class="sb-ver-item flex-1 min-w-0 ${isCur ? 'is-current' : ''}" data-sb-ver="${escapeHtml(v.id)}" data-sb-track="${escapeHtml(tr.id)}" title="${escapeHtml(note || 'Click to view this version')}">
+                            <span class="flex items-center gap-1.5 min-w-0">
+                              <span class="font-mono-tech font-semibold shrink-0">v${v.version}</span>
+                              <span class="truncate text-[10px] opacity-85">${escapeHtml(note || (isLatest ? 'Latest' : 'Saved'))}</span>
+                            </span>
+                            <span class="font-mono-tech text-[9.5px] opacity-70 shrink-0">${isLatest ? 'latest' : escapeHtml(rel)}</span>
+                          </button>
+                          <button type="button" class="px-1.5 py-1 rounded-[3px] border border-transparent hover:border-[#394456] hover:bg-[#1C222B] text-[9.5px] font-mono-tech text-[#8AC4F7] cursor-pointer shrink-0" data-sb-ver-diff="${escapeHtml(v.id)}" data-sb-track="${escapeHtml(tr.id)}" title="Show what changed in v${v.version}${v.version > 1 ? ` vs v${v.version - 1}` : ''}">Δ</button>
+                        </div>`;
                       })
                       .join('')
                   : '<div class="px-1.5 py-1 text-[10px] text-[#8C8880]">No versions found.</div>'
@@ -620,6 +640,14 @@ function renderSidebarList(): void {
         void handlePreviewVersion(tid, vid);
       });
     });
+    row.querySelectorAll<HTMLButtonElement>('[data-sb-ver-diff]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vid = btn.dataset.sbVerDiff!;
+        const tid = btn.dataset.sbTrack!;
+        void openHistoryForTrack(tid, vid);
+      });
+    });
   });
 }
 
@@ -678,6 +706,7 @@ async function handlePreviewVersion(trackId: string, versionId: string): Promise
     repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = resolvedTrack.title;
     viewingVersion = version.version === resolvedTrack.latestVersion ? null : version.version;
+    const snap = serializeState(state);
     setActiveCloudTrack(
       {
         id: resolvedTrack.id,
@@ -686,8 +715,10 @@ async function handlePreviewVersion(trackId: string, versionId: string): Promise
         latestVersion: resolvedTrack.latestVersion,
         updatedAt: resolvedTrack.updatedAt,
       },
-      serializeState(state)
+      snap
     );
+    resetChangeObserver(snap);
+    versionProjectCache.set(`${resolvedTrack.id}:${version.id}`, project);
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -850,10 +881,132 @@ function renderTrackList(): void {
   });
 }
 
+async function fetchVersionProjectCached(trackId: string, versionId: string): Promise<SerializedProject> {
+  const key = `${trackId}:${versionId}`;
+  const hit = versionProjectCache.get(key);
+  if (hit) return hit;
+  const { project } = await getTrackVersion(trackId, versionId);
+  versionProjectCache.set(key, project);
+  return project;
+}
+
+function syncHistoryCompareBar(): void {
+  const bar = document.getElementById('lib-history-compare-bar');
+  const fromSel = document.getElementById('lib-cmp-from') as HTMLSelectElement | null;
+  const toSel = document.getElementById('lib-cmp-to') as HTMLSelectElement | null;
+  const hideBtn = document.getElementById('btn-lib-compare-close');
+  const panel = document.getElementById('lib-history-compare-panel');
+  if (!bar || !fromSel || !toSel) return;
+
+  if (!historyTrack || cachedVersions.length === 0) {
+    bar.classList.add('hidden');
+    panel?.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const prevFrom = fromSel.value;
+  const prevTo = toSel.value;
+  const asc = [...cachedVersions].sort((a, b) => a.version - b.version);
+
+  const verOpts = asc
+    .map((v) => `<option value="${escapeHtml(v.id)}">v${v.version}${v.note ? ` · ${escapeHtml(v.note.slice(0, 18))}` : ''}</option>`)
+    .join('');
+
+  fromSel.innerHTML = verOpts;
+  toSel.innerHTML = `${verOpts}<option value="__draft__">Current Draft</option>`;
+
+  if (prevFrom && [...fromSel.options].some((o) => o.value === prevFrom)) {
+    fromSel.value = prevFrom;
+  } else if (asc.length >= 2) {
+    fromSel.value = asc[asc.length - 2].id;
+  } else {
+    fromSel.value = asc[0].id;
+  }
+
+  if (prevTo && [...toSel.options].some((o) => o.value === prevTo)) {
+    toSel.value = prevTo;
+  } else {
+    toSel.value = asc[asc.length - 1].id;
+  }
+
+  if (hideBtn) hideBtn.classList.toggle('hidden', !comparePanelVisible);
+  if (panel) panel.classList.toggle('hidden', !comparePanelVisible);
+}
+
+async function handleRunVersionCompare(): Promise<void> {
+  if (!historyTrack) return;
+  const fromSel = document.getElementById('lib-cmp-from') as HTMLSelectElement | null;
+  const toSel = document.getElementById('lib-cmp-to') as HTMLSelectElement | null;
+  const panel = document.getElementById('lib-history-compare-panel');
+  const hideBtn = document.getElementById('btn-lib-compare-close');
+  if (!fromSel?.value || !toSel?.value || !panel) return;
+
+  comparePanelVisible = true;
+  panel.classList.remove('hidden');
+  hideBtn?.classList.remove('hidden');
+  panel.innerHTML = `<div class="py-4 text-center text-[11px] text-[#8C8880]">Computing version diff…</div>`;
+
+  try {
+    const fromVer = cachedVersions.find((v) => v.id === fromSel.value);
+    const toIsDraft = toSel.value === '__draft__';
+    const toVer = toIsDraft ? null : cachedVersions.find((v) => v.id === toSel.value);
+    const fromProj = await fetchVersionProjectCached(historyTrack.id, fromSel.value);
+    const toProj = toIsDraft
+      ? (JSON.parse(serializeState(state)) as SerializedProject)
+      : await fetchVersionProjectCached(historyTrack.id, toSel.value);
+
+    const diff = diffProjects(fromProj, toProj);
+    mountInteractiveDiff(panel, diff, {
+      showFilters: !diff.isEmpty,
+      fromLabel: fromVer ? `v${fromVer.version}` : 'From',
+      toLabel: toIsDraft ? 'Current Draft' : toVer ? `v${toVer.version}` : 'To',
+    });
+  } catch (err) {
+    panel.innerHTML = `<div class="py-3 text-center text-[11px] text-[#F2B3A4]">Could not compare versions.</div>`;
+    handleCloudError(err, 'Could not compare versions.');
+  }
+}
+
+async function toggleHistoryVersionDiff(trackId: string, versionId: string): Promise<void> {
+  if (expandedHistoryDiffId === versionId) {
+    expandedHistoryDiffId = null;
+    renderHistoryList();
+    return;
+  }
+  expandedHistoryDiffId = versionId;
+  const ver = cachedVersions.find((v) => v.id === versionId);
+  if (!ver) return;
+
+  // cachedVersions is sorted descending by version
+  const idx = cachedVersions.findIndex((v) => v.id === versionId);
+  const prevVer = idx >= 0 && idx + 1 < cachedVersions.length ? cachedVersions[idx + 1] : null;
+  const cacheKey = `${trackId}:${prevVer?.id ?? 'initial'}->${versionId}`;
+
+  if (!versionDiffCache.has(cacheKey)) {
+    loadingHistoryDiffId = versionId;
+    renderHistoryList();
+    try {
+      const currProj = await fetchVersionProjectCached(trackId, versionId);
+      const prevProj = prevVer ? await fetchVersionProjectCached(trackId, prevVer.id) : null;
+      const diff = diffProjects(prevProj, currProj);
+      versionDiffCache.set(cacheKey, diff);
+    } catch (err) {
+      expandedHistoryDiffId = null;
+      handleCloudError(err, 'Could not load version diff.');
+    } finally {
+      loadingHistoryDiffId = null;
+    }
+  }
+  renderHistoryList();
+}
+
 function renderHistoryList(): void {
   const titleEl = document.getElementById('lib-history-track-title');
   const listEl = document.getElementById('lib-history-list');
   if (!listEl) return;
+
+  syncHistoryCompareBar();
 
   if (!historyTrack) {
     if (titleEl) titleEl.textContent = 'Select a track to inspect its saved versions';
@@ -874,36 +1027,54 @@ function renderHistoryList(): void {
   const trackId = historyTrack.id;
 
   listEl.innerHTML = cachedVersions
-    .map((ver) => {
+    .map((ver, idx) => {
       const isLatest = ver.version === latestVer;
+      const prevVer = idx + 1 < cachedVersions.length ? cachedVersions[idx + 1] : null;
+      const isExpanded = expandedHistoryDiffId === ver.id;
+      const isLoading = loadingHistoryDiffId === ver.id;
       const rel = formatRelativeTime(ver.createdAt);
       const abs = Number.isNaN(Date.parse(ver.createdAt)) ? '' : new Date(ver.createdAt).toLocaleString();
+      const diffCacheKey = `${trackId}:${prevVer?.id ?? 'initial'}->${ver.id}`;
+      const cachedDiff = versionDiffCache.get(diffCacheKey);
+      const diffHeadline = cachedDiff && !cachedDiff.isEmpty ? cachedDiff.headline : '';
+
       return `
-        <div class="ver-row p-2.5 rounded-[4px] border ${
+        <div class="ver-row rounded-[4px] border ${
           isLatest ? 'border-[#4FA88B]/60 bg-[#151D1A]' : 'border-[#2C2F35] bg-[#141517]'
-        } flex flex-col sm:flex-row sm:items-center justify-between gap-2" data-vid="${escapeHtml(ver.id)}">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-mono-tech font-semibold text-[12px] text-[#E8E4DA]">v${ver.version}</span>
-              ${
-                isLatest
-                  ? '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech uppercase bg-[#4FA88B]/20 text-[#86D9BC]">Latest</span>'
-                  : ''
-              }
-              <span class="text-[12px] text-[#D8D4CA] truncate">${escapeHtml(ver.note || 'Saved version')}</span>
+        } flex flex-col" data-vid="${escapeHtml(ver.id)}">
+          <div class="p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-mono-tech font-semibold text-[12px] text-[#E8E4DA]">v${ver.version}</span>
+                ${
+                  isLatest
+                    ? '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech uppercase bg-[#4FA88B]/20 text-[#86D9BC]">Latest</span>'
+                    : ''
+                }
+                <span class="text-[12px] text-[#D8D4CA] truncate">${escapeHtml(ver.note || 'Saved version')}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-2.5 mt-1 text-[11px] font-mono-tech text-[#9A958B]" title="${escapeHtml(abs)}">
+                <span>${escapeHtml(ver.keyMode)}</span>
+                <span>${ver.bpm} BPM</span>
+                <span>${ver.totalBars} bar${ver.totalBars === 1 ? '' : 's'}</span>
+                <span>${ver.trackCount} trk</span>
+                ${rel ? `<span class="text-[#78746C]">${escapeHtml(rel)}</span>` : ''}
+              </div>
+              ${diffHeadline && !isExpanded ? `<div class="mt-1 text-[10px] font-mono-tech text-[#9ED1FF] truncate">${escapeHtml(diffHeadline)}</div>` : ''}
             </div>
-            <div class="flex flex-wrap items-center gap-x-2.5 mt-1 text-[11px] font-mono-tech text-[#9A958B]" title="${escapeHtml(abs)}">
-              <span>${escapeHtml(ver.keyMode)}</span>
-              <span>${ver.bpm} BPM</span>
-              <span>${ver.totalBars} bar${ver.totalBars === 1 ? '' : 's'}</span>
-              <span>${ver.trackCount} trk</span>
-              ${rel ? `<span class="text-[#78746C]">${escapeHtml(rel)}</span>` : ''}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" class="hw-btn ${isExpanded ? 'active' : 'border-[#5A9BD4]/45 text-[#9ED1FF]'} !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-vact="diff" title="${prevVer ? `See exact changes vs v${prevVer.version}` : 'See initial version contents'}">${prevVer ? `Changes vs v${prevVer.version}` : 'Details'}</button>
+              <button type="button" class="hw-btn ${isLatest ? '' : 'border-[#5A9BD4]/50 text-[#C8E1F8]'} !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-vact="restore" title="Load this version as a new latest version (non-destructive)">${isLatest ? 'Load' : 'Restore'}</button>
+              <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-vact="copy" title="Create a new separate track from this version">Make Copy</button>
             </div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button type="button" class="hw-btn ${isLatest ? '' : 'border-[#5A9BD4]/50 text-[#C8E1F8]'} !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-vact="restore" title="Load this version as a new latest version (non-destructive)">${isLatest ? 'Load' : 'Restore'}</button>
-            <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-vact="copy" title="Create a new separate track from this version">Make Copy</button>
-          </div>
+          ${
+            isExpanded
+              ? `<div class="ver-diff-drawer" data-ver-diff-body="${escapeHtml(ver.id)}">${
+                  isLoading ? '<div class="py-3 text-center text-[11px] text-[#8C8880]">Comparing with previous version…</div>' : ''
+                }</div>`
+              : ''
+          }
         </div>
       `;
     })
@@ -911,12 +1082,31 @@ function renderHistoryList(): void {
 
   listEl.querySelectorAll<HTMLElement>('.ver-row').forEach((row) => {
     const vid = row.dataset.vid!;
+    row.querySelector<HTMLButtonElement>('[data-vact="diff"]')?.addEventListener('click', () => {
+      void toggleHistoryVersionDiff(trackId, vid);
+    });
     row.querySelector<HTMLButtonElement>('[data-vact="restore"]')?.addEventListener('click', () => {
       void handleRestoreVersion(trackId, vid);
     });
     row.querySelector<HTMLButtonElement>('[data-vact="copy"]')?.addEventListener('click', () => {
       void handleCopyVersion(trackId, vid);
     });
+
+    if (expandedHistoryDiffId === vid && loadingHistoryDiffId !== vid) {
+      const idx = cachedVersions.findIndex((v) => v.id === vid);
+      const ver = cachedVersions[idx];
+      const prevVer = idx >= 0 && idx + 1 < cachedVersions.length ? cachedVersions[idx + 1] : null;
+      const diff = versionDiffCache.get(`${trackId}:${prevVer?.id ?? 'initial'}->${vid}`);
+      const drawer = row.querySelector<HTMLElement>(`[data-ver-diff-body="${vid}"]`);
+      if (diff && drawer && ver) {
+        mountInteractiveDiff(drawer, diff, {
+          compact: true,
+          showFilters: !diff.isEmpty,
+          fromLabel: prevVer ? `v${prevVer.version}` : 'Empty',
+          toLabel: `v${ver.version}`,
+        });
+      }
+    }
   });
 }
 
@@ -961,8 +1151,10 @@ export async function refreshTrackList(silent = false): Promise<void> {
   }
 }
 
-async function openHistoryForTrack(trackId: string): Promise<void> {
+async function openHistoryForTrack(trackId: string, expandVersionId?: string): Promise<void> {
   activeTab = 'history';
+  comparePanelVisible = false;
+  if (!expandVersionId) expandedHistoryDiffId = null;
   const modal = document.getElementById('library-modal');
   modal?.classList.remove('hidden');
   syncModalTabs();
@@ -974,21 +1166,19 @@ async function openHistoryForTrack(trackId: string): Promise<void> {
     historyTrack = res.track;
     cachedVersions = res.versions;
     renderHistoryList();
+    if (expandVersionId) {
+      await toggleHistoryVersionDiff(trackId, expandVersionId);
+    }
   } catch (err) {
     handleCloudError(err, 'Could not load version history.');
     renderHistoryList();
   }
 }
 
-async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string): Promise<void> {
+async function executeConfirmedSave(payload: SaveReviewPayload): Promise<void> {
   if (isBusy) return;
-  const titleInp = document.getElementById('lib-save-title') as HTMLInputElement | null;
-  const tagsInp = document.getElementById('lib-save-tags') as HTMLInputElement | null;
-  const noteInp = document.getElementById('lib-save-note') as HTMLInputElement | null;
   const active = getActiveCloudTrack();
-  const title = (titleInp?.value ?? '').trim() || active?.title || state.metadata.title || 'Untitled Composition';
-  const tags = tagsInp ? parseTagsInput(tagsInp.value) : (active?.tags ?? []);
-  const note = (noteOverride ?? noteInp?.value ?? '').trim();
+  const { mode, title, tags, note } = payload;
 
   isBusy = true;
   syncSaveFormFromState();
@@ -1001,7 +1191,8 @@ async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string)
         ? await updateCloudTrack(active.id, title, project, tags, note)
         : await createCloudTrack(title, project, tags, note);
 
-    if (noteInp) noteInp.value = '';
+    const libNote = document.getElementById('lib-save-note') as HTMLInputElement | null;
+    if (libNote) libNote.value = '';
     const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
     if (sbNote) sbNote.value = '';
 
@@ -1015,6 +1206,7 @@ async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string)
       },
       snapshot
     );
+    resetChangeObserver(snapshot);
     viewingVersion = null;
     sidebarTrackVersionsCache.delete(saved.id);
     updateLibraryButtonUI();
@@ -1031,11 +1223,35 @@ async function handleSaveTrack(mode: 'create' | 'update', noteOverride?: string)
         : `Saved "${saved.title}" (v1) to MongoDB!`
     );
   } catch (err) {
+    if (err instanceof CloudApiError && err.status === 404 && mode === 'update') {
+      setActiveCloudTrack(null);
+      updateLibraryButtonUI();
+      showToast('Previously opened track was deleted — save as a new track.', true);
+      return;
+    }
     handleCloudError(err, 'Could not save track.');
+    throw err;
   } finally {
     isBusy = false;
     syncSaveFormFromState();
   }
+}
+
+function handleRequestSave(mode: 'create' | 'update', noteOverride?: string): void {
+  const titleInp = document.getElementById('lib-save-title') as HTMLInputElement | null;
+  const tagsInp = document.getElementById('lib-save-tags') as HTMLInputElement | null;
+  const noteInp = document.getElementById('lib-save-note') as HTMLInputElement | null;
+  const active = getActiveCloudTrack();
+  const title = (titleInp?.value ?? '').trim() || active?.title || state.metadata.title || 'Untitled Composition';
+  const tags = tagsInp ? parseTagsInput(tagsInp.value) : (active?.tags ?? []);
+  const note = (noteOverride ?? noteInp?.value ?? '').trim();
+
+  openSaveReviewModal({
+    mode: mode === 'update' && active ? 'update' : 'create',
+    title,
+    tags,
+    note,
+  });
 }
 
 async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
@@ -1048,6 +1264,7 @@ async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
     repairAllPitchedBars(state, { fillGapsWithRests: true });
     state.metadata.title = track.title;
     viewingVersion = null;
+    const snap = serializeState(state);
     setActiveCloudTrack(
       {
         id: track.id,
@@ -1056,8 +1273,9 @@ async function handleOpenTrack(id: string, closeModal: boolean): Promise<void> {
         latestVersion: track.latestVersion,
         updatedAt: track.updatedAt,
       },
-      serializeState(state)
+      snap
     );
+    resetChangeObserver(snap);
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -1095,6 +1313,7 @@ async function handleRestoreVersion(trackId: string, versionId: string): Promise
     state.metadata.title = res.track.title;
     viewingVersion = null;
     sidebarTrackVersionsCache.delete(res.track.id);
+    const snap = serializeState(state);
     setActiveCloudTrack(
       {
         id: res.track.id,
@@ -1103,8 +1322,9 @@ async function handleRestoreVersion(trackId: string, versionId: string): Promise
         latestVersion: res.track.latestVersion,
         updatedAt: res.track.updatedAt,
       },
-      serializeState(state)
+      snap
     );
+    resetChangeObserver(snap);
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -1132,6 +1352,7 @@ async function handleCopyVersion(trackId: string, versionId: string): Promise<vo
     state.metadata.title = res.track.title;
     viewingVersion = null;
     sidebarTrackVersionsCache.delete(res.track.id);
+    const snap = serializeState(state);
     setActiveCloudTrack(
       {
         id: res.track.id,
@@ -1140,8 +1361,9 @@ async function handleCopyVersion(trackId: string, versionId: string): Promise<vo
         latestVersion: res.track.latestVersion,
         updatedAt: res.track.updatedAt,
       },
-      serializeState(state)
+      snap
     );
+    resetChangeObserver(snap);
     audioEngine.syncAllChannelStrips();
     audioEngine.syncAllLaneReverbs();
     audioEngine.syncMasterFX();
@@ -1169,6 +1391,7 @@ async function handleRenameTrack(id: string, rawTitle: string, tags: string[]): 
     const active = getActiveCloudTrack();
     if (active && active.id === id) {
       state.metadata.title = updated.title;
+      patchCloudBaselineTitle(updated.title);
       updateActiveCloudTrackMeta({
         id: updated.id,
         title: updated.title,
@@ -1271,47 +1494,24 @@ export function closeTrackLibraryModal(): void {
 export async function quickSaveActiveTrack(onChange: () => void, note = ''): Promise<void> {
   modalOnChange = onChange;
   const active = getActiveCloudTrack();
-  if (!active) {
-    openTrackLibraryModal(true, 'tracks');
-    showToast('Name your track and click Save as New.');
-    return;
-  }
-  try {
-    const title = state.metadata.title?.trim() || active.title;
-    state.metadata.title = title;
-    const snapshot = serializeState(state);
-    const project = JSON.parse(snapshot) as SerializedProject;
-    const saved = await updateCloudTrack(active.id, title, project, active.tags, note);
-    viewingVersion = null;
-    sidebarTrackVersionsCache.delete(saved.id);
-    setActiveCloudTrack(
-      {
-        id: saved.id,
-        title: saved.title,
-        tags: saved.tags,
-        latestVersion: saved.latestVersion,
-        updatedAt: saved.updatedAt,
-      },
-      snapshot
-    );
-    updateLibraryButtonUI();
-    void refreshTrackList(true);
-    void loadSidebarVersionsForActive(true);
-    showToast(`Saved new version v${saved.latestVersion} of "${saved.title}" (v${active.latestVersion} kept in History).`);
-  } catch (err) {
-    if (err instanceof CloudApiError && err.status === 404) {
-      setActiveCloudTrack(null);
-      updateLibraryButtonUI();
-      openTrackLibraryModal(true, 'tracks');
-      showToast('Previously opened track was deleted — save as a new track.', true);
-      return;
-    }
-    openTrackLibraryModal(false, 'tracks');
-    handleCloudError(err, 'Could not save track.');
-  }
+  openSaveReviewModal({
+    mode: active ? 'update' : 'create',
+    title: state.metadata.title?.trim() || active?.title || 'Untitled Composition',
+    tags: active?.tags ?? [],
+    note,
+  });
 }
 
 export function bindTrackLibraryEvents(onChange: () => void): void {
+  modalOnChange = onChange;
+  setViewingVersionGetter(() => viewingVersion);
+  bindChangeReviewEvents({
+    onConfirmSave: executeConfirmedSave,
+    onOpenSaveReview: () => {
+      const active = getActiveCloudTrack();
+      handleRequestSave(active ? 'update' : 'create');
+    },
+  });
   modalOnChange = onChange;
 
   // Restore saved tracks sidebar open/closed preference
@@ -1352,27 +1552,28 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     }
   });
 
-  // Save actions (Modal)
-  document.getElementById('btn-lib-save-new')?.addEventListener('click', () => void handleSaveTrack('create'));
-  document.getElementById('btn-lib-update-current')?.addEventListener('click', () => void handleSaveTrack('update'));
+  // Save actions (Modal) — always show pre-save diff review first
+  document.getElementById('btn-lib-save-new')?.addEventListener('click', () => handleRequestSave('create'));
+  document.getElementById('btn-lib-update-current')?.addEventListener('click', () => handleRequestSave('update'));
   document.getElementById('lib-save-title')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      void handleSaveTrack(getActiveCloudTrack() ? 'update' : 'create');
+      handleRequestSave(getActiveCloudTrack() ? 'update' : 'create');
     }
+  });
+
+  // Version Compare bar (History tab)
+  document.getElementById('btn-lib-compare')?.addEventListener('click', () => void handleRunVersionCompare());
+  document.getElementById('btn-lib-compare-close')?.addEventListener('click', () => {
+    comparePanelVisible = false;
+    syncHistoryCompareBar();
   });
 
   // Save / History / New actions (Sidebar)
   document.getElementById('btn-sidebar-save')?.addEventListener('click', () => {
     const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
     const note = sbNote?.value.trim() ?? '';
-    if (getActiveCloudTrack()) {
-      void quickSaveActiveTrack(onChange, note).then(() => {
-        if (sbNote) sbNote.value = '';
-      });
-    } else {
-      openTrackLibraryModal(true, 'tracks');
-    }
+    void quickSaveActiveTrack(onChange, note);
   });
   document.getElementById('sidebar-save-note')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1405,7 +1606,9 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     viewingVersion = null;
     sidebarVersions = [];
     sidebarVersionsTrackId = null;
-    setActiveCloudTrack(null, serializeState(state));
+    const snap = serializeState(state);
+    setActiveCloudTrack(null, snap);
+    resetChangeObserver(snap);
     updateLibraryButtonUI();
     onChange();
     showToast('Started a fresh 4-bar song (not yet saved to cloud).');
@@ -1437,7 +1640,9 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     viewingVersion = null;
     sidebarVersions = [];
     sidebarVersionsTrackId = null;
-    setActiveCloudTrack(null, serializeState(state));
+    const snap = serializeState(state);
+    setActiveCloudTrack(null, snap);
+    resetChangeObserver(snap);
     updateLibraryButtonUI();
     closeTrackLibraryModal();
     onChange();

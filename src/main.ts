@@ -1,7 +1,13 @@
 import './styles/main.css';
 
 import { audioEngine } from './audio/engine';
-import { getActiveCloudTrack, setCloudBaselineSnapshot, syncCloudTrackDirty } from './core/cloudTracks';
+import { getLastChangeEntry, recordObservedChange, resetChangeObserver } from './core/changeLog';
+import {
+  getActiveCloudTrack,
+  isCloudTrackDirty,
+  setCloudBaselineSnapshot,
+  syncCloudTrackDirty,
+} from './core/cloudTracks';
 import { KEYBOARD_NOTE_MAP } from './core/constants';
 import {
   formatKeyShort,
@@ -113,6 +119,12 @@ import {
   renderSectionStrip,
   renderStudyButtons,
 } from './ui/inspector';
+import {
+  closeChangesModal,
+  closeSaveReviewModal,
+  isChangesModalOpen,
+  isSaveReviewModalOpen,
+} from './ui/changeReview';
 import { showToast } from './ui/toast';
 import {
   bindTrackLibraryEvents,
@@ -457,12 +469,16 @@ function renderAll(): void {
   updateUndoButtons();
   persistToLocalStorage();
   if (hasBootstrapped) {
-    syncCloudTrackDirty(serializeState(state));
+    const snap = serializeState(state);
+    recordObservedChange(snap, pendingChangeLabel);
+    pendingChangeLabel = undefined;
+    syncCloudTrackDirty(snap);
     updateLibraryButtonUI();
   }
 }
 
 let hasBootstrapped = false;
+let pendingChangeLabel: string | undefined;
 
 function bindGlobalControls(): void {
   // Populate grouped full key selector (all 12 keys x Major, Minor, Harmonic/Melodic Minor, Modes, Pentatonic, Blues)
@@ -927,6 +943,8 @@ function bindGlobalControls(): void {
     if (targetEl?.closest('.cs-wrap, .cs-menu')) return;
 
     if (e.code === 'Escape') {
+      if (isSaveReviewModalOpen()) { closeSaveReviewModal(); return; }
+      if (isChangesModalOpen()) { closeChangesModal(); return; }
       if (isHelpModalOpen()) { closeHelpModal(); return; }
       if (isTemplatesModalOpen()) { closeTemplatesModal(); return; }
       if (isTrackLibraryOpen()) { closeTrackLibraryModal(); return; }
@@ -957,12 +975,26 @@ function bindGlobalControls(): void {
     }
     if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
       e.preventDefault();
-      if (undo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); renderAll(); showToast('Undid last change.'); }
+      if (undo()) {
+        pendingChangeLabel = 'Undo';
+        audioEngine.syncAllChannelStrips();
+        audioEngine.syncMasterFX();
+        renderAll();
+        const last = getLastChangeEntry();
+        showToast(last ? `Undid (${last.summary}).` : 'Undid last change.');
+      }
       return;
     }
     if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
       e.preventDefault();
-      if (redo()) { audioEngine.syncAllChannelStrips(); audioEngine.syncMasterFX(); renderAll(); showToast('Redid change.'); }
+      if (redo()) {
+        pendingChangeLabel = 'Redo';
+        audioEngine.syncAllChannelStrips();
+        audioEngine.syncMasterFX();
+        renderAll();
+        const last = getLastChangeEntry();
+        showToast(last ? `Redid (${last.summary}).` : 'Redid change.');
+      }
       return;
     }
     if (mod && e.key.toLowerCase() === 'c' && selectedNoteIds.size > 0) {
@@ -1118,14 +1150,18 @@ bindInspectorEvents(renderAll);
 bindSoundLabEvents({
   onSynthChange: () => {
     persistToLocalStorage();
-    syncCloudTrackDirty(serializeState(state));
+    const snap = serializeState(state);
+    recordObservedChange(snap, 'Synth tweak');
+    syncCloudTrackDirty(snap);
     updateLibraryButtonUI();
   },
   onInstrumentChange: renderAll,
 });
 bindDrumSynthBar(() => {
   persistToLocalStorage();
-  syncCloudTrackDirty(serializeState(state));
+  const snap = serializeState(state);
+  recordObservedChange(snap, 'Drum tweak');
+  syncCloudTrackDirty(snap);
   updateLibraryButtonUI();
 });
 bindMixerAddTrackButton(renderAll);
@@ -1143,8 +1179,10 @@ bindGuideUI({
 bindGlobalControls();
 initCustomSelects();
 renderAll();
-if (!getActiveCloudTrack()) {
-  setCloudBaselineSnapshot(serializeState(state));
+const initialSnap = serializeState(state);
+resetChangeObserver(initialSnap);
+if (!getActiveCloudTrack() || !isCloudTrackDirty()) {
+  setCloudBaselineSnapshot(initialSnap);
   updateLibraryButtonUI();
 }
 hasBootstrapped = true;
