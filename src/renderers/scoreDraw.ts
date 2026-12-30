@@ -16,7 +16,6 @@ import {
 import { getSelectedBarRange, isNoteSelected } from '../core/selection';
 import {
   getAllTracks,
-  getLoopRange,
   getTotalBars,
   getTrackClef,
   getTrackInstrument,
@@ -699,21 +698,6 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
                 function renderSystemSvgMarkup(sys: ScoreSystem, tracks: Track[], totalBars: number): string {
                   const { bars, scoreW, viewH, sysIdx } = sys;
                   const p: string[] = [];
-
-                  if (state.loopEnabled) {
-                    const lr = getLoopRange(state);
-                      const lStart = Math.max(sys.startBar, lr.startBar);
-                      const lEnd = Math.min(sys.endBar, lr.endBar);
-                      if (lStart <= lEnd) {
-                        const lb = bars.find((x) => x.bar === lStart);
-                        const rb = bars.find((x) => x.bar === lEnd);
-                        if (lb && rb) {
-                          const lw = rb.x + rb.w - lb.x;
-                          p.push(`<rect x="${lb.x}" y="2" width="${lw}" height="${viewH - 4}" fill="rgba(79,168,139,0.06)" />`);
-                          p.push(`<line x1="${lb.x}" y1="3" x2="${lb.x + lw}" y2="3" stroke="#4FA88B" stroke-width="2.5" />`);
-                        }
-                      }
-                    }
 
                     const selRange = getSelectedBarRange();
                     if (selRange) {

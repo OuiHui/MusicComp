@@ -445,9 +445,6 @@ export interface AppState {
   mode: AppMode;
   drawerTab: DrawerTab;
   totalBars: number;        // 1..64
-  loopEnabled: boolean;
-  loopStartBar: number;     // 0-indexed inclusive
-  loopEndBar: number;       // 0-indexed inclusive
   scoreZoom: number;        // px per 4/4 bar (110..280)
   prZoom: number;           // px per 4/4 bar in piano roll (160..420)
   prSnapTicks: number;      // 30 | 60 | 80 | 120 | 160 | 240 | 480

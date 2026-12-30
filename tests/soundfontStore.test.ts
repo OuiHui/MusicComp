@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   INSTRUMENT_SOUNDFONT_MAP,
+  SOUNDFONT_MAX_GAIN,
+  SOUNDFONT_TARGET_RMS,
+  computeSoundfontMakeupGain,
   getSoundfontGmName,
   getSoundfontUrl,
   noteNameToMidi,
@@ -88,5 +91,29 @@ MIDI.Soundfont.acoustic_grand_piano = {
     // Restore default
     soundfontStore.setBank('MusyngKite');
     expect(soundfontStore.getBank()).toBe('MusyngKite');
+  });
+
+  it('normalizes quiet and hot soundfont sample buffers toward target RMS without clipping', () => {
+    const sr = 44100;
+    const makeSine = (amp: number, sec = 0.5) => {
+      const buf = new Float32Array(Math.floor(sr * sec));
+      for (let i = 0; i < buf.length; i++) buf[i] = amp * Math.sin((2 * Math.PI * 440 * i) / sr);
+      return buf;
+    };
+
+    // Quiet violin-like sample (amp 0.06 -> RMS ~0.042) gets boosted cleanly to target RMS
+    const quietGain = computeSoundfontMakeupGain(makeSine(0.06), sr);
+    expect(quietGain).toBeGreaterThan(3.5);
+    expect(quietGain * (0.06 / Math.SQRT2)).toBeCloseTo(SOUNDFONT_TARGET_RMS, 2);
+
+    // Hot piano/brass-like sample (amp 0.85 -> RMS ~0.60) gets attenuated to match
+    const hotGain = computeSoundfontMakeupGain(makeSine(0.85), sr);
+    expect(hotGain).toBeLessThan(0.5);
+
+    // Extremely quiet sample stays bounded by SOUNDFONT_MAX_GAIN
+    expect(computeSoundfontMakeupGain(makeSine(0.015), sr)).toBe(SOUNDFONT_MAX_GAIN);
+
+    // Silent buffer is never amplified
+    expect(computeSoundfontMakeupGain(new Float32Array(sr), sr)).toBe(1.0);
   });
 });

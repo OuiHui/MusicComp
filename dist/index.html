@@ -10,8 +10,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-R9qZzgkg.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-D7Zl3QDa.css">
+  <script type="module" crossorigin src="./assets/index-Dcfy0RXq.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DvEpvC7X.css">
 </head>
 
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -832,15 +832,6 @@
                   title="Expand into a full 16-bar Intro / Verse / Chorus / Bridge song!">Build 16</button>
               </div>
             </div>
-            <div class="hw-seg" role="group" aria-label="Loop range">
-              <button id="btn-loop-toggle" class="hw-btn" title="Loop only the selected bar range">Loop: OFF</button>
-              <span class="seg-sep" aria-hidden="true"></span>
-              <input id="input-loop-start" type="number" min="1" max="64" value="1" class="bpm-input seg-num"
-                title="Loop start bar" />
-              <span class="px-0.5 text-[11px] font-mono-tech text-[#8C8880]">–</span>
-              <input id="input-loop-end" type="number" min="1" max="64" value="4" class="bpm-input seg-num"
-                title="Loop end bar" />
-            </div>
             <select id="select-section-tag" class="hw-select tb-select-compact"
               title="Tag the selected bar with a section marker">
               <option value="">Tag Bar…</option>
@@ -880,8 +871,6 @@
               title="Move selected bars right">Move →</button>
             <button data-barsel-act="dup" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]"
               title="Duplicate selected bars right after">Dup Here</button>
-            <button data-barsel-act="loop"
-              class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/50">Loop</button>
             <button data-barsel-act="key"
               class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#FFD17A] border-[#F0A943]/50">Key…</button>
             <button data-barsel-act="meter"

@@ -90,7 +90,6 @@ import {
   getAllPitchedTracks,
   getChordsForBar,
   getDrumPadConfig,
-  getLoopRange,
   getNextSequentialSlotInBar,
   getPrimaryChordForBar,
   getRemovedCoreTracks,
@@ -132,7 +131,6 @@ import {
   setBarline,
   setDrumPadConfig,
   setKeySignatureChange,
-  setLoopRange,
   setNavMarker,
   setNoteAccidental,
   setNoteLyric,
@@ -258,7 +256,6 @@ describe('State, History & Mutators', () => {
     loadBlueprintIntoState('bright', false, s);
     s.metadata.title = 'Existing Song';
     s.selectedChordBar = 2;
-    s.loopEnabled = true;
 
     resetToEmptySheet(true, s);
     expect(s.totalBars).toBe(4);
@@ -272,7 +269,6 @@ describe('State, History & Mutators', () => {
     expect(s.removedTracks).toHaveLength(0);
     expect(s.metadata.title).toBe('Untitled Composition');
     expect(s.selectedChordBar).toBe(0);
-    expect(s.loopEnabled).toBe(false);
 
     expect(undo(s)).toBe(true);
     expect(s.metadata.title).toBe('Existing Song');
@@ -543,9 +539,6 @@ describe('Pro DAW: Multi-Bar Arrangement, Extra Layers, Synths, FX & WAV', () =>
     setSectionAtBar(4, 'Chorus', '#E05A3A', s);
     expect(s.sections.some((sec) => sec.name === 'Chorus' && sec.bar === 4)).toBe(true);
 
-    setLoopRange(4, 7, true, s);
-    expect(getLoopRange(s)).toEqual({ startBar: 4, endBar: 7 });
-
     buildFullSongArrangement(s);
     expect(getTotalBars(s)).toBe(16);
     expect(s.sections).toHaveLength(4);
@@ -642,7 +635,6 @@ describe('Pro DAW: Multi-Bar Arrangement, Extra Layers, Synths, FX & WAV', () =>
     getTrackMixer(s.tracks.melody).delaySend = 44;
     getTrackArp(s.tracks.harmony).mode = 'up';
     addExtraTrack('kalimba', 'KALIMBA', s);
-    setLoopRange(2, 6, true, s);
 
     const validated = validateProjectJSON(serializeState(s));
     expect(validated.totalBars).toBe(8);
@@ -651,9 +643,6 @@ describe('Pro DAW: Multi-Bar Arrangement, Extra Layers, Synths, FX & WAV', () =>
     expect(validated.mixers?.melody?.delaySend).toBe(44);
     expect(validated.arps?.harmony?.mode).toBe('up');
     expect(validated.extraTracks).toHaveLength(1);
-    expect(validated.loopEnabled).toBe(true);
-    expect(validated.loopStartBar).toBe(2);
-    expect(validated.loopEndBar).toBe(6);
   });
 });
 

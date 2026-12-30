@@ -27,7 +27,6 @@ import {
   fitTrackNotesToRange,
   getAllTracks,
   getChordsForBar,
-  getLoopRange,
   getPitchedTrackById,
   getPrimaryChordForBar,
   getRemovedCoreTracks,
@@ -45,7 +44,6 @@ import {
   removeExtraTrack,
   removeSectionAtBar,
   renameTrack,
-  setLoopRange,
   setTrackClef,
   setTrackInstrument,
   state,
@@ -372,7 +370,6 @@ function openBarContextMenu(bar: number, clientX: number, clientY: number, onCha
     'sep',
     { id: 'key', text: `Change key at Bar ${bar + 1}…` },
     { id: 'meter', text: `Change time sig at Bar ${bar + 1}…` },
-    { id: 'loop', text: `Loop ${label}` },
     'sep',
     { id: 'clear', text: `Clear notes in ${label}` },
     { id: 'delete', text: `Delete ${label}`, danger: true, disabled: !canDelete },
@@ -451,10 +448,6 @@ function openBarContextMenu(bar: number, clientX: number, clientY: number, onCha
       } else if (act === 'meter') {
         state.selectedChordBar = bar;
         modalCallbacks.openMeterModal(bar);
-      } else if (act === 'loop') {
-        setLoopRange(sel.start, sel.end, true);
-        onChange();
-        showToast(`Looping ${label}.`);
       } else if (act === 'clear') {
         clearBarRange(sel.start, sel.end);
         onChange();
@@ -565,7 +558,6 @@ function applyLiveBarSelectionClasses(start: number, end: number): void {
 export function renderSectionStrip(onChange: () => void): void {
   const systems = getScoreSystems();
   const totalBars = getTotalBars(state);
-  const lr = getLoopRange(state);
   const newBarStart = getNewlyAddedBarStart();
 
   systems.forEach((sys) => {
@@ -580,7 +572,6 @@ export function renderSectionStrip(onChange: () => void): void {
         const sel = isBarSelected(b);
         const kChange = b > 0 && isKeyChangeBar(b, state);
         const tsChange = b > 0 && isTimeSigChangeBar(b, state);
-        const loopTop = state.loopEnabled && b >= lr.startBar && b <= lr.endBar ? 'border-t-2 border-t-[#4FA88B]' : '';
         const isLast = b === totalBars - 1;
         const addAnim = newBarStart >= 0 && b >= newBarStart ? ' anim-bar-enter' : '';
 
@@ -600,7 +591,7 @@ export function renderSectionStrip(onChange: () => void): void {
           ? `<button type="button" data-del-bar-btn="${b}" class="bar-del-btn" title="Delete Bar ${b + 1}">×</button>`
           : '';
 
-        return `<div data-sec-bar="${b}" style="width:${barW}px" class="sec-bar-cell shrink-0 h-full px-1 flex items-center justify-between gap-0.5 border-r border-[#25282F] relative group ${loopTop} ${sel ? 'is-bar-selected' : ''}${addAnim}" title="Drag to select range · Grab ⋮⋮ (or selected bar) to move · Right-click for bar options">
+        return `<div data-sec-bar="${b}" style="width:${barW}px" class="sec-bar-cell shrink-0 h-full px-1 flex items-center justify-between gap-0.5 border-r border-[#25282F] relative group ${sel ? 'is-bar-selected' : ''}${addAnim}" title="Drag to select range · Grab ⋮⋮ (or selected bar) to move · Right-click for bar options">
           ${insLeft}
           <div class="flex items-center gap-1 min-w-0 overflow-hidden">
             <span data-drag-grip="${b}" class="bar-drag-grip" title="Drag to reorder Bar ${b + 1}${sel ? ' (or selected section)' : ''}">⋮⋮</span>

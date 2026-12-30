@@ -15,7 +15,6 @@ import {
   getAllPitchedTracks,
   getAllTracks,
   getDrumPadConfig,
-  getLoopRange,
   getPitchedTrackById,
   getTotalBars,
   getTrackArp,
@@ -485,7 +484,8 @@ class AudioEngine {
       }
 
       if (!this.playOrder.length) {
-        const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
+        const total = getTotalBars(state);
+        const { startBar, endBar } = getPlaybackBarRange({ startBar: 0, endBar: Math.max(0, total - 1) }, total);
         this.playOrder = expandPlaybackBarOrder(state, startBar, endBar);
       }
       const barIdx = this.playOrder[this.orderPos] ?? 0;
@@ -499,7 +499,8 @@ class AudioEngine {
         this.tickInBar = 0;
         this.orderPos++;
         if (this.orderPos >= this.playOrder.length) {
-          const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
+          const total = getTotalBars(state);
+          const { startBar, endBar } = getPlaybackBarRange({ startBar: 0, endBar: Math.max(0, total - 1) }, total);
           this.playOrder = expandPlaybackBarOrder(state, startBar, endBar);
           this.orderPos = 0;
         }
@@ -523,7 +524,8 @@ class AudioEngine {
 
   public syncPlaybackRange(): void {
     if (!this.playing) return;
-    const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
+    const total = getTotalBars(state);
+    const { startBar, endBar } = getPlaybackBarRange({ startBar: 0, endBar: Math.max(0, total - 1) }, total);
     const nextOrder = expandPlaybackBarOrder(state, startBar, endBar);
     const curBar = this.playOrder[Math.min(this.orderPos, Math.max(0, this.playOrder.length - 1))];
     const curPosInNext = curBar !== undefined ? nextOrder.indexOf(curBar) : -1;
@@ -544,8 +546,9 @@ class AudioEngine {
     this.syncMasterFX();
     this.preloadActiveSoundfonts();
 
-    const { startBar, endBar } = getPlaybackBarRange(getLoopRange(state), getTotalBars(state));
-    const targetBar = typeof startAtBar === 'number' ? Math.max(0, Math.min(getTotalBars(state) - 1, startAtBar)) : startBar;
+    const total = getTotalBars(state);
+    const { startBar, endBar } = getPlaybackBarRange({ startBar: 0, endBar: Math.max(0, total - 1) }, total);
+    const targetBar = typeof startAtBar === 'number' ? Math.max(0, Math.min(total - 1, startAtBar)) : startBar;
     this.playOrder = expandPlaybackBarOrder(state, targetBar, endBar);
     this.orderPos = 0;
     this.tickInBar = 0;

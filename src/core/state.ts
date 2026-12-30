@@ -69,9 +69,6 @@ export function createInitialState(): AppState {
     mode: 'sketch',
     drawerTab: 'grid',
     totalBars: 4,
-    loopEnabled: false,
-    loopStartBar: 0,
-    loopEndBar: 3,
     scoreZoom: 204,
     prZoom: 240,
     prSnapTicks: 120,
@@ -124,13 +121,6 @@ export const state: AppState = createInitialState();
 
 export function getTotalBars(s: AppState = state): number {
   return getBarCount(s);
-}
-
-export function getLoopRange(s: AppState = state): { startBar: number; endBar: number } {
-  const maxBar = getTotalBars(s) - 1;
-  if (!s.loopEnabled) return { startBar: 0, endBar: maxBar };
-  const startBar = Math.max(0, Math.min(maxBar, s.loopStartBar));
-  return { startBar, endBar: Math.max(startBar, Math.min(maxBar, s.loopEndBar)) };
 }
 
 const REMOVABLE_CORE_KEYS: CoreRemovableTrackKey[] = ['harmony', 'bass', 'rhythm'];
@@ -482,8 +472,6 @@ export function clampIndicesAfterResize(s: AppState): void {
   const maxBar = Math.max(0, s.totalBars - 1);
   if (s.selectedChordBar > maxBar) s.selectedChordBar = maxBar;
   if (s.activeBar > maxBar) s.activeBar = maxBar;
-  s.loopStartBar = Math.max(0, Math.min(maxBar, s.loopStartBar));
-  s.loopEndBar = Math.max(s.loopStartBar, Math.min(maxBar, s.loopEndBar));
   s.sections = s.sections.filter((sec) => sec.bar >= 0 && sec.bar <= maxBar);
   s.dynamics = s.dynamics.filter((d) => d.bar >= 0 && d.bar <= maxBar);
   s.hairpins = s.hairpins.filter((h) => h.startBar <= maxBar).map((h) => ({ ...h, endBar: Math.min(maxBar, h.endBar) }));
@@ -517,9 +505,6 @@ export function serializeState(targetState: AppState = state): string {
     sidechainDepth: targetState.sidechainDepth,
     activeBlueprint: targetState.activeBlueprint,
     totalBars: getTotalBars(targetState),
-    loopEnabled: targetState.loopEnabled,
-    loopStartBar: targetState.loopStartBar,
-    loopEndBar: targetState.loopEndBar,
     drumKit: targetState.drumKit,
     drumPads: targetState.drumPads ? { ...targetState.drumPads } : undefined,
     automations: targetState.automations ? targetState.automations.map((l) => ({ ...l, points: l.points.map((p) => ({ ...p })) })) : undefined,
@@ -613,9 +598,6 @@ export function applySerializedProject(data: SerializedProject, targetState: App
   targetState.totalBars = Math.max(1, Math.min(MAX_BARS, data.totalBars || maxChordBar || 4));
   targetState.chords.sort((a, b) => a.bar - b.bar || (a.beatOffsetTicks ?? 0) - (b.beatOffsetTicks ?? 0));
 
-  targetState.loopEnabled = Boolean(data.loopEnabled);
-  targetState.loopStartBar = typeof data.loopStartBar === 'number' ? data.loopStartBar : 0;
-  targetState.loopEndBar = typeof data.loopEndBar === 'number' ? data.loopEndBar : targetState.totalBars - 1;
   targetState.sections = Array.isArray(data.sections)
     ? data.sections.map((sec) => ({ ...sec, id: sec.id || uid() }))
     : [{ id: uid(), name: 'Main', bar: 0, color: '#5A9BD4' }];
@@ -705,9 +687,6 @@ export function resetToEmptySheet(pushHistory = true, targetState: AppState = st
   targetState.textMarks = [];
   targetState.swing = fresh.swing;
   targetState.totalBars = fresh.totalBars;
-  targetState.loopEnabled = false;
-  targetState.loopStartBar = 0;
-  targetState.loopEndBar = fresh.totalBars - 1;
   targetState.activeBar = 0;
   targetState.selectedChordBar = 0;
   targetState.selectedChordId = undefined;
@@ -742,9 +721,6 @@ export function loadBlueprintIntoState(name: BlueprintName, pushHistory = true, 
   targetState.textMarks = [];
   targetState.metadata = { title: bp.label, subtitle: '', composer: '', copyright: '' };
   targetState.totalBars = bp.chords.length;
-  targetState.loopEnabled = false;
-  targetState.loopStartBar = 0;
-  targetState.loopEndBar = bp.chords.length - 1;
   targetState.activeBar = 0;
   targetState.selectedChordBar = 0;
   targetState.sections = [{ id: uid(), name: 'Main', bar: 0, color: '#5A9BD4' }];

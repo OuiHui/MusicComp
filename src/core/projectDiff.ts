@@ -1053,21 +1053,6 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
   diffScalar(settings, 'Sidechain', prev.sidechainDepth ?? 0, next.sidechainDepth ?? 0, (v) => `${v}%`);
   diffScalar(settings, 'Drum Kit', prev.drumKit ?? 'acoustic', next.drumKit ?? 'acoustic');
   diffScalar(settings, 'Concert Pitch', prev.concertPitch ?? true, next.concertPitch ?? true, (v) => (v ? 'Concert' : 'Transposing'));
-  if (Boolean(prev.loopEnabled) !== Boolean(next.loopEnabled)) {
-    settings.push({
-      label: 'Loop',
-      before: prev.loopEnabled ? `Bars ${(prev.loopStartBar ?? 0) + 1}–${(prev.loopEndBar ?? prevBars - 1) + 1}` : 'Off',
-      after: next.loopEnabled ? `Bars ${(next.loopStartBar ?? 0) + 1}–${(next.loopEndBar ?? nextBars - 1) + 1}` : 'Off',
-      kind: 'modified',
-    });
-  } else if (next.loopEnabled && (prev.loopStartBar !== next.loopStartBar || prev.loopEndBar !== next.loopEndBar)) {
-    settings.push({
-      label: 'Loop Range',
-      before: `Bars ${(prev.loopStartBar ?? 0) + 1}–${(prev.loopEndBar ?? prevBars - 1) + 1}`,
-      after: `Bars ${(next.loopStartBar ?? 0) + 1}–${(next.loopEndBar ?? nextBars - 1) + 1}`,
-      kind: 'modified',
-    });
-  }
 
   // Structure & Chords
   const structure = diffStructure(prev, next);

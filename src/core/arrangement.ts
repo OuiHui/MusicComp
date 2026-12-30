@@ -255,7 +255,6 @@ export function addBars(count = 1, targetState: AppState = state): number {
       }
     }
   }
-  if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
   return actual;
 }
 
@@ -272,7 +271,6 @@ export function insertBarsAt(barIdx: number, count = 1, targetState: AppState = 
   bars.splice(idx, 0, ...blanks);
   applyBarSnapshots(targetState, bars, true);
 
-  if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
   return actual;
 }
 
@@ -375,7 +373,6 @@ export function duplicateBarRangeAt(
   const dest = Math.max(0, Math.min(bars.length, insertAtBar));
   bars.splice(dest, 0, ...clones);
   applyBarSnapshots(targetState, bars, false);
-  if (!targetState.loopEnabled) targetState.loopEndBar = targetState.totalBars - 1;
   return { newStart: dest, newEnd: dest + copyCount - 1 };
 }
 
@@ -388,14 +385,6 @@ export function duplicateBarRange(startBar: number, endBar: number, targetState:
 
   const res = duplicateBarRangeAt(sB, eB, total, targetState);
   return res ? res.newEnd - res.newStart + 1 : 0;
-}
-
-export function setLoopRange(startBar: number, endBar: number, enabled: boolean, targetState: AppState = state): void {
-  const maxBar = Math.max(0, getTotalBars(targetState) - 1);
-  const sB = Math.max(0, Math.min(maxBar, startBar));
-  targetState.loopStartBar = sB;
-  targetState.loopEndBar = Math.max(sB, Math.min(maxBar, endBar));
-  targetState.loopEnabled = enabled;
 }
 
 export function setSectionAtBar(bar: number, name: string, color: string, targetState: AppState = state): void {
@@ -476,9 +465,6 @@ export function buildFullSongArrangement(targetState: AppState = state): void {
     }
   });
 
-  targetState.loopEnabled = false;
-  targetState.loopStartBar = 0;
-  targetState.loopEndBar = 15;
   targetState.activeBar = 0;
   targetState.selectedChordBar = 0;
 }

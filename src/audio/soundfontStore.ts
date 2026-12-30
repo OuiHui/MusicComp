@@ -135,6 +135,62 @@ interface RawInstrumentData {
   midis: number[];
 }
 
+export const SOUNDFONT_TARGET_RMS = 0.17;
+export const SOUNDFONT_MAX_PEAK = 0.92;
+export const SOUNDFONT_MIN_GAIN = 0.35;
+export const SOUNDFONT_MAX_GAIN = 6.0;
+
+/**
+ * Measures the active loudness of a decoded SoundFont sample using its peak 120ms-window RMS
+ * (fair for both sustained bowed/wind tones like violin/flute and decaying plucks like piano/harp)
+ * and returns a clamped makeup gain targeting SOUNDFONT_TARGET_RMS without clipping.
+ */
+export function computeSoundfontMakeupGain(
+  samples: ArrayLike<number>,
+  sampleRate: number,
+  extraChannels?: ArrayLike<number>[]
+): number {
+  const len = samples.length;
+  if (!len || sampleRate <= 0) return 1.0;
+
+  const scanLen = Math.min(len, Math.floor(sampleRate * 2.5));
+  const winLen = Math.max(128, Math.floor(sampleRate * 0.12));
+  const step = Math.max(1, Math.floor(winLen / 2));
+  const stride = 4;
+
+  let maxRms = 0;
+  let peak = 0;
+  const chCount = 1 + (extraChannels?.length ?? 0);
+
+  for (let start = 0; start < scanLen; start += step) {
+    const end = Math.min(scanLen, start + winLen);
+    let sumSq = 0;
+    let count = 0;
+    for (let i = start; i < end; i += stride) {
+      let s = samples[i];
+      if (extraChannels?.length) {
+        for (let c = 0; c < extraChannels.length; c++) s += extraChannels[c][i];
+        s /= chCount;
+      }
+      const abs = Math.abs(s);
+      if (abs > peak) peak = abs;
+      sumSq += s * s;
+      count++;
+    }
+    if (count > 0) {
+      const rms = Math.sqrt(sumSq / count);
+      if (rms > maxRms) maxRms = rms;
+    }
+  }
+
+  // Never boost silence or corrupted noise-floor buffers
+  if (maxRms < 0.005 || peak < 0.01) return 1.0;
+
+  const rmsGain = SOUNDFONT_TARGET_RMS / maxRms;
+  const peakSafeGain = SOUNDFONT_MAX_PEAK / peak;
+  return Math.max(SOUNDFONT_MIN_GAIN, Math.min(SOUNDFONT_MAX_GAIN, Math.min(rmsGain, peakSafeGain)));
+}
+
 class SoundfontStore {
   private bank: SoundfontBankId = loadSavedBank();
   private rawCache = new Map<string, RawInstrumentData>();
@@ -142,7 +198,19 @@ class SoundfontStore {
   private failedKeys = new Set<string>();
   private decodedCache = new WeakMap<BaseAudioContext, Map<string, Map<number, AudioBuffer>>>();
   private decodePromises = new WeakMap<BaseAudioContext, Map<string, Promise<AudioBuffer | null>>>();
+  private bufferGainCache = new WeakMap<AudioBuffer, number>();
   private listeners = new Set<() => void>();
+
+  public getBufferGain(buf: AudioBuffer): number {
+    const cached = this.bufferGainCache.get(buf);
+    if (cached !== undefined) return cached;
+    const ch0 = buf.getChannelData(0);
+    const extras: Float32Array[] = [];
+    for (let c = 1; c < buf.numberOfChannels; c++) extras.push(buf.getChannelData(c));
+    const gain = computeSoundfontMakeupGain(ch0, buf.sampleRate, extras.length ? extras : undefined);
+    this.bufferGainCache.set(buf, gain);
+    return gain;
+  }
 
   public getBank(): SoundfontBankId {
     return this.bank;
@@ -378,7 +446,8 @@ export function playSoundfontVoice(opts: PlaySoundfontOptions): { stopAt: (when:
 
   const velSens = (patch.velSens ?? 85) / 100;
   const velFactor = 1 - velSens + velSens * Math.max(0.08, Math.min(1, vel));
-  const peak = Math.max(0.001, velFactor * vol * 0.72);
+  const makeupGain = soundfontStore.getBufferGain(hit.buffer);
+  const peak = Math.max(0.001, velFactor * vol * makeupGain);
 
   // Subtle natural release envelope: keep full attack of the real recording!
   const env = ctx.createGain();

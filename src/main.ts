@@ -77,7 +77,6 @@ import {
   scaleSelectedRhythm,
   scaleSnapTrackNotes,
   setKeySignatureChange,
-  setLoopRange,
   setNoteAccidental,
   setNoteDuration,
   setNoteOrnament,
@@ -350,15 +349,6 @@ function syncArrangementUI(): void {
   const total = getTotalBars(state);
   const count = document.getElementById('arr-bar-count');
   if (count) count.textContent = `${total} Bar${total === 1 ? '' : 's'}`;
-  const loopBtn = document.getElementById('btn-loop-toggle');
-  if (loopBtn) {
-    loopBtn.classList.toggle('active', state.loopEnabled);
-    loopBtn.textContent = `Loop: ${state.loopEnabled ? 'ON' : 'OFF'}`;
-  }
-  const ls = document.getElementById('input-loop-start') as HTMLInputElement | null;
-  const le = document.getElementById('input-loop-end') as HTMLInputElement | null;
-  if (ls) { ls.max = String(total); ls.value = String(state.loopStartBar + 1); }
-  if (le) { le.max = String(total); le.value = String(state.loopEndBar + 1); }
 }
 
 function syncSelectionUI(): void {
@@ -729,8 +719,6 @@ function bindGlobalControls(): void {
       } else if (act === 'dup') {
         const res = duplicateBarRangeAt(sel.start, sel.end, sel.end + 1);
         if (res) { setSelectedBarRange(res.newStart, res.newEnd, res.newStart); state.selectedChordBar = res.newStart; renderAll(); showToast(`Duplicated ${lbl} to Bars ${res.newStart + 1}–${res.newEnd + 1}.`); }
-      } else if (act === 'loop') {
-        setLoopRange(sel.start, sel.end, true); renderAll(); showToast(`Looping ${lbl}.`);
       } else if (act === 'key') {
         state.selectedChordBar = sel.start; openKeyModal(sel.start);
       } else if (act === 'meter') {
@@ -764,21 +752,6 @@ function bindGlobalControls(): void {
     buildFullSongArrangement();
     renderAll();
     showToast('Built a 16-bar Intro / Verse / Chorus / Bridge song!');
-  });
-  document.getElementById('btn-loop-toggle')?.addEventListener('click', () => {
-    setLoopRange(state.loopStartBar, state.loopEndBar, !state.loopEnabled);
-    renderAll();
-    showToast(state.loopEnabled ? `Looping Bars ${state.loopStartBar + 1}–${state.loopEndBar + 1}` : 'Looping full song.');
-  });
-  document.getElementById('input-loop-start')?.addEventListener('change', (e) => {
-    const v = Math.max(1, Number((e.target as HTMLInputElement).value) || 1) - 1;
-    setLoopRange(v, Math.max(v, state.loopEndBar), state.loopEnabled);
-    renderAll();
-  });
-  document.getElementById('input-loop-end')?.addEventListener('change', (e) => {
-    const v = Math.max(1, Number((e.target as HTMLInputElement).value) || getTotalBars()) - 1;
-    setLoopRange(Math.min(state.loopStartBar, v), v, state.loopEnabled);
-    renderAll();
   });
   document.getElementById('select-section-tag')?.addEventListener('change', (e) => {
     const sel = e.target as HTMLSelectElement;
