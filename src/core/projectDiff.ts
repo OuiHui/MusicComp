@@ -1,5 +1,6 @@
-import { CHORD_QUALITY_OPTIONS, DRUM_ROWS, PPQ, SCALES } from './constants';
+import { CHORD_QUALITY_OPTIONS, DRUM_KITS, DRUM_ROWS, PPQ, SCALES } from './constants';
 import { makeDefaultArp, makeDefaultMaster, makeDefaultMixer } from './grooves';
+import { getInstrumentById } from './instruments';
 import {
   classifyDurationTicks,
   formatTimeSig,
@@ -924,6 +925,18 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
   const nextCtx = getMeterCtx(next);
   const nextBars = nextCtx.totalBars;
 
+  const getCoreTrackLabel = (p: SerializedProject, role: 'melody' | 'harmony' | 'bass' | 'rhythm'): string => {
+    const custom = (p.trackNames?.[role] ?? '').trim();
+    if (custom) return custom;
+    if (role === 'rhythm') return DRUM_KITS.find((k) => k.id === p.drumKit)?.label ?? 'Drum Kit';
+    return getInstrumentById(p.instruments?.[role], role).name;
+  };
+  const getExtraTrackLabel = (et: PitchedTrack): string => {
+    const custom = (et.name ?? '').trim();
+    if (custom) return custom;
+    return getInstrumentById(et.instrumentId, et.role ?? 'melody').name;
+  };
+
   // Initial snapshot (e.g. saving v1 for the very first time)
   if (!prev) {
     const noteCount = getProjectNoteCount(next);
@@ -934,9 +947,10 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
     (['melody', 'harmony', 'bass', 'rhythm'] as const).forEach((role) => {
       if (removedSet.has(role)) return;
       const notes = (next.tracks[role] ?? []).filter((n) => !n.isRest);
+      const tLabel = getCoreTrackLabel(next, role);
       activeTracks.push({
         trackKey: role,
-        trackName: role === 'rhythm' ? 'DRUMS' : role.toUpperCase(),
+        trackName: tLabel,
         role,
         status: 'added',
         metaChanges: role === 'rhythm' ? [] : [{ label: 'Instrument', after: next.instruments?.[role] ?? role, kind: 'added' }],
@@ -948,7 +962,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
           return {
             kind: 'added',
             trackKey: role,
-            trackName: role === 'rhythm' ? 'DRUMS' : role.toUpperCase(),
+            trackName: tLabel,
             bar: pos.bar,
             posLabel: pos.posLabel,
             noteLabel: lbl,
@@ -962,10 +976,11 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
 
     for (const et of next.extraTracks ?? []) {
       const notes = (et.notes ?? []).filter((n) => !n.isRest);
-      const tKey = et.id ?? et.name;
+      const tLabel = getExtraTrackLabel(et);
+      const tKey = et.id ?? tLabel;
       activeTracks.push({
         trackKey: tKey,
-        trackName: et.name,
+        trackName: tLabel,
         role: et.role,
         status: 'added',
         metaChanges: [{ label: 'Instrument', after: et.sub || et.instrumentId, kind: 'added' }],
@@ -977,7 +992,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
           return {
             kind: 'added',
             trackKey: tKey,
-            trackName: et.name,
+            trackName: tLabel,
             bar: pos.bar,
             posLabel: pos.posLabel,
             noteLabel: lbl,
@@ -1074,7 +1089,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
   for (const role of ['melody', 'harmony', 'bass', 'rhythm'] as const) {
     const isRemPrev = REMOVABLE_CORE_KEYS.includes(role as CoreRemovableTrackKey) && prevRemoved.has(role);
     const isRemNext = REMOVABLE_CORE_KEYS.includes(role as CoreRemovableTrackKey) && nextRemoved.has(role);
-    const name = role === 'rhythm' ? 'DRUMS' : role.toUpperCase();
+    const name = getCoreTrackLabel(isRemNext ? prev : next, role);
 
     if (isRemPrev && isRemNext) continue;
 
@@ -1113,6 +1128,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
     }
 
     const metaChanges: FieldDiffItem[] = [];
+    diffScalar(metaChanges, 'Name', (prev.trackNames?.[role] ?? '').trim(), (next.trackNames?.[role] ?? '').trim());
     if (role !== 'rhythm') {
       diffScalar(metaChanges, 'Instrument', prev.instruments?.[role] ?? '', next.instruments?.[role] ?? '');
       const defaultClef = role === 'bass' ? 'bass' : 'treble';
@@ -1160,20 +1176,21 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
   }
 
   // Extra tracks
-  const prevExtras = new Map<string, PitchedTrack>((prev.extraTracks ?? []).map((t) => [t.id ?? t.name, t]));
-  const nextExtras = new Map<string, PitchedTrack>((next.extraTracks ?? []).map((t) => [t.id ?? t.name, t]));
+  const prevExtras = new Map<string, PitchedTrack>((prev.extraTracks ?? []).map((t, i) => [t.id ?? `${t.instrumentId}-${i}`, t]));
+  const nextExtras = new Map<string, PitchedTrack>((next.extraTracks ?? []).map((t, i) => [t.id ?? `${t.instrumentId}-${i}`, t]));
   const extraIds = new Set([...prevExtras.keys(), ...nextExtras.keys()]);
 
   for (const id of extraIds) {
     const bt = prevExtras.get(id);
     const at = nextExtras.get(id);
     if (!bt && at) {
-      const nd = diffNotesForTrack(id, at.name, at.role, [], at.notes ?? [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
+      const aLabel = getExtraTrackLabel(at);
+      const nd = diffNotesForTrack(id, aLabel, at.role, [], at.notes ?? [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
       tracksAdded++;
       notesAdded += nd.counts.added;
       tracks.push({
         trackKey: id,
-        trackName: at.name,
+        trackName: aLabel,
         role: at.role,
         status: 'added',
         metaChanges: [{ label: 'Instrument', after: at.sub || at.instrumentId, kind: 'added' }],
@@ -1181,12 +1198,13 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
         noteChanges: nd.items,
       });
     } else if (bt && !at) {
-      const nd = diffNotesForTrack(id, bt.name, bt.role, bt.notes ?? [], [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
+      const bLabel = getExtraTrackLabel(bt);
+      const nd = diffNotesForTrack(id, bLabel, bt.role, bt.notes ?? [], [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
       tracksRemoved++;
       notesRemoved += nd.counts.removed;
       tracks.push({
         trackKey: id,
-        trackName: bt.name,
+        trackName: bLabel,
         role: bt.role,
         status: 'removed',
         metaChanges: [{ label: 'Instrument', before: bt.sub || bt.instrumentId, kind: 'removed' }],
@@ -1194,8 +1212,9 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
         noteChanges: nd.items,
       });
     } else if (bt && at) {
+      const aLabel = getExtraTrackLabel(at);
       const metaChanges: FieldDiffItem[] = [];
-      diffScalar(metaChanges, 'Name', bt.name, at.name);
+      diffScalar(metaChanges, 'Name', (bt.name ?? '').trim(), (at.name ?? '').trim());
       diffScalar(metaChanges, 'Instrument', bt.sub || bt.instrumentId, at.sub || at.instrumentId);
       diffScalar(metaChanges, 'Clef', bt.clef ?? 'default', at.clef ?? 'default');
       diffScalar(metaChanges, 'Volume', Math.round((bt.volume ?? 0.72) * 100), Math.round((at.volume ?? 0.72) * 100), (v) => `${v}%`);
@@ -1208,7 +1227,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
       fxChanged += sd.length + md.length + ad.length;
       metaChanges.push(...sd, ...md, ...ad);
 
-      const nd = diffNotesForTrack(id, at.name, at.role, bt.notes ?? [], at.notes ?? [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
+      const nd = diffNotesForTrack(id, aLabel, at.role, bt.notes ?? [], at.notes ?? [], prev.keyMode, next.keyMode, prevCtx, nextCtx);
       notesAdded += nd.counts.added;
       notesRemoved += nd.counts.removed;
       notesModified += nd.counts.modified;
@@ -1217,7 +1236,7 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
         tracksModified++;
         tracks.push({
           trackKey: id,
-          trackName: at.name,
+          trackName: aLabel,
           role: at.role,
           status: 'modified',
           metaChanges,

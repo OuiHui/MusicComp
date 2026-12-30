@@ -32,12 +32,17 @@ import {
   getRemovedCoreTracks,
   getTotalBars,
   getTrackClef,
+  getTrackCustomName,
+  getTrackDisplayName,
   getTrackInstrument,
+  getTrackInstrumentLabel,
   getTrackKey,
+  getTrackSubLabel,
   hasActiveChordTrack,
   hasBarClipboard,
   insertBarAt,
   moveBarRange,
+  moveTrackInOrder,
   pasteBarRange,
   removeChordById,
   removeCoreTrack,
@@ -77,14 +82,19 @@ export function registerTimelineModalCallbacks(cbs: TimelineModalCallbacks): voi
   modalCallbacks = cbs;
 }
 
-const CORE_TRACK_META: Record<CoreRemovableTrackKey, { label: string; color: string }> = {
-  harmony: { label: 'Harmony', color: '#E5A23A' },
-  bass: { label: 'Bass', color: '#4FA88B' },
-  rhythm: { label: 'Drums', color: '#E8E4DA' },
+const CORE_TRACK_META: Record<CoreRemovableTrackKey, { color: string }> = {
+  harmony: { color: '#E5A23A' },
+  bass: { color: '#4FA88B' },
+  rhythm: { color: '#E8E4DA' },
 };
+
+function escHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 const pendingTrackRemovals = new Set<string>();
 let pendingBarRemoval = false;
+let draggedLaneKey: string | null = null;
 
 export function animateAndRemoveTrack(key: string, onChange: () => void): void {
   if (key === 'melody' || pendingTrackRemovals.has(key)) return;
@@ -103,11 +113,12 @@ export function animateAndRemoveTrack(key: string, onChange: () => void): void {
     let ok = false;
     let label = key;
     if (key === 'harmony' || key === 'bass' || key === 'rhythm') {
+      label = getTrackDisplayName(state.tracks[key], state);
       ok = removeCoreTrack(key);
-      label = CORE_TRACK_META[key].label;
     } else {
+      const existing = state.extraTracks.find((t) => t.id === key);
+      label = existing ? getTrackDisplayName(existing, state) : 'track';
       ok = removeExtraTrack(key);
-      label = 'layer';
     }
     if (ok) {
       audioEngine.syncAllChannelStrips();
@@ -285,25 +296,26 @@ export function renderScoreTrackActions(onChange: () => void): void {
   const restoreBtns = removed
     .map((key) => {
       const meta = CORE_TRACK_META[key];
-      return `<button type="button" data-restore-core="${key}" class="hw-btn anim-chip-enter px-3 py-1.5 text-[12px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}" title="Add back the ${meta.label} line">
+      const label = escHtml(getTrackDisplayName(state.tracks[key], state));
+      return `<button type="button" data-restore-core="${key}" class="hw-btn anim-chip-enter px-3 py-1.5 text-[12px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}" title="Add back ${label}">
         <span class="w-2 h-2 rounded-full" style="background:${meta.color}"></span>
-        <span>Add ${meta.label}</span>
+        <span>Add ${label}</span>
       </button>`;
     })
     .join('');
 
   el.innerHTML = `
-    <button id="btn-score-add-track" type="button" class="hw-btn px-3 py-1.5 text-[12px] font-semibold text-[#7CC4FA] border-[#5A9BD4]/50" title="Add another instrument layer (up to 6 extra)">+ Add Track</button>
+    <button id="btn-score-add-track" type="button" class="hw-btn px-3 py-1.5 text-[12px] font-semibold text-[#7CC4FA] border-[#5A9BD4]/50" title="Add another instrument line (up to 6 extra)">+ Add Track</button>
     ${restoreBtns}
   `;
 
   el.querySelector('#btn-score-add-track')?.addEventListener('click', () => {
     const t = addExtraTrack('violin');
-    if (!t) { showToast('Maximum 6 extra layers reached.', true); return; }
+    if (!t) { showToast('Maximum 6 extra tracks reached.', true); return; }
     if (t.id) markTrackAddedForAnim(t.id);
     audioEngine.syncAllChannelStrips();
     onChange();
-    showToast(`Added "${t.name}" (${t.sub})!`);
+    showToast(`Added ${getTrackDisplayName(t, state)}!`);
   });
 
   el.querySelectorAll<HTMLButtonElement>('[data-restore-core]').forEach((btn) => {
@@ -313,7 +325,7 @@ export function renderScoreTrackActions(onChange: () => void): void {
         markTrackAddedForAnim(key);
         audioEngine.syncAllChannelStrips();
         onChange();
-        showToast(`Added ${CORE_TRACK_META[key].label} line!`);
+        showToast(`Added ${getTrackDisplayName(state.tracks[key], state)}!`);
       }
     });
   });
@@ -959,24 +971,30 @@ export function renderLaneHeaders(onChange?: () => void): void {
         const isRemovable = key !== 'melody';
         const accent = getTrackColor(t);
         const animCls = addedKeys.has(key) ? ' anim-lane-enter' : '';
-        const rmTitle = key === 'harmony' || key === 'bass' || key === 'rhythm'
-          ? `Remove ${CORE_TRACK_META[key].label} line`
-          : 'Delete layer';
+        const customName = getTrackCustomName(t);
+        const displayName = getTrackDisplayName(t, state);
+        const subLabel = getTrackSubLabel(t, state);
+        const safeDisplay = escHtml(displayName);
+        const safeCustom = escHtml(customName);
+        const safeSub = escHtml(subLabel);
+        const rmTitle = `Remove ${safeDisplay}`;
 
         if (!isPrimary) {
           const clef = getTrackClef(t);
-          const sub = isRhythm ? t.sub : getTrackInstrument(key).name;
           return `
           <div data-lane-row="${key}" class="h-[104px] px-2 py-2 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
             <div class="min-w-0">
               <div class="flex items-center justify-between gap-1">
-                <button data-preview-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer truncate" title="Click to preview ${t.name}">${t.name}</button>
+                <div class="flex items-center gap-0.5 min-w-0 flex-1">
+                  <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+                  <button data-preview-lane="${key}" class="text-left text-[11px] font-bold text-[#E8E4DA] hover:text-white cursor-pointer truncate" title="Click to preview ${safeDisplay}">${safeDisplay}</button>
+                </div>
                 <div class="flex gap-1 shrink-0">
                   <button data-m="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
                   <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
                 </div>
               </div>
-              <div class="text-[10.5px] text-[#8C8880] truncate mt-0.5">${sub}</div>
+              ${safeSub ? `<div class="text-[10px] text-[#8C8880] truncate mt-0.5 pl-3.5">${safeSub}</div>` : ''}
             </div>
             <div class="flex items-center justify-between text-[9.5px] font-mono-tech text-[#6F7480] uppercase">
               <span>${clef}</span>
@@ -985,41 +1003,78 @@ export function renderLaneHeaders(onChange?: () => void): void {
           </div>`;
         }
 
-        let middleHtml = `<div class="text-[11px] text-[#A6A196] mt-0.5">${t.sub}</div>`;
-        if (!isRhythm) {
+        const ctrlBtnRow = `
+          <div class="flex items-center justify-between gap-1">
+            <div class="flex items-center gap-0.5 min-w-0">
+              <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+              <button data-preview-lane="${key}" type="button" class="h-5 px-1.5 text-[10px] border rounded-[3px] bg-[#141517] border-[#30343C] text-[#A6A196] hover:text-white cursor-pointer" title="Preview ${safeDisplay}">♪</button>
+              <button data-rename-lane="${key}" type="button" class="h-5 px-1.5 text-[9.5px] border rounded-[3px] bg-[#141517] border-[#30343C] text-[#8C8880] hover:text-[#E8E4DA] cursor-pointer truncate" title="${customName ? 'Edit or clear custom name' : 'Give this line an optional name'}">${customName ? '✎' : '+ Name'}</button>
+            </div>
+            <div class="flex gap-1 shrink-0">
+              <button data-m="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+              <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+              ${isRemovable ? `<button data-rm-track="${key}" class="w-5 h-5 text-[11px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : ''}
+            </div>
+          </div>`;
+
+        let headerTopHtml = '';
+        if (isRhythm) {
+          headerTopHtml = customName
+            ? `<div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-0.5 min-w-0 flex-1">
+                  <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+                  <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold text-[#E8E4DA] hover:text-white cursor-pointer truncate flex-1" title="Click to preview · Double-click to edit/clear name">${safeCustom}</button>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button data-rename-lane="${key}" type="button" class="w-5 h-5 text-[9.5px] border rounded-[3px] bg-[#141517] border-[#30343C] text-[#8C8880] hover:text-[#E8E4DA] cursor-pointer" title="Edit or clear custom name">✎</button>
+                  <button data-m="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                  <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                  ${isRemovable ? `<button data-rm-track="${key}" class="w-5 h-5 text-[11px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : ''}
+                </div>
+              </div>
+              <div class="text-[10.5px] text-[#9A958B] truncate pl-3.5">${escHtml(getTrackInstrumentLabel(t, state))}</div>`
+            : `<div class="text-[11.5px] font-bold text-[#E8E4DA] truncate leading-tight py-0.5">${safeDisplay}</div>
+              <div class="text-[10px] font-mono-tech text-[#6F7480] uppercase">Percussion</div>
+              ${ctrlBtnRow}`;
+        } else {
           const inst = getTrackInstrument(key);
           const clef = getTrackClef(t);
           const rangeStr = formatRangeLabel(inst, preferFlats);
           const outCount = getOutOfRangeNotes(t.notes.filter((n) => !n.isRest), inst).length;
           const badge = outCount
-            ? `<button type="button" data-fit-lane="${key}" class="text-[9.5px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[3px] px-1.5 py-0.5 leading-none cursor-pointer" title="${outCount} out of ${inst.name} range (${rangeStr})">⚠ ${outCount}</button>`
+            ? `<button type="button" data-fit-lane="${key}" class="text-[9.5px] font-mono-tech font-semibold text-[#FFB4A2] bg-[#4A221A] border border-[#E05A3A]/70 rounded-[3px] px-1.5 py-0.5 leading-none cursor-pointer" title="${outCount} out of ${escHtml(inst.name)} range (${rangeStr})">⚠ ${outCount}</button>`
             : '';
-          middleHtml = `
-            <div class="mt-0.5 flex flex-col gap-1">
-              <select data-lane-inst="${key}" class="lane-inst-select" aria-label="${t.name} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
-              <div class="flex items-center justify-between gap-1">
-                <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[10px] text-[#D8D4CA] px-1 py-0.5 outline-none cursor-pointer" title="Clef">
-                  ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
-                </select>
-                <span class="font-mono-tech text-[9.5px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
-              </div>
+          const instAndRangeHtml = `
+            <select data-lane-inst="${key}" data-cs-search="true" data-cs-search-placeholder="Search instruments…" data-cs-empty="No matching instruments" class="lane-inst-select${customName ? '' : ' font-semibold'}" aria-label="${safeDisplay} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
+            <div class="flex items-center justify-between gap-1">
+              <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[10px] text-[#D8D4CA] px-1 py-0.5 outline-none cursor-pointer" title="Clef">
+                ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
+              </select>
+              <span class="font-mono-tech text-[9.5px] ${outCount ? 'text-[#E05A3A]' : 'text-[#8C8880]'}">${rangeStr}</span>${badge}
             </div>`;
+          headerTopHtml = customName
+            ? `<div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-0.5 min-w-0 flex-1">
+                  <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+                  <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1 truncate min-w-0" title="Click to preview · Double-click to edit/clear name">
+                    <span class="truncate">${safeCustom}</span><span class="text-[10px] opacity-60">♪</span>
+                  </button>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button data-rename-lane="${key}" type="button" class="w-5 h-5 text-[9.5px] border rounded-[3px] bg-[#141517] border-[#30343C] text-[#8C8880] hover:text-[#E8E4DA] cursor-pointer" title="Edit or clear custom name">✎</button>
+                  <button data-m="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                  <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                  ${isRemovable ? `<button data-rm-track="${key}" class="w-5 h-5 text-[11px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : ''}
+                </div>
+              </div>
+              ${instAndRangeHtml}`
+            : `${instAndRangeHtml}${ctrlBtnRow}`;
         }
 
         return `
         <div data-lane-row="${key}" class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between gap-1">
-              <button data-preview-lane="${key}" data-rename-lane="${key}" class="text-left text-[11.5px] font-bold tracking-wider text-[#E8E4DA] hover:text-white cursor-pointer flex items-center gap-1 truncate" title="Click to preview · Double-click to rename">
-                <span class="truncate">${t.name}</span><span class="text-[10px] opacity-60">♪</span>
-              </button>
-              <div class="flex gap-1 shrink-0">
-                <button data-m="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
-                <button data-s="${key}" class="w-6 h-6 text-[10.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
-                ${isRemovable ? `<button data-rm-track="${key}" class="w-6 h-6 text-[12px] border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : ''}
-              </div>
-            </div>
-            ${middleHtml}
+          <div class="min-w-0 flex flex-col gap-1">
+            ${headerTopHtml}
           </div>
           <div class="flex items-center gap-1.5">
             <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
@@ -1039,7 +1094,9 @@ export function renderLaneHeaders(onChange?: () => void): void {
       const key = sel.dataset.laneInst!;
       const inst = setTrackInstrument(key, sel.value, true);
       audioEngine.syncChannelStrip(key);
-      showToast(`${key.toUpperCase()} → ${inst.name} (${formatRangeLabel(inst, preferFlats)})`);
+      const t = findTrack(key);
+      const custom = t ? getTrackCustomName(t) : '';
+      showToast(`${custom ? `${custom} → ` : ''}${inst.name} (${formatRangeLabel(inst, preferFlats)})`);
       if (onChange) onChange(); else renderLaneHeaders();
       auditionTrackSample(key);
     })
@@ -1061,16 +1118,130 @@ export function renderLaneHeaders(onChange?: () => void): void {
       });
     })
   );
+  const startInlineTrackRename = (key: string, rowEl: HTMLElement | null) => {
+    const tr = findTrack(key);
+    if (!tr || !rowEl) return;
+    if (rowEl.querySelector('.lane-inline-name-input')) return;
+    const body = rowEl.firstElementChild as HTMLElement | null;
+    if (!body) return;
+
+    const current = getTrackCustomName(tr);
+    const placeholder = getTrackInstrumentLabel(tr, state);
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 24;
+    inp.value = current;
+    inp.placeholder = placeholder;
+    inp.className = 'lane-inline-name-input';
+    inp.setAttribute('aria-label', 'Optional line name');
+
+    const hint = document.createElement('div');
+    hint.className = 'text-[9.5px] text-[#8C8880] leading-tight mt-0.5';
+    hint.textContent = 'Enter to save · blank uses instrument · Esc cancels';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'flex flex-col gap-0.5 py-0.5';
+    wrap.appendChild(inp);
+    wrap.appendChild(hint);
+
+    const prevNodes = Array.from(body.childNodes);
+    body.replaceChildren(wrap);
+
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      if (save) {
+        renameTrack(key, inp.value);
+        if (onChange) onChange(); else renderLaneHeaders();
+      } else {
+        body.replaceChildren(...prevNodes);
+      }
+    };
+
+    inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+
+    requestAnimationFrame(() => { inp.focus(); inp.select(); });
+  };
+
   root.querySelectorAll<HTMLButtonElement>('[data-preview-lane]').forEach((b) => {
     b.addEventListener('click', () => auditionTrackSample(b.dataset.previewLane!));
     if (b.dataset.renameLane) {
       b.addEventListener('dblclick', (e) => {
         e.stopPropagation();
-        const key = b.dataset.renameLane!;
-        const next = window.prompt('Rename track:', findTrack(key)?.name ?? key);
-        if (next?.trim()) { renameTrack(key, next); if (onChange) onChange(); }
+        startInlineTrackRename(b.dataset.renameLane!, b.closest<HTMLElement>('[data-lane-row]'));
       });
     }
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-rename-lane]:not([data-preview-lane])').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startInlineTrackRename(b.dataset.renameLane!, b.closest<HTMLElement>('[data-lane-row]'));
+    });
+  });
+
+  // Drag-and-drop row reordering
+  const clearDropClasses = () => {
+    root.querySelectorAll<HTMLElement>('[data-lane-row]').forEach((r) => {
+      r.classList.remove('is-lane-drop-before', 'is-lane-drop-after', 'is-lane-dragging');
+      r.draggable = false;
+    });
+  };
+  root.querySelectorAll<HTMLElement>('[data-drag-lane]').forEach((grip) => {
+    grip.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const row = grip.closest<HTMLElement>('[data-lane-row]');
+      if (row) row.draggable = true;
+    });
+    grip.addEventListener('pointerup', () => {
+      const row = grip.closest<HTMLElement>('[data-lane-row]');
+      if (row && !draggedLaneKey) row.draggable = false;
+    });
+  });
+  root.querySelectorAll<HTMLElement>('[data-lane-row]').forEach((row) => {
+    const key = row.dataset.laneRow!;
+    row.addEventListener('dragstart', (e) => {
+      draggedLaneKey = key;
+      row.classList.add('is-lane-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', key);
+      }
+    });
+    row.addEventListener('dragover', (e) => {
+      if (!draggedLaneKey || draggedLaneKey === key) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const rect = row.getBoundingClientRect();
+      const before = e.clientY < rect.top + rect.height / 2;
+      row.classList.toggle('is-lane-drop-before', before);
+      row.classList.toggle('is-lane-drop-after', !before);
+    });
+    row.addEventListener('dragleave', () => {
+      row.classList.remove('is-lane-drop-before', 'is-lane-drop-after');
+    });
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const from = draggedLaneKey;
+      const rect = row.getBoundingClientRect();
+      const pos: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      draggedLaneKey = null;
+      clearDropClasses();
+      if (from && from !== key && moveTrackInOrder(from, key, pos)) {
+        if (onChange) onChange(); else renderLaneHeaders();
+      }
+    });
+    row.addEventListener('dragend', () => {
+      draggedLaneKey = null;
+      clearDropClasses();
+    });
   });
   root.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) =>
     b.addEventListener('click', () => { const t = findTrack(b.dataset.m!); if (t) { t.muted = !t.muted; renderLaneHeaders(onChange); } })

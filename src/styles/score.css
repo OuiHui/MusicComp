@@ -40,6 +40,70 @@ body.is-dragging-bars {
 .bar-drag-grip:hover {
   color: #E8E4DA;
 }
+
+/* Track Row / Strip Reordering & Inline Name Input */
+.lane-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  font-size: 11px;
+  line-height: 1;
+  color: #6B7280;
+  cursor: grab;
+  border-radius: 2px;
+  opacity: 0.55;
+  flex-shrink: 0;
+  user-select: none;
+  transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.lane-drag-grip:hover {
+  opacity: 1;
+  color: #E8E4DA;
+  background: rgba(255, 255, 255, 0.06);
+}
+.lane-drag-grip:active {
+  cursor: grabbing;
+}
+[data-lane-row]:hover .lane-drag-grip,
+.mixer-strip:hover .lane-drag-grip {
+  opacity: 1;
+}
+[data-lane-row].is-lane-dragging,
+.mixer-strip.is-strip-dragging {
+  opacity: 0.4;
+}
+[data-lane-row].is-lane-drop-before {
+  box-shadow: inset 0 2px 0 #5A9BD4, inset 0 6px 10px -6px rgba(90, 155, 212, 0.55);
+}
+[data-lane-row].is-lane-drop-after {
+  box-shadow: inset 0 -2px 0 #5A9BD4, inset 0 -6px 10px -6px rgba(90, 155, 212, 0.55);
+}
+.mixer-strip.is-strip-drop-before {
+  box-shadow: inset 3px 0 0 #5A9BD4;
+}
+.mixer-strip.is-strip-drop-after {
+  box-shadow: inset -3px 0 0 #5A9BD4;
+}
+.lane-inline-name-input {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #F4F1EA;
+  background: #0E1012;
+  border: 1px solid #5A9BD4;
+  border-radius: 3px;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(90, 155, 212, 0.2);
+}
+.lane-inline-name-input::placeholder {
+  color: #6F7480;
+  font-weight: 400;
+}
 .bar-ins-handle {
   position: absolute;
   top: 50%;

@@ -6,22 +6,31 @@ import {
   addExtraTrack,
   getAllTracks,
   getRemovedCoreTracks,
-  getTrackInstrument,
+  getTrackCustomName,
+  getTrackDisplayName,
+  getTrackInstrumentLabel,
   getTrackKey,
   getTrackMixer,
+  getTrackSubLabel,
+  moveTrackInOrder,
   removeCoreTrack,
   removeExtraTrack,
+  renameTrack,
   state,
 } from '../core/state';
 import type { CoreRemovableTrackKey, DelayDivision, DriveMode, DrumKitId, ReverbType } from '../core/types';
 import { markTrackAddedForAnim } from './scoreDraw';
 import { showToast } from '../ui/toast';
 
-const CORE_META: Record<CoreRemovableTrackKey, { label: string; color: string }> = {
-  harmony: { label: 'Harmony', color: '#E5A23A' },
-  bass: { label: 'Bass', color: '#4FA88B' },
-  rhythm: { label: 'Drums', color: '#E8E4DA' },
+const CORE_META: Record<CoreRemovableTrackKey, { color: string }> = {
+  harmony: { color: '#E5A23A' },
+  bass: { color: '#4FA88B' },
+  rhythm: { color: '#E8E4DA' },
 };
+
+function escHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 function fmtDb(v: number): string {
   return `${v > 0 ? '+' : ''}${Math.round(v)}dB`;
@@ -67,7 +76,8 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     const isRhythm = track.role === 'rhythm';
     const isRemovable = key !== 'melody';
     const accent = getTrackColor(track);
-    const subtitle = isRhythm ? (DRUM_KITS.find((k) => k.id === state.drumKit)?.label ?? 'Drum Kit') : getTrackInstrument(key).name;
+    const displayName = escHtml(getTrackDisplayName(track, state));
+    const subtitle = escHtml(getTrackSubLabel(track, state));
     const scOn = m.sidechainEnabled ?? (track.role === 'harmony' || track.role === 'bass');
 
     const eqRows: SliderRowSpec[] = [
@@ -100,14 +110,18 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
         <div class="h-[3px] w-full shrink-0" style="background:${accent}"></div>
         <div class="p-2.5 flex flex-col gap-2 flex-1">
           <div class="flex items-start justify-between gap-1.5">
-            <div class="min-w-0">
-              <div class="text-[12px] font-bold tracking-wider text-[#E8E4DA] truncate">${track.name}</div>
-              <div class="text-[10px] text-[#9A958B] truncate">${subtitle}</div>
+            <div class="flex items-start gap-0.5 min-w-0 flex-1">
+              <span class="lane-drag-grip mt-0.5" data-mx-drag="${key}" title="Drag to reorder strip">⋮⋮</span>
+              <div class="min-w-0 flex-1" data-mx-title-wrap="${key}">
+                <div class="text-[12px] font-bold text-[#E8E4DA] truncate cursor-pointer hover:text-white" data-mx-rename="${key}" title="Double-click to set or clear optional name">${displayName}</div>
+                ${subtitle ? `<div class="text-[10px] text-[#9A958B] truncate">${subtitle}</div>` : ''}
+              </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-mx-rename-btn="${key}" class="px-1 py-1 text-[10px] rounded bg-[#141517] border border-[#323640] text-[#8C8880] hover:text-white cursor-pointer" title="${getTrackCustomName(track) ? 'Edit or clear custom name' : 'Set optional name'}">✎</button>
               <button type="button" data-mx-sc="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded border cursor-pointer ${scOn ? 'bg-[#5A1E16] border-[#E05A3A] text-[#FFD1C7]' : 'bg-[#141517] border-[#323640] text-[#8C8880]'}" title="Sidechain ducking from Kick">SC</button>
               ${isRhythm ? '' : `<button type="button" data-mx-edit="${key}" class="px-1.5 py-1 text-[10px] font-mono-tech font-semibold rounded bg-[#141517] border border-[#323640] text-[#B8B3A8] hover:text-white cursor-pointer" title="Edit sound">SYN</button>`}
-              ${isRemovable ? `<button type="button" data-mx-del="${key}" class="px-1.5 py-1 text-[10px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Remove ${track.name}">×</button>` : ''}
+              ${isRemovable ? `<button type="button" data-mx-del="${key}" class="px-1.5 py-1 text-[10px] rounded bg-[#2B1715] border border-[#6E2D24] text-[#FFB4A2] cursor-pointer" title="Remove ${displayName}">×</button>` : ''}
             </div>
           </div>
           ${isRhythm ? `<select data-mx-kit class="lane-inst-select" title="Drum Kit Preset">${DRUM_KITS.map((k) => `<option value="${k.id}"${k.id === state.drumKit ? ' selected' : ''}>${k.label}</option>`).join('')}</select>` : ''}
@@ -196,6 +210,96 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     if (poly) poly.setAttribute('points', computeEqCurvePoints(eq, key === '__master__' ? 176 : 156, 38));
   };
 
+  const startInlineMixerRename = (key: string) => {
+    const t = findTrack(key);
+    const wrap = container.querySelector<HTMLElement>(`[data-mx-title-wrap="${key}"]`);
+    if (!t || !wrap || wrap.querySelector('.lane-inline-name-input')) return;
+    const prevNodes = Array.from(wrap.childNodes);
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 24;
+    inp.value = getTrackCustomName(t);
+    inp.placeholder = getTrackInstrumentLabel(t, state);
+    inp.className = 'lane-inline-name-input';
+    inp.setAttribute('aria-label', 'Optional line name');
+    wrap.replaceChildren(inp);
+
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      if (save) { renameTrack(key, inp.value); callbacks.onChange(); }
+      else wrap.replaceChildren(...prevNodes);
+    };
+    inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    requestAnimationFrame(() => { inp.focus(); inp.select(); });
+  };
+  container.querySelectorAll<HTMLElement>('[data-mx-rename]').forEach((el) => el.addEventListener('dblclick', () => startInlineMixerRename(el.dataset.mxRename!)));
+  container.querySelectorAll<HTMLButtonElement>('[data-mx-rename-btn]').forEach((b) => b.addEventListener('click', () => startInlineMixerRename(b.dataset.mxRenameBtn!)));
+
+  let draggedStripKey: string | null = null;
+  const clearStripDrop = () => {
+    container.querySelectorAll<HTMLElement>('.mixer-strip[data-strip-key]').forEach((s) => {
+      s.classList.remove('is-strip-dragging', 'is-strip-drop-before', 'is-strip-drop-after');
+      s.draggable = false;
+    });
+  };
+  container.querySelectorAll<HTMLElement>('[data-mx-drag]').forEach((grip) => {
+    grip.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const strip = grip.closest<HTMLElement>('.mixer-strip');
+      if (strip) strip.draggable = true;
+    });
+    grip.addEventListener('pointerup', () => {
+      const strip = grip.closest<HTMLElement>('.mixer-strip');
+      if (strip && !draggedStripKey) strip.draggable = false;
+    });
+  });
+  container.querySelectorAll<HTMLElement>('.mixer-strip[data-strip-key]').forEach((strip) => {
+    const key = strip.dataset.stripKey!;
+    strip.addEventListener('dragstart', (e) => {
+      draggedStripKey = key;
+      strip.classList.add('is-strip-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', key);
+      }
+    });
+    strip.addEventListener('dragover', (e) => {
+      if (!draggedStripKey || draggedStripKey === key) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const rect = strip.getBoundingClientRect();
+      const before = e.clientX < rect.left + rect.width / 2;
+      strip.classList.toggle('is-strip-drop-before', before);
+      strip.classList.toggle('is-strip-drop-after', !before);
+    });
+    strip.addEventListener('dragleave', () => {
+      strip.classList.remove('is-strip-drop-before', 'is-strip-drop-after');
+    });
+    strip.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const from = draggedStripKey;
+      const rect = strip.getBoundingClientRect();
+      const pos: 'before' | 'after' = e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+      draggedStripKey = null;
+      clearStripDrop();
+      if (from && from !== key && moveTrackInOrder(from, key, pos)) {
+        callbacks.onChange();
+      }
+    });
+    strip.addEventListener('dragend', () => {
+      draggedStripKey = null;
+      clearStripDrop();
+    });
+  });
   container.querySelectorAll<HTMLButtonElement>('[data-mx-edit]').forEach((b) => b.addEventListener('click', () => callbacks.onJumpToSoundLab(b.dataset.mxEdit!)));
   container.querySelectorAll<HTMLButtonElement>('[data-mx-sc]').forEach((b) => b.addEventListener('click', () => {
     const key = b.dataset.mxSc!, t = findTrack(key);
@@ -219,7 +323,8 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     restoreWrap.innerHTML = removed
       .map((k) => {
         const meta = CORE_META[k];
-        return `<button type="button" data-mx-restore="${k}" class="hw-btn anim-chip-enter px-2.5 text-[11.5px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}">+ ${meta.label}</button>`;
+        const label = escHtml(getTrackDisplayName(state.tracks[k], state));
+        return `<button type="button" data-mx-restore="${k}" class="hw-btn anim-chip-enter px-2.5 text-[11.5px] font-semibold" style="border-color:${meta.color}88; color:${meta.color}">+ ${label}</button>`;
       })
       .join('');
     restoreWrap.querySelectorAll<HTMLButtonElement>('[data-mx-restore]').forEach((btn) =>
@@ -229,7 +334,7 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
           markTrackAddedForAnim(k);
           audioEngine.syncAllChannelStrips();
           callbacks.onChange();
-          showToast(`Added ${CORE_META[k].label} line!`);
+          showToast(`Added ${getTrackDisplayName(state.tracks[k], state)}!`);
         }
       })
     );
@@ -239,13 +344,19 @@ export function renderMixerView(callbacks: { onChange: () => void; onJumpToSound
     const key = b.dataset.mxDel!;
     const strip = container.querySelector<HTMLElement>(`.mixer-strip[data-strip-key="${key}"]`);
     const doRemove = () => {
+      const removedLabel = key === 'harmony' || key === 'bass' || key === 'rhythm'
+        ? getTrackDisplayName(state.tracks[key], state)
+        : (() => {
+            const ex = state.extraTracks.find((t) => t.id === key);
+            return ex ? getTrackDisplayName(ex, state) : 'track';
+          })();
       const ok = key === 'harmony' || key === 'bass' || key === 'rhythm'
         ? removeCoreTrack(key)
         : removeExtraTrack(key);
       if (ok) {
         audioEngine.syncAllChannelStrips();
         callbacks.onChange();
-        showToast(key === 'harmony' || key === 'bass' || key === 'rhythm' ? `Removed ${CORE_META[key].label} line.` : 'Removed layer.');
+        showToast(`Removed ${removedLabel}.`);
       }
     };
     if (strip && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -344,9 +455,9 @@ export function updateMixerMeters(): void {
 export function bindMixerAddTrackButton(onChange: () => void): void {
   document.getElementById('btn-mixer-add-track')?.addEventListener('click', () => {
     const added = addExtraTrack('violin');
-    if (!added) { showToast('Maximum of 6 extra layers reached.', true); return; }
+    if (!added) { showToast('Maximum of 6 extra tracks reached.', true); return; }
     audioEngine.syncAllChannelStrips();
     onChange();
-    showToast(`Added "${added.name}" (${added.sub})!`);
+    showToast(`Added ${getTrackDisplayName(added, state)}!`);
   });
 }

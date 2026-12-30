@@ -1,5 +1,6 @@
 import { buildBlueprint } from './blueprints';
 import {
+  DRUM_KITS,
   EXTRA_TRACK_COLORS,
   MAX_BARS,
   MAX_EXTRA_TRACKS,
@@ -87,25 +88,25 @@ export function createInitialState(): AppState {
     chords: [],
     tracks: {
       melody: {
-        role: 'melody', id: 'melody', name: 'MELODY', sub: 'Warm Electric Piano',
+        role: 'melody', id: 'melody', name: '', sub: 'Warm Electric Piano',
         instrumentId: DEFAULT_INSTRUMENT_IDS.melody, color: '#5A9BD4',
         muted: false, solo: false, volume: 0.85, notes: [],
         synth: makeSynthPatch('melody'), mixer: makeDefaultMixer(28), arp: makeDefaultArp(),
       },
       harmony: {
-        role: 'harmony', id: 'harmony', name: 'HARMONY', sub: 'Warm Synth Pad',
+        role: 'harmony', id: 'harmony', name: '', sub: 'Warm Synth Pad',
         instrumentId: DEFAULT_INSTRUMENT_IDS.harmony, color: '#E5A23A',
         muted: false, solo: false, volume: 0.62, notes: [],
         synth: makeSynthPatch('harmony'), mixer: makeDefaultMixer(42), arp: makeDefaultArp(),
       },
       bass: {
-        role: 'bass', id: 'bass', name: 'BASS', sub: 'Classic Synth Bass',
+        role: 'bass', id: 'bass', name: '', sub: 'Classic Synth Bass',
         instrumentId: DEFAULT_INSTRUMENT_IDS.bass, color: '#4FA88B',
         muted: false, solo: false, volume: 0.82, notes: [],
         synth: makeSynthPatch('bass'), mixer: makeDefaultMixer(8), arp: makeDefaultArp(),
       },
       rhythm: {
-        role: 'rhythm', name: 'DRUMS', sub: 'Beat Kit',
+        role: 'rhythm', name: '', sub: 'Drum Kit',
         muted: false, solo: false, volume: 0.85, notes: [],
         mixer: makeDefaultMixer(10),
       },
@@ -167,17 +168,82 @@ export function addCoreTrack(key: CoreRemovableTrackKey, targetState: AppState =
   return true;
 }
 
-export function getAllPitchedTracks(s: AppState = state): PitchedTrack[] {
-  const out: PitchedTrack[] = [s.tracks.melody];
-  if (!isCoreTrackRemoved('harmony', s)) out.push(s.tracks.harmony);
-  if (!isCoreTrackRemoved('bass', s)) out.push(s.tracks.bass);
-  return [...out, ...(s.extraTracks ?? [])];
+function getDefaultTrackOrder(s: AppState): string[] {
+  return ['melody', 'harmony', 'bass', ...(s.extraTracks ?? []).map((t) => getTrackKey(t)), 'rhythm'];
+}
+
+function isDefaultTrackOrder(order: string[] | undefined, s: AppState): boolean {
+  if (!order?.length) return true;
+  const def = getDefaultTrackOrder(s);
+  const defSet = new Set(def);
+  const filtered = order.filter((k) => defSet.has(k));
+  const merged = [...filtered, ...def.filter((k) => !filtered.includes(k))];
+  return merged.length === def.length && merged.every((k, i) => k === def[i]);
+}
+
+function getOrderedTrackKeys(s: AppState): string[] {
+  const def = getDefaultTrackOrder(s);
+  const order = s.trackOrder ?? [];
+  if (!order.length) return def;
+  const defSet = new Set(def);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const k of order) {
+    if (defSet.has(k) && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  for (const k of def) {
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
 }
 
 export function getAllTracks(s: AppState = state): Track[] {
-  const out: Track[] = [...getAllPitchedTracks(s)];
-  if (!isCoreTrackRemoved('rhythm', s)) out.push(s.tracks.rhythm);
+  const byKey = new Map<string, Track>();
+  byKey.set('melody', s.tracks.melody);
+  if (!isCoreTrackRemoved('harmony', s)) byKey.set('harmony', s.tracks.harmony);
+  if (!isCoreTrackRemoved('bass', s)) byKey.set('bass', s.tracks.bass);
+  for (const et of s.extraTracks ?? []) byKey.set(getTrackKey(et), et);
+  if (!isCoreTrackRemoved('rhythm', s)) byKey.set('rhythm', s.tracks.rhythm);
+
+  const out: Track[] = [];
+  for (const k of getOrderedTrackKeys(s)) {
+    const tr = byKey.get(k);
+    if (tr) out.push(tr);
+  }
   return out;
+}
+
+export function getAllPitchedTracks(s: AppState = state): PitchedTrack[] {
+  return getAllTracks(s).filter((t): t is PitchedTrack => t.role !== 'rhythm');
+}
+
+export function moveTrackInOrder(
+  fromKey: string,
+  targetKey: string,
+  position: 'before' | 'after' = 'before',
+  targetState: AppState = state
+): boolean {
+  if (!fromKey || !targetKey || fromKey === targetKey) return false;
+  const current = getOrderedTrackKeys(targetState);
+  const fromIdx = current.indexOf(fromKey);
+  if (fromIdx < 0 || !current.includes(targetKey)) return false;
+
+  const next = [...current];
+  next.splice(fromIdx, 1);
+  const tgtIdx = next.indexOf(targetKey);
+  if (tgtIdx < 0) return false;
+  next.splice(position === 'after' ? tgtIdx + 1 : tgtIdx, 0, fromKey);
+
+  if (next.every((k, i) => k === current[i])) return false;
+  saveSnapshot(targetState);
+  targetState.trackOrder = isDefaultTrackOrder(next, targetState) ? undefined : next;
+  return true;
 }
 
 export function getTrackKey(track: Track): string {
@@ -203,12 +269,43 @@ export function setTrackClef(trackId: string, clef: ClefType, targetState: AppSt
   getPitchedTrackById(trackId, targetState).clef = clef;
 }
 
+const LEGACY_CORE_NAMES = /^(MELODY|HARMONY|BASS|DRUMS)$/i;
+const LEGACY_EXTRA_NAMES = /^LAYER\s+\d+$/i;
+
+function normalizeLoadedTrackName(raw: unknown, legacyPattern: RegExp): string {
+  if (typeof raw !== 'string') return '';
+  const clean = raw.trim().slice(0, 24);
+  if (!clean || legacyPattern.test(clean)) return '';
+  return clean;
+}
+
+export function getTrackInstrumentLabel(track: Track, s: AppState = state): string {
+  if (track.role === 'rhythm') {
+    return DRUM_KITS.find((k) => k.id === s.drumKit)?.label ?? 'Drum Kit';
+  }
+  return getInstrumentById(track.instrumentId, track.role).name;
+}
+
+export function getTrackCustomName(track: Track): string {
+  return (track.name ?? '').trim();
+}
+
+/** Primary display label: optional custom name if set, otherwise the instrument/kit name. */
+export function getTrackDisplayName(track: Track, s: AppState = state): string {
+  return getTrackCustomName(track) || getTrackInstrumentLabel(track, s);
+}
+
+/** Secondary label shown beneath the primary name (only when a custom name overrides the instrument). */
+export function getTrackSubLabel(track: Track, s: AppState = state): string {
+  return getTrackCustomName(track) ? getTrackInstrumentLabel(track, s) : '';
+}
+
 export function renameTrack(trackId: string, name: string, targetState: AppState = state): void {
-  const clean = name.trim().slice(0, 18);
-  if (!clean) return;
-  saveSnapshot(targetState);
+  const clean = name.trim().slice(0, 24);
   const track = trackId === 'rhythm' ? targetState.tracks.rhythm : getPitchedTrackById(trackId, targetState);
-  track.name = clean.toUpperCase();
+  if ((track.name ?? '').trim() === clean) return;
+  saveSnapshot(targetState);
+  track.name = clean;
 }
 
 export function getDrumPadConfig(midi: number, s: AppState = state): DrumPadConfig {
@@ -277,7 +374,7 @@ export function addExtraTrack(instrumentId = 'violin', customName?: string, targ
   const track: PitchedTrack = {
     role: inst.recommendedRoles[0] ?? 'melody',
     id: `extra-${uid()}`,
-    name: (customName ?? `LAYER ${idx + 1}`).toUpperCase(),
+    name: customName ? customName.trim().slice(0, 24) : '',
     sub: inst.name,
     instrumentId: inst.id,
     color: EXTRA_TRACK_COLORS[idx % EXTRA_TRACK_COLORS.length],
@@ -303,6 +400,10 @@ export function removeExtraTrack(trackId: string, targetState: AppState = state)
   if (idx < 0) return false;
   saveSnapshot(targetState);
   targetState.extraTracks.splice(idx, 1);
+  if (Array.isArray(targetState.trackOrder)) {
+    const cleaned = targetState.trackOrder.filter((k) => k !== trackId);
+    targetState.trackOrder = isDefaultTrackOrder(cleaned, targetState) ? undefined : cleaned;
+  }
   if (targetState.soundLabLane === trackId) targetState.soundLabLane = 'melody';
   if (targetState.activePrLane === trackId) targetState.activePrLane = 'melody';
   return true;
@@ -543,6 +644,19 @@ export function serializeState(targetState: AppState = state): string {
       harmony: { ...getTrackArp(targetState.tracks.harmony) },
       bass: { ...getTrackArp(targetState.tracks.bass) },
     },
+    ...(getTrackCustomName(targetState.tracks.melody) ||
+    getTrackCustomName(targetState.tracks.harmony) ||
+    getTrackCustomName(targetState.tracks.bass) ||
+    getTrackCustomName(targetState.tracks.rhythm)
+      ? {
+          trackNames: {
+            ...(getTrackCustomName(targetState.tracks.melody) ? { melody: getTrackCustomName(targetState.tracks.melody) } : {}),
+            ...(getTrackCustomName(targetState.tracks.harmony) ? { harmony: getTrackCustomName(targetState.tracks.harmony) } : {}),
+            ...(getTrackCustomName(targetState.tracks.bass) ? { bass: getTrackCustomName(targetState.tracks.bass) } : {}),
+            ...(getTrackCustomName(targetState.tracks.rhythm) ? { rhythm: getTrackCustomName(targetState.tracks.rhythm) } : {}),
+          },
+        }
+      : {}),
     extraTracks: targetState.extraTracks.map((t) => ({
       ...t,
       notes: t.notes.map((n) => ({ ...n })),
@@ -551,6 +665,9 @@ export function serializeState(targetState: AppState = state): string {
       arp: { ...getTrackArp(t) },
     })),
     removedTracks: getRemovedCoreTracks(targetState),
+    ...(targetState.trackOrder && !isDefaultTrackOrder(targetState.trackOrder, targetState)
+      ? { trackOrder: [...targetState.trackOrder] }
+      : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -604,6 +721,7 @@ export function applySerializedProject(data: SerializedProject, targetState: App
 
   (['melody', 'harmony', 'bass', 'rhythm'] as const).forEach((role) => {
     targetState.tracks[role].notes = data.tracks[role].map((n) => ({ ...n, id: n.id || uid() }));
+    targetState.tracks[role].name = normalizeLoadedTrackName(data.trackNames?.[role], LEGACY_CORE_NAMES);
   });
 
   (['melody', 'harmony', 'bass'] as PitchedRole[]).forEach((role) => {
@@ -625,6 +743,8 @@ export function applySerializedProject(data: SerializedProject, targetState: App
         return {
           ...t,
           id: t.id || `extra-${uid()}`,
+          name: normalizeLoadedTrackName(t.name, LEGACY_EXTRA_NAMES),
+          sub: inst.name,
           color: t.color || EXTRA_TRACK_COLORS[i % EXTRA_TRACK_COLORS.length],
           notes: (t.notes ?? []).map((n) => ({ ...n, id: n.id || uid() })),
           synth: { ...clonePatch(inst.patch), ...(t.synth ? clonePatch(t.synth) : {}) },
@@ -637,6 +757,10 @@ export function applySerializedProject(data: SerializedProject, targetState: App
   targetState.removedTracks = Array.isArray(data.removedTracks)
     ? REMOVABLE_CORE_KEYS.filter((k) => data.removedTracks!.includes(k))
     : [];
+
+  targetState.trackOrder = Array.isArray(data.trackOrder) && !isDefaultTrackOrder(data.trackOrder, targetState)
+    ? data.trackOrder.filter((k): k is string => typeof k === 'string')
+    : undefined;
 
   clampIndicesAfterResize(targetState);
   ensureValidActivePitchedLanes(targetState);
@@ -695,6 +819,7 @@ export function resetToEmptySheet(pushHistory = true, targetState: AppState = st
   targetState.tracks = fresh.tracks;
   targetState.extraTracks = [];
   targetState.removedTracks = [];
+  targetState.trackOrder = undefined;
   targetState.master = fresh.master;
   targetState.drumKit = fresh.drumKit;
   targetState.sidechainDepth = fresh.sidechainDepth;
@@ -706,6 +831,7 @@ export function loadBlueprintIntoState(name: BlueprintName, pushHistory = true, 
   const bp = buildBlueprint(name);
   targetState.activeBlueprint = name;
   targetState.removedTracks = [];
+  targetState.trackOrder = undefined;
   targetState.bpm = bp.bpm;
   targetState.keyMode = bp.keyMode;
   targetState.timeSignature = { ...DEFAULT_TIME_SIG };

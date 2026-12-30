@@ -11,7 +11,7 @@ import {
   isTimeSigChangeBar,
   normalizeTimeSig,
 } from './meter';
-import { getAllTracks, getTotalBars, getTrackMixer } from './state';
+import { getAllTracks, getTotalBars, getTrackDisplayName, getTrackMixer } from './state';
 import { uid } from './theory';
 import type { AppState, ChordEvent, NoteEvent, SerializedProject, TimeSignature } from './types';
 
@@ -87,7 +87,7 @@ export function buildMidiBytes(s: AppState): Uint8Array {
       (s.sections ?? []).forEach((sec) => events.push({ tick: getBarStartTick(sec.bar, s), bytes: encodeMetaText(0x06, sec.name) }));
       (s.textMarks ?? []).forEach((tm) => events.push({ tick: getBarStartTick(tm.bar, s) + Math.round(tm.beat * PPQ), bytes: encodeMetaText(0x01, tm.text) }));
     }
-    events.push({ tick: 0, bytes: encodeMetaText(0x03, track.name) });
+    events.push({ tick: 0, bytes: encodeMetaText(0x03, getTrackDisplayName(track, s)) });
 
     const ch = track.role === 'rhythm' ? 9 : pitchedChannels[pitchedIdx++ % pitchedChannels.length];
     if (track.role !== 'rhythm') {

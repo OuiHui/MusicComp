@@ -19,6 +19,8 @@ import {
   getAllPitchedTracks,
   getPitchedTrackById,
   getTrackArp,
+  getTrackCustomName,
+  getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
   getTrackMixer,
@@ -136,7 +138,7 @@ function renderLaneTabs(onLaneSwitch: () => void): void {
   el.innerHTML = getAllPitchedTracks(state)
     .map((t) => {
       const key = getTrackKey(t);
-      return `<button data-sl-lane="${key}" class="sl-lane-btn hw-btn py-1 px-2.5 text-[12px]${key === state.soundLabLane ? ' active' : ''}">${t.name}</button>`;
+      return `<button data-sl-lane="${key}" class="sl-lane-btn hw-btn py-1 px-2.5 text-[12px]${key === state.soundLabLane ? ' active' : ''}">${getTrackDisplayName(t, state).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</button>`;
     })
     .join('');
   el.querySelectorAll<HTMLButtonElement>('.sl-lane-btn').forEach((b) =>
@@ -248,7 +250,11 @@ function renderMiniPiano(): void {
   const track = getPitchedTrackById(state.soundLabLane), key = getTrackKey(track), inst = getTrackInstrument(key);
   const preferFlats = (SCALES[state.keyMode] ?? SCALES['C Major']).preferFlats;
   const base = getMiniPianoBaseMidi(key);
-  if (rangeEl) rangeEl.textContent = `${track.name} · ${inst.name} (${midiToName(base, preferFlats)}–${midiToName(base + 12, preferFlats)})`;
+  if (rangeEl) {
+    const custom = getTrackCustomName(track);
+    const label = custom ? `${custom} · ${inst.name}` : inst.name;
+    rangeEl.textContent = `${label} (${midiToName(base, preferFlats)}–${midiToName(base + 12, preferFlats)})`;
+  }
 
   el.innerHTML =
     WHITE_KEYS.map((k) => {
@@ -371,7 +377,8 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
       audioEngine.preloadInstrumentSoundfont(inst.id);
       onInstrumentChange();
       audioEngine.auditionNote(key, getTestAuditionMidi(key), 0.55, 0.8);
-      showToast(`${key.toUpperCase()} → ${inst.name} (${formatRangeLabel(inst, true)}).`);
+      const custom = getTrackCustomName(getPitchedTrackById(key));
+      showToast(`${custom ? `${custom} → ` : ''}${inst.name} (${formatRangeLabel(inst, true)}).`);
     });
   }
 
@@ -393,10 +400,10 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
 
   document.getElementById('btn-sl-add-layer')?.addEventListener('click', () => {
     const t = addExtraTrack('fm-dx-ep');
-    if (!t) { showToast('Max 6 extra layers reached.', true); return; }
+    if (!t) { showToast('Max 6 extra tracks reached.', true); return; }
     state.soundLabLane = getTrackKey(t);
     audioEngine.syncAllChannelStrips(); onInstrumentChange();
-    showToast(`Added "${t.name}" (${t.sub})!`);
+    showToast(`Added ${getTrackDisplayName(t, state)}!`);
   });
 
   document.getElementById('btn-sl-random')?.addEventListener('click', () => {
@@ -497,7 +504,7 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
 
   document.getElementById('btn-patch-save')?.addEventListener('click', () => {
     const nameInp = document.getElementById('sl-patch-name') as HTMLInputElement | null, track = getPitchedTrackById(state.soundLabLane);
-    const saved = addUserPatch(nameInp?.value || `${track.name} Patch`, track.synth);
+    const saved = addUserPatch(nameInp?.value || `${getTrackDisplayName(track, state)} Patch`, track.synth);
     if (nameInp) nameInp.value = '';
     renderPatchLibrary(onSynthChange);
     showToast(`Saved "${saved.name}" to User Patch Library!`);

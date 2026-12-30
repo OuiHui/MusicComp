@@ -41,6 +41,7 @@ import {
   getAllPitchedTracks,
   getPitchedTrackById,
   getTotalBars,
+  getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
   saveSnapshot,
@@ -89,7 +90,7 @@ function syncPrLaneButtons(onChange?: () => void): void {
         const active = state.activePrLane === key;
         const c = getTrackColor(t);
         return `<button data-pr-lane="${key}" class="pr-lane-btn hw-btn py-1 px-2.5 text-[12px]${active ? ' active' : ''}">
-          <span class="w-2 h-2 rounded-full" style="background:${c}"></span>${t.name}
+          <span class="w-2 h-2 rounded-full" style="background:${c}"></span>${getTrackDisplayName(t, state).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}
         </button>`;
       })
       .join('');

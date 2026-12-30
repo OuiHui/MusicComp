@@ -18,6 +18,7 @@ import {
   getAllTracks,
   getTotalBars,
   getTrackClef,
+  getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
   splitDurationIntoRestTicks,
@@ -383,7 +384,7 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
   const sysNotes = track.notes.filter((n) => n.startTick >= sys.startTick && n.startTick < sys.endTick);
   if (!sysNotes.length && sysIdx === 0 && !track.notes.length) {
     const midX = SCORE_LEFT + Math.min(360, sys.scoreW / 2);
-    return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click to add ${track.name.toLowerCase()} notes</text>`;
+    return `<text x="${midX}" y="${staffTop + 22}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="#6F7480">Click to add ${getTrackDisplayName(track, state).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')} notes</text>`;
   }
 
   const parts: string[] = [];

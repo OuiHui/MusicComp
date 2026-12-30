@@ -10,7 +10,7 @@ import {
   isKeyChangeBar,
   isTimeSigChangeBar,
 } from '../core/meter';
-import { getAllTracks, getChordsForBar, getTotalBars, getTrackClef, getTrackInstrument, getTrackKey } from '../core/state';
+import { getAllTracks, getChordsForBar, getTotalBars, getTrackClef, getTrackDisplayName, getTrackInstrument, getTrackKey } from '../core/state';
 import { formatChordSymbol, getClefRefStep, getScoreTranspositionOffset, spellMidiForKey } from '../core/theory';
 import type { AppState, NoteEvent } from '../core/types';
 import { accidentalGlyph, drawClef, drawKeySignature, drawKeySignatureChange } from './scoreGlyphs';
@@ -23,7 +23,7 @@ export function openPrintableScore(s: AppState): void {
   const totalBars = getTotalBars(s);
   const barsPerSys = 4;
   const tracks = getAllTracks(s);
-  const pageW = 900, leftMargin = 66, usableW = pageW - leftMargin - 16;
+  const pageW = 900, leftMargin = 98, usableW = pageW - leftMargin - 16;
   const staffH = 32, lineGap = 8, rowStride = 68;
 
   const systems: string[] = [];
@@ -48,7 +48,20 @@ export function openPrintableScore(s: AppState): void {
       const top = 34 + ti * rowStride;
       const clef = getTrackClef(tr);
       const tKey = getTrackKey(tr);
-      p.push(`<text x="6" y="${top + 19}" font-family="Georgia, serif" font-size="8.5" font-weight="bold" fill="#222">${tr.name.slice(0, 10)}</text>`);
+      const escSvg = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const fullLabel = getTrackDisplayName(tr, s);
+      if (fullLabel.length > 13 && fullLabel.includes(' ')) {
+        const words = fullLabel.split(/\s+/);
+        let l1 = '', l2 = '';
+        words.forEach((w) => {
+          if (!l1 || (l1 + ' ' + w).length <= 13) l1 = l1 ? `${l1} ${w}` : w;
+          else l2 = l2 ? `${l2} ${w}` : w;
+        });
+        p.push(`<text x="6" y="${top + 14}" font-family="Georgia, serif" font-size="8" font-weight="bold" fill="#222">${escSvg(l1)}</text>`);
+        p.push(`<text x="6" y="${top + 24}" font-family="Georgia, serif" font-size="8" font-weight="bold" fill="#222">${escSvg(l2.slice(0, 14))}</text>`);
+      } else {
+        p.push(`<text x="6" y="${top + 19}" font-family="Georgia, serif" font-size="8.2" font-weight="bold" fill="#222">${escSvg(fullLabel.slice(0, 14))}</text>`);
+      }
       for (let li = 0; li < 5; li++) p.push(`<line x1="${leftMargin - 36}" y1="${top + li * lineGap}" x2="${pageW - 16}" y2="${top + li * lineGap}" stroke="#333" stroke-width="0.7"/>`);
       p.push(drawClef(clef, leftMargin - 35, top, '#111', 0.88));
       if (clef !== 'perc') p.push(drawKeySignature(getBarKeyMode(sb, s), leftMargin - 16, top, clef, '#111', 4, 6, 11.5));

@@ -93,6 +93,11 @@ import {
   getDrumPadConfig,
   getNextSequentialSlotInBar,
   getPrimaryChordForBar,
+  getTrackCustomName,
+  getTrackDisplayName,
+  getTrackSubLabel,
+  moveTrackInOrder,
+  renameTrack,
   getRemovedCoreTracks,
   getTotalBars,
   getTrackArp,
@@ -166,7 +171,7 @@ import {
   moveMidiByScaleSteps,
   spellMidiForKey,
 } from '../src/core/theory';
-import type { ChordEvent } from '../src/core/types';
+import type { ChordEvent, SerializedProject } from '../src/core/types';
 
 const makeChord = (overrides: Partial<ChordEvent> = {}): ChordEvent => ({
   id: 'c1',
@@ -1856,5 +1861,109 @@ describe('Insert Before Note & Quick Chord Builder', () => {
     ];
     expect(harmonizeSelectedNotes(new Set(['hroot']), 2, s)).toHaveLength(1);
     expect(harmonizeSelectedNotes(new Set(['hroot']), 2, s)).toHaveLength(0);
+  });
+
+  it('uses instrument name as primary track identifier with optional persisted custom name', () => {
+    const s = createInitialState();
+    // All default lines start unnamed and display their instrument / drum kit
+    expect(getTrackCustomName(s.tracks.melody)).toBe('');
+    expect(getTrackDisplayName(s.tracks.melody, s)).toBe('Warm Electric Piano');
+    expect(getTrackDisplayName(s.tracks.harmony, s)).toBe('Warm Synth Pad');
+    expect(getTrackDisplayName(s.tracks.bass, s)).toBe('Classic Synth Bass');
+    expect(getTrackDisplayName(s.tracks.rhythm, s)).toBe('Studio Acoustic');
+    expect(getTrackSubLabel(s.tracks.melody, s)).toBe('');
+
+    // Adding an extra track without a custom name leaves it unnamed (no "LAYER 1")
+    const extra = addExtraTrack('violin', undefined, s)!;
+    expect(extra.name).toBe('');
+    expect(getTrackDisplayName(extra, s)).toBe('Violin');
+
+    // Setting a custom name preserves casing and exposes the instrument as subtitle
+    renameTrack('melody', 'Main Hook', s);
+    renameTrack(getTrackKey(extra), 'Verse Strings', s);
+    expect(getTrackDisplayName(s.tracks.melody, s)).toBe('Main Hook');
+    expect(getTrackSubLabel(s.tracks.melody, s)).toBe('Warm Electric Piano');
+    expect(getTrackDisplayName(extra, s)).toBe('Verse Strings');
+    expect(getTrackSubLabel(extra, s)).toBe('Violin');
+
+    // Serialized JSON round-trips custom names on both core and extra tracks
+    const raw = JSON.parse(serializeState(s)) as SerializedProject;
+    expect(raw.trackNames?.melody).toBe('Main Hook');
+    expect(raw.trackNames?.bass).toBeUndefined();
+    const s2 = createInitialState();
+    applySerializedProject(raw, s2);
+    expect(getTrackDisplayName(s2.tracks.melody, s2)).toBe('Main Hook');
+    expect(getTrackDisplayName(s2.tracks.bass, s2)).toBe('Classic Synth Bass');
+    expect(getTrackDisplayName(s2.extraTracks[0], s2)).toBe('Verse Strings');
+
+    // Legacy auto-generated labels (LAYER N, MELODY, DRUMS, etc.) are cleared on load
+    const legacy = JSON.parse(serializeState(s)) as SerializedProject;
+    legacy.trackNames = { melody: 'MELODY', harmony: 'Keep Me', bass: 'BASS', rhythm: 'DRUMS' };
+    legacy.extraTracks![0].name = 'LAYER 1';
+    const s3 = createInitialState();
+    applySerializedProject(legacy, s3);
+    expect(s3.tracks.melody.name).toBe('');
+    expect(s3.tracks.harmony.name).toBe('Keep Me');
+    expect(s3.tracks.bass.name).toBe('');
+    expect(s3.tracks.rhythm.name).toBe('');
+    expect(s3.extraTracks[0].name).toBe('');
+    expect(getTrackDisplayName(s3.extraTracks[0], s3)).toBe('Violin');
+
+    // Passing blank clears a custom name back to the instrument name
+    renameTrack('melody', '   ', s);
+    expect(s.tracks.melody.name).toBe('');
+    expect(getTrackDisplayName(s.tracks.melody, s)).toBe('Warm Electric Piano');
+    expect(undo(s)).toBe(true);
+    expect(s.tracks.melody.name).toBe('Main Hook');
+
+    // Linter range warning uses the instrument name when unnamed
+    const picc = addExtraTrack('piccolo', undefined, s)!;
+    picc.notes.push({ id: 'p-low', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.8 });
+    const issue = runLinter(s).find((i) => i.type === 'range' && i.trackId === getTrackKey(picc));
+    expect(issue?.title).toContain('Piccolo');
+  });
+
+  it('reorders track rows via moveTrackInOrder and persists custom order cleanly', () => {
+    const s = createInitialState();
+    expect(getAllTracks(s).map((t) => getTrackKey(t))).toEqual(['melody', 'harmony', 'bass', 'rhythm']);
+
+    // Default order is omitted from serialized JSON
+    const initialJson = JSON.parse(serializeState(s)) as SerializedProject;
+    expect(initialJson.trackOrder).toBeUndefined();
+
+    // Move bass before melody, then rhythm after bass
+    expect(moveTrackInOrder('bass', 'melody', 'before', s)).toBe(true);
+    expect(moveTrackInOrder('rhythm', 'bass', 'after', s)).toBe(true);
+    expect(getAllTracks(s).map((t) => getTrackKey(t))).toEqual(['bass', 'rhythm', 'melody', 'harmony']);
+    expect(getAllPitchedTracks(s).map((t) => getTrackKey(t))).toEqual(['bass', 'melody', 'harmony']);
+
+    // Round-trip through JSON
+    const saved = JSON.parse(serializeState(s)) as SerializedProject;
+    expect(saved.trackOrder).toEqual(['bass', 'rhythm', 'melody', 'harmony']);
+    const restored = createInitialState();
+    applySerializedProject(saved, restored);
+    expect(getAllTracks(restored).map((t) => getTrackKey(t))).toEqual(['bass', 'rhythm', 'melody', 'harmony']);
+
+    // Removing and restoring a track preserves its slot
+    removeCoreTrack('rhythm', restored);
+    expect(getAllTracks(restored).map((t) => getTrackKey(t))).toEqual(['bass', 'melody', 'harmony']);
+    addCoreTrack('rhythm', restored);
+    expect(getAllTracks(restored).map((t) => getTrackKey(t))).toEqual(['bass', 'rhythm', 'melody', 'harmony']);
+
+    // Extra tracks integrate cleanly and undo reverts reorder
+    const extra = addExtraTrack('violin', undefined, s)!;
+    const ek = getTrackKey(extra);
+    expect(getAllTracks(s).map((t) => getTrackKey(t))).toEqual(['bass', 'rhythm', 'melody', 'harmony', ek]);
+    expect(moveTrackInOrder(ek, 'bass', 'before', s)).toBe(true);
+    expect(getAllTracks(s).map((t) => getTrackKey(t))[0]).toBe(ek);
+    expect(undo(s)).toBe(true);
+    expect(getAllTracks(s).map((t) => getTrackKey(t))[4]).toBe(ek);
+
+    // Moving back to default clears trackOrder
+    const s2 = createInitialState();
+    moveTrackInOrder('bass', 'melody', 'before', s2);
+    expect(s2.trackOrder).toBeDefined();
+    moveTrackInOrder('bass', 'harmony', 'after', s2);
+    expect(s2.trackOrder).toBeUndefined();
   });
 });

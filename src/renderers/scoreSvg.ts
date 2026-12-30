@@ -29,6 +29,7 @@ import {
   getChordsForBar,
   getNextSequentialSlotInBar,
   getTrackClef,
+  getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
   placeSequentialNoteInBar,
@@ -178,7 +179,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         }
         const durCls = classifyDurationTicks(found.note.durationTicks);
         const durLabel = `${durCls.dotted ? 'Dotted ' : ''}${durCls.triplet ? 'Triplet ' : ''}${durCls.type}`;
-        readout.textContent = `${found.track.name} · ${pitchTxt} · ${durLabel} (${found.note.durationTicks}t) · Bar ${bar + 1}, Beat ${beat}${roleHint}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
+        readout.textContent = `${getTrackDisplayName(found.track, state)} · ${pitchTxt} · ${durLabel} (${found.note.durationTicks}t) · Bar ${bar + 1}, Beat ${beat}${roleHint}${extra ? ` · ${extra}` : ''}${rangeWarn}`;
       }
       return;
     }
@@ -213,7 +214,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - sy) < Math.abs(a.staffY + offsetDelta - sy) ? b : a));
       gx = xForTickInLayout(tick, sys.bars) + 6;
       gy = row.staffY + offsetDelta;
-      label = `Drums · ${row.label} · Bar ${bar + 1}, Beat ${beat}`;
+      label = `${getTrackDisplayName(track, state)} · ${row.label} · Bar ${bar + 1}, Beat ${beat}`;
     } else {
       const bar = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(rawTick, state)));
       const barKey = getBarKeyMode(bar, state);
@@ -222,7 +223,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       if (!slot || !barBg) {
         ghost.setAttribute('opacity', '0');
         if (readout) {
-          readout.textContent = `${track.name} · Bar ${bar + 1} is full (${formatTimeSig(getBarTimeSig(bar, state))}) — delete a note/rest or pick another bar`;
+          readout.textContent = `${getTrackDisplayName(track, state)} · Bar ${bar + 1} is full (${formatTimeSig(getBarTimeSig(bar, state))}) — delete a note/rest or pick another bar`;
         }
         return;
       }
@@ -232,13 +233,13 @@ export function bindScoreInteractions(onChange: () => void): void {
       gx = xForTickInBar(slot.startTick, barBg);
       if (state.entryRest) {
         gy = staffTop + 18;
-        label = `${track.name} · REST · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
+        label = `${getTrackDisplayName(track, state)} · REST · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
       } else {
         const clef = getTrackClef(track);
         const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
         gy = yForPitch(m, staffTop, clef, barKey);
         const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
-        label = `${track.name} · ${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt} · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
+        label = `${getTrackDisplayName(track, state)} · ${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt} · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
       }
     }
     head.setAttribute('cx', String(gx));

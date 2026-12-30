@@ -380,6 +380,7 @@ export interface SongSection {
 export interface PitchedTrack {
   role: PitchedRole;
   id?: string;
+  /** Optional custom line name; empty string uses the instrument name as primary identifier. */
   name: string;
   sub: string;
   instrumentId: string;
@@ -397,6 +398,7 @@ export interface PitchedTrack {
 
 export interface RhythmTrack {
   role: 'rhythm';
+  /** Optional custom line name; empty string uses the active drum kit label as primary identifier. */
   name: string;
   sub: string;
   muted: boolean;
@@ -467,6 +469,7 @@ export interface AppState {
   tracks: TracksMap;
   extraTracks: PitchedTrack[];
   removedTracks: CoreRemovableTrackKey[];
+  trackOrder?: string[];
   history: string[];
   future: string[];
 }
@@ -533,8 +536,15 @@ export interface SerializedProject {
     harmony?: ArpConfig;
     bass?: ArpConfig;
   };
+  trackNames?: {
+    melody?: string;
+    harmony?: string;
+    bass?: string;
+    rhythm?: string;
+  };
   extraTracks?: PitchedTrack[];
   removedTracks?: CoreRemovableTrackKey[];
+  trackOrder?: string[];
 }
 
 export type LinterIssueType = 'mud' | 'clash' | 'flat' | 'parallel' | 'tension' | 'leap' | 'range';

@@ -57,6 +57,7 @@ import {
   getNoteClipboardCount,
   getPitchedTrackById,
   getTotalBars,
+  getTrackDisplayName,
   harmonizeSelectedNotes,
   hasBarClipboard,
   hasNoteClipboard,
@@ -410,14 +411,15 @@ function selectAllActiveNotes(): void {
     ? state.activePrLane
     : 'melody';
   const track = getPitchedTrackById(targetId);
+  const trackLabel = getTrackDisplayName(track, state);
   if (!track.notes.length) {
-    showToast(`No notes in ${track.name} yet.`);
+    showToast(`No notes in ${trackLabel} yet.`);
     return;
   }
   setSelectionSource(existing.length ? getSelectionSource() : state.drawerTab === 'pr' ? 'pr' : 'score');
   setSelection(track.notes.map((n) => n.id));
   renderAll();
-  showToast(`Selected ${track.notes.length} ${track.name} notes.`);
+  showToast(`Selected ${track.notes.length} ${trackLabel} notes.`);
 }
 
 function runSelectionAction(action: string, fine = false): void {

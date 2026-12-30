@@ -1,7 +1,7 @@
 import { PPQ, SCALES } from './constants';
 import { formatRangeLabel, getInstrumentById, getOutOfRangeNotes } from './instruments';
 import { getBarAtTick, getBarDurationTicks, getBarKeyMode, getBarStartTick } from './meter';
-import { getAllPitchedTracks, getTotalBars, getTrackKey } from './state';
+import { getAllPitchedTracks, getTotalBars, getTrackDisplayName, getTrackKey } from './state';
 import { isPitchInKey } from './theory';
 import type { AppState, LinterIssue } from './types';
 
@@ -139,7 +139,7 @@ export function runLinter(s: AppState): LinterIssue[] {
     if (out.length > 0) {
       const firstBar = getBarAtTick(Math.min(...out.map((n) => n.startTick)), s);
       const rangeStr = formatRangeLabel(inst, preferFlats);
-      const label = track.name.charAt(0) + track.name.slice(1).toLowerCase();
+      const label = getTrackDisplayName(track, s);
       issues.push({
         type: 'range',
         severity: 'warn',

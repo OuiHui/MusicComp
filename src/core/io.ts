@@ -44,7 +44,9 @@ export function assignImportedTracks(
       extraTracks.push({
         role: 'melody',
         id: `extra-${uid()}`,
-        name: tr.name.toUpperCase().slice(0, 14),
+        name: /^(track\s*\d+|layer\s*\d+|melody|harmony|bass|drums)$/i.test(tr.name.trim())
+          ? ''
+          : tr.name.trim().slice(0, 24),
         sub: subLabel,
         instrumentId: DEFAULT_INSTRUMENT_IDS.melody,
         clef: tr.clef,

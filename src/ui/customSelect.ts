@@ -10,6 +10,11 @@ interface SelectContext {
   trigger: HTMLButtonElement;
   labelEl: HTMLSpanElement;
   menu: HTMLDivElement | null;
+  searchInput: HTMLInputElement | null;
+  searchClearBtn: HTMLButtonElement | null;
+  searchQuery: string;
+  listId: string;
+  menuWidthPx: number | null;
   closeTimer: number | null;
   optionButtons: HTMLButtonElement[];
   activeIndex: number;
@@ -29,17 +34,57 @@ const LAYOUT_CLASS_PATTERNS = [
   /^row-span-/,
 ];
 
-const SELECT_VALUE_DESC = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
-const SELECT_INDEX_DESC = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex');
+const SELECT_VALUE_DESC =
+  typeof HTMLSelectElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')
+    : undefined;
+const SELECT_INDEX_DESC =
+  typeof HTMLSelectElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex')
+    : undefined;
 
 const enhancedSelects = new WeakMap<HTMLSelectElement, SelectContext>();
 let openContext: SelectContext | null = null;
 let typeaheadBuffer = '';
 let typeaheadTimer: number | null = null;
+let menuIdCounter = 0;
 let initialized = false;
 
 const CHEVRON_SVG = `<svg class="cs-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 6.25L8 10l3.75-3.75" /></svg>`;
 const CHECK_SVG = `<svg class="cs-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.75" /></svg>`;
+const SEARCH_SVG = `<svg class="cs-search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L13.75 13.75" /></svg>`;
+
+function isSearchableSelect(select: HTMLSelectElement): boolean {
+  return select.dataset.csSearch === 'true';
+}
+
+export function matchesOptionQuery(optionText: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return optionText.toLowerCase().includes(q);
+}
+
+function appendHighlightedText(el: HTMLElement, text: string, query: string): void {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    el.textContent = text;
+    return;
+  }
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf(q);
+  if (idx < 0) {
+    el.textContent = text;
+    return;
+  }
+  if (idx > 0) el.appendChild(document.createTextNode(text.slice(0, idx)));
+  const mark = document.createElement('mark');
+  mark.className = 'cs-match';
+  mark.textContent = text.slice(idx, idx + q.length);
+  el.appendChild(mark);
+  if (idx + q.length < text.length) {
+    el.appendChild(document.createTextNode(text.slice(idx + q.length)));
+  }
+}
 
 function isLayoutClass(cls: string): boolean {
   return LAYOUT_CLASS_PATTERNS.some((re) => re.test(cls));
@@ -100,21 +145,27 @@ function syncContext(ctx: SelectContext): void {
 
   if (ctx.isOpen && ctx.menu) {
     renderMenuItems(ctx);
-    positionMenu(ctx);
+    positionMenu(ctx, true);
   }
 }
 
 function setActiveOption(ctx: SelectContext, idx: number, scrollIntoView = true): void {
   const { optionButtons } = ctx;
-  if (!optionButtons.length) {
+  if (!optionButtons.length || idx < 0) {
+    optionButtons.forEach((btn) => btn.classList.remove('is-active'));
     ctx.activeIndex = -1;
+    ctx.searchInput?.removeAttribute('aria-activedescendant');
     return;
   }
   const clamped = ((idx % optionButtons.length) + optionButtons.length) % optionButtons.length;
   optionButtons.forEach((btn, i) => btn.classList.toggle('is-active', i === clamped));
   ctx.activeIndex = clamped;
+  const activeBtn = optionButtons[clamped];
+  if (ctx.searchInput && activeBtn?.id) {
+    ctx.searchInput.setAttribute('aria-activedescendant', activeBtn.id);
+  }
   if (scrollIntoView) {
-    optionButtons[clamped]?.scrollIntoView({ block: 'nearest' });
+    activeBtn?.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -144,11 +195,20 @@ function renderMenuItems(ctx: SelectContext): void {
   ctx.optionButtons = [];
 
   const curVal = ctx.select.value;
+  const query = ctx.searchQuery;
+  const isFiltering = query.trim().length > 0;
   let selectedBtnIdx = -1;
 
+  if (ctx.searchClearBtn) {
+    ctx.searchClearBtn.classList.toggle('hidden', query.length === 0);
+  }
+
   const appendOptionButton = (opt: HTMLOptionElement, indented: boolean) => {
+    const labelText = opt.textContent?.trim() ?? '';
+    const btnIdx = ctx.optionButtons.length;
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.id = `${ctx.listId}-opt-${btnIdx}`;
     btn.className = `cs-option${indented ? ' is-grouped' : ''}${opt.value === curVal ? ' is-selected' : ''}`;
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', String(opt.value === curVal));
@@ -157,7 +217,7 @@ function renderMenuItems(ctx: SelectContext): void {
 
     const textSpan = document.createElement('span');
     textSpan.className = 'cs-option-label';
-    textSpan.textContent = opt.textContent?.trim() ?? '';
+    appendHighlightedText(textSpan, labelText, query);
     btn.appendChild(textSpan);
 
     if (opt.value === curVal) {
@@ -165,10 +225,9 @@ function renderMenuItems(ctx: SelectContext): void {
       checkWrap.className = 'cs-option-check';
       checkWrap.innerHTML = CHECK_SVG;
       btn.appendChild(checkWrap);
-      selectedBtnIdx = ctx.optionButtons.length;
+      selectedBtnIdx = btnIdx;
     }
 
-    const btnIdx = ctx.optionButtons.length;
     btn.addEventListener('mouseenter', () => {
       if (!btn.disabled) setActiveOption(ctx, btnIdx, false);
     });
@@ -186,21 +245,38 @@ function renderMenuItems(ctx: SelectContext): void {
   Array.from(ctx.select.children).forEach((child) => {
     if (child.tagName === 'OPTGROUP') {
       const grp = child as HTMLOptGroupElement;
+      const matchingOpts = Array.from(grp.children).filter(
+        (opt): opt is HTMLOptionElement =>
+          opt.tagName === 'OPTION' && matchesOptionQuery(opt.textContent?.trim() ?? '', query)
+      );
+      if (!matchingOpts.length) return;
       const lbl = document.createElement('div');
       lbl.className = `cs-group-label${hasGroupBefore ? ' has-divider' : ''}`;
       lbl.textContent = grp.label;
       list.appendChild(lbl);
       hasGroupBefore = true;
-      Array.from(grp.children).forEach((opt) => {
-        if (opt.tagName === 'OPTION') appendOptionButton(opt as HTMLOptionElement, true);
-      });
+      matchingOpts.forEach((opt) => appendOptionButton(opt, true));
     } else if (child.tagName === 'OPTION') {
-      appendOptionButton(child as HTMLOptionElement, false);
+      const opt = child as HTMLOptionElement;
+      if (!matchesOptionQuery(opt.textContent?.trim() ?? '', query)) return;
+      appendOptionButton(opt, false);
       hasGroupBefore = true;
     }
   });
 
-  if (selectedBtnIdx >= 0) {
+  if (!ctx.optionButtons.length) {
+    const empty = document.createElement('div');
+    empty.className = 'cs-empty';
+    empty.textContent = ctx.select.dataset.csEmpty || 'No matches';
+    list.appendChild(empty);
+    setActiveOption(ctx, -1, false);
+    return;
+  }
+
+  if (isFiltering) {
+    const first = findEnabledIndex(ctx.optionButtons, 0, 1);
+    setActiveOption(ctx, first, true);
+  } else if (selectedBtnIdx >= 0) {
     setActiveOption(ctx, selectedBtnIdx, false);
   } else {
     const first = findEnabledIndex(ctx.optionButtons, 0, 1);
@@ -208,7 +284,7 @@ function renderMenuItems(ctx: SelectContext): void {
   }
 }
 
-function positionMenu(ctx: SelectContext): void {
+function positionMenu(ctx: SelectContext, preservePlacement = false): void {
   const { trigger, menu } = ctx;
   if (!menu) return;
   const list = menu.querySelector('.cs-menu-list') as HTMLDivElement;
@@ -219,20 +295,25 @@ function positionMenu(ctx: SelectContext): void {
   const gap = 5;
   const margin = 8;
 
-  const minW = Math.max(rect.width, 108);
+  const searchable = isSearchableSelect(ctx.select);
+  const searchHeaderH = ctx.searchInput ? 40 : 0;
+  const baseMinW = Math.max(rect.width, searchable ? 220 : 108);
+  const minW = preservePlacement && ctx.menuWidthPx !== null ? Math.max(baseMinW, ctx.menuWidthPx) : baseMinW;
   const maxW = Math.min(vw - margin * 2, Math.max(rect.width + 120, 320));
   menu.style.minWidth = `${Math.round(minW)}px`;
   menu.style.maxWidth = `${Math.round(maxW)}px`;
   list.style.maxHeight = '290px';
 
   // Measure unscaled natural dimensions
-  const naturalHeight = Math.min(menu.scrollHeight, 300);
+  const naturalHeight = Math.min(menu.scrollHeight, 300 + searchHeaderH);
   const spaceBelow = Math.max(0, vh - rect.bottom - margin);
   const spaceAbove = Math.max(0, rect.top - margin);
-  const placeTop = spaceBelow < Math.min(naturalHeight, 185) && spaceAbove > spaceBelow;
+  const placeTop = preservePlacement && menu.dataset.placement
+    ? menu.dataset.placement === 'top'
+    : spaceBelow < Math.min(naturalHeight, 185 + searchHeaderH) && spaceAbove > spaceBelow;
 
-  const availableH = Math.max(100, (placeTop ? spaceAbove : spaceBelow) - gap);
-  list.style.maxHeight = `${Math.min(290, Math.floor(availableH))}px`;
+  const availableH = Math.max(100 + searchHeaderH, (placeTop ? spaceAbove : spaceBelow) - gap);
+  list.style.maxHeight = `${Math.min(290, Math.floor(availableH - searchHeaderH))}px`;
 
   const finalH = menu.offsetHeight;
   const finalW = menu.offsetWidth;
@@ -244,7 +325,61 @@ function positionMenu(ctx: SelectContext): void {
   menu.style.top = `${Math.round(top)}px`;
 }
 
-function openSelect(ctx: SelectContext): void {
+function buildSearchHeader(ctx: SelectContext): { wrap: HTMLDivElement; input: HTMLInputElement; clearBtn: HTMLButtonElement } {
+  const wrap = document.createElement('div');
+  wrap.className = 'cs-search-wrap';
+  wrap.innerHTML = SEARCH_SVG;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'cs-search-input';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', ctx.listId);
+  input.setAttribute('aria-label', ctx.select.dataset.csSearchPlaceholder || 'Search options');
+  input.placeholder = ctx.select.dataset.csSearchPlaceholder || 'Search…';
+
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'cs-search-clear hidden';
+  clearBtn.tabIndex = -1;
+  clearBtn.setAttribute('aria-label', 'Clear search');
+  clearBtn.textContent = '×';
+
+  wrap.appendChild(input);
+  wrap.appendChild(clearBtn);
+
+  input.addEventListener('input', () => {
+    ctx.searchQuery = input.value;
+    renderMenuItems(ctx);
+    positionMenu(ctx, true);
+  });
+
+  clearBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  clearBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = '';
+    ctx.searchQuery = '';
+    renderMenuItems(ctx);
+    positionMenu(ctx, true);
+    input.focus({ preventScroll: true });
+  });
+
+  wrap.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+
+  return { wrap, input, clearBtn };
+}
+
+function openSelect(ctx: SelectContext, initialQuery = ''): void {
   if (ctx.select.disabled || !ctx.select.isConnected || ctx.wrap.classList.contains('hidden')) return;
 
   if (openContext && openContext !== ctx) {
@@ -264,15 +399,33 @@ function openSelect(ctx: SelectContext): void {
     menu.setAttribute('role', 'listbox');
     const list = document.createElement('div');
     list.className = 'cs-menu-list';
+    list.id = ctx.listId;
+    if (isSearchableSelect(ctx.select)) {
+      const search = buildSearchHeader(ctx);
+      ctx.searchInput = search.input;
+      ctx.searchClearBtn = search.clearBtn;
+      menu.appendChild(search.wrap);
+    }
     menu.appendChild(list);
     ctx.menu = menu;
+  }
+
+  ctx.menuWidthPx = null;
+  if (ctx.searchInput) {
+    ctx.searchQuery = initialQuery;
+    ctx.searchInput.value = initialQuery;
+    ctx.searchInput.placeholder = ctx.select.dataset.csSearchPlaceholder || 'Search…';
+    ctx.searchInput.setAttribute('aria-expanded', 'true');
+  } else {
+    ctx.searchQuery = '';
   }
 
   menu.classList.remove('is-open');
   if (!menu.isConnected) document.body.appendChild(menu);
 
   renderMenuItems(ctx);
-  positionMenu(ctx);
+  positionMenu(ctx, false);
+  ctx.menuWidthPx = Math.round(menu.offsetWidth);
 
   // Commit initial closed transform/opacity before transitioning open
   void menu.offsetWidth;
@@ -283,14 +436,30 @@ function openSelect(ctx: SelectContext): void {
   ctx.trigger.setAttribute('aria-expanded', 'true');
   menu.classList.add('is-open');
 
-  const selectedBtn = menu.querySelector('.cs-option.is-selected') as HTMLElement | null;
-  selectedBtn?.scrollIntoView({ block: 'nearest' });
+  if (ctx.searchInput) {
+    ctx.searchInput.focus({ preventScroll: true });
+    const end = ctx.searchInput.value.length;
+    ctx.searchInput.setSelectionRange(end, end);
+    const activeBtn = ctx.optionButtons[ctx.activeIndex];
+    activeBtn?.scrollIntoView({ block: 'nearest' });
+  } else {
+    const selectedBtn = menu.querySelector('.cs-option.is-selected') as HTMLElement | null;
+    selectedBtn?.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 export function closeSelect(ctx: SelectContext, restoreFocus = false): void {
   if (!ctx.isOpen && !ctx.menu?.isConnected) return;
 
   ctx.isOpen = false;
+  ctx.searchQuery = '';
+  ctx.menuWidthPx = null;
+  if (ctx.searchInput) {
+    ctx.searchInput.value = '';
+    ctx.searchInput.setAttribute('aria-expanded', 'false');
+    ctx.searchInput.removeAttribute('aria-activedescendant');
+  }
+  ctx.searchClearBtn?.classList.add('hidden');
   ctx.wrap.classList.remove('is-open');
   ctx.trigger.setAttribute('aria-expanded', 'false');
   if (openContext === ctx) openContext = null;
@@ -375,6 +544,11 @@ function enhanceSelect(select: HTMLSelectElement): void {
     trigger,
     labelEl,
     menu: null,
+    searchInput: null,
+    searchClearBtn: null,
+    searchQuery: '',
+    listId: `cs-list-${++menuIdCounter}`,
+    menuWidthPx: null,
     closeTimer: null,
     optionButtons: [],
     activeIndex: -1,
@@ -433,8 +607,14 @@ function enhanceSelect(select: HTMLSelectElement): void {
       e.stopPropagation();
       openSelect(ctx);
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.stopPropagation();
-      handleTypeahead(ctx, e.key);
+      if (isSearchableSelect(ctx.select)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openSelect(ctx, e.key);
+      } else {
+        e.stopPropagation();
+        handleTypeahead(ctx, e.key);
+      }
     }
   });
 
@@ -496,6 +676,7 @@ export function initCustomSelects(): void {
     (e) => {
       if (!openContext) return;
       const ctx = openContext;
+      const searchFocused = Boolean(ctx.searchInput && document.activeElement === ctx.searchInput);
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -517,23 +698,47 @@ export function initCustomSelects(): void {
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        const prev = findEnabledIndex(ctx.optionButtons, ctx.activeIndex - 1, -1);
+        const start = ctx.activeIndex < 0 ? ctx.optionButtons.length - 1 : ctx.activeIndex - 1;
+        const prev = findEnabledIndex(ctx.optionButtons, start, -1);
         setActiveOption(ctx, prev, true);
         return;
       }
       if (e.key === 'Home') {
+        if (searchFocused) {
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         setActiveOption(ctx, findEnabledIndex(ctx.optionButtons, 0, 1), true);
         return;
       }
       if (e.key === 'End') {
+        if (searchFocused) {
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         setActiveOption(ctx, findEnabledIndex(ctx.optionButtons, ctx.optionButtons.length - 1, -1), true);
         return;
       }
-      if (e.key === 'Enter' || e.key === ' ') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const btn = ctx.optionButtons[ctx.activeIndex];
+        if (btn && !btn.disabled && btn.dataset.value !== undefined) {
+          commitOption(ctx, btn.dataset.value);
+        } else if (!ctx.searchQuery.trim()) {
+          closeSelect(ctx, true);
+        }
+        return;
+      }
+      if (e.key === ' ') {
+        if (searchFocused) {
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         const btn = ctx.optionButtons[ctx.activeIndex];
@@ -544,9 +749,23 @@ export function initCustomSelects(): void {
         }
         return;
       }
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (searchFocused) {
         e.stopPropagation();
-        handleTypeahead(ctx, e.key);
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (ctx.searchInput) {
+          e.preventDefault();
+          e.stopPropagation();
+          ctx.searchInput.focus({ preventScroll: true });
+          ctx.searchInput.value += e.key;
+          ctx.searchQuery = ctx.searchInput.value;
+          renderMenuItems(ctx);
+          positionMenu(ctx, true);
+        } else {
+          e.stopPropagation();
+          handleTypeahead(ctx, e.key);
+        }
       }
     },
     true

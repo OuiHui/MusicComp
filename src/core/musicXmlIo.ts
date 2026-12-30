@@ -13,7 +13,7 @@ import {
   isTimeSigChangeBar,
   normalizeTimeSig,
 } from './meter';
-import { getAllTracks, getChordsForBar, getTotalBars, getTrackClef } from './state';
+import { getAllTracks, getChordsForBar, getTotalBars, getTrackClef, getTrackDisplayName } from './state';
 import { spellMidiForKey, uid } from './theory';
 import type { AppState, ChordEvent, ChordQuality, ClefType, DynamicLevel, NoteEvent, SerializedProject, TimeSignature } from './types';
 
@@ -66,7 +66,7 @@ export function buildMusicXml(s: AppState): string {
 
   tracks.forEach((tr, i) => {
     lines.push(`    <score-part id="P${i + 1}">`);
-    lines.push(`      <part-name>${xmlEsc(tr.name)}</part-name>`);
+    lines.push(`      <part-name>${xmlEsc(getTrackDisplayName(tr, s))}</part-name>`);
     if (tr.role !== 'rhythm') {
       const inst = getInstrumentById(tr.instrumentId, tr.role);
       lines.push(`      <midi-instrument id="P${i + 1}-I1"><midi-program>${inst.gmProgram + 1}</midi-program></midi-instrument>`);
