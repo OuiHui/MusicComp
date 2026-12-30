@@ -53,6 +53,7 @@ import {
   duplicateBarRangeAt,
   duplicateNotes,
   generateBar4Fill,
+  getAdjacentNoteId,
   getLastClipboardKind,
   getNoteClipboardCount,
   getPitchedTrackById,
@@ -63,6 +64,7 @@ import {
   hasNoteClipboard,
   humanizeTrackNotes,
   insertBarAt,
+  insertEventAfterNote,
   insertEventBeforeNote,
   legatoTrackNotes,
   loadBlueprintIntoState,
@@ -427,41 +429,52 @@ function runSelectionAction(action: string, fine = false): void {
   if (!selectedNoteIds.size) return;
   if (action === 'clear') { clearSelection(); renderAll(); return; }
   const isPr = getSelectionSource() === 'pr';
-  if (action === 'rest-before' || action === 'note-before') {
+  if (action === 'rest-before' || action === 'note-before' || action === 'rest-after' || action === 'note-after') {
     if (isPr) {
-      showToast('In Piano Roll, drag notes right or click an empty beat before the note.');
+      showToast('In Piano Roll, drag notes right or click an empty beat directly.');
       return;
     }
+    const isAfter = action === 'rest-after' || action === 'note-after';
+    const isRest = action === 'rest-before' || action === 'rest-after';
     const selList = getSelectedNotes().filter((x) => x.role !== 'rhythm').sort((a, b) => a.note.startTick - b.note.startTick);
     if (!selList.length) {
-      showToast('Select a pitched note to insert before.', true);
+      showToast(`Select a pitched note or rest to insert ${isAfter ? 'after' : 'before'}.`, true);
       return;
     }
-    const anchor = selList[0];
-    const isRest = action === 'rest-before';
+    const anchor = isAfter ? selList[selList.length - 1] : selList[0];
     const dur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
-    const res = insertEventBeforeNote(anchor.note.id, {
+    const fn = isAfter ? insertEventAfterNote : insertEventBeforeNote;
+    const res = fn(anchor.note.id, {
       isRest,
       durationTicks: dur,
       pitchMidi: anchor.note.pitchMidi,
       tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+      overflow: 'fit',
     });
     if (res.overflowedBar !== null) {
-      showToast(`Not enough room in Bar ${res.overflowedBar} to insert before — shorten or delete a note first.`, true);
+      showToast(`Not enough room in Bar ${res.overflowedBar} to insert ${isAfter ? 'after' : 'before'} — shorten or delete a note first.`, true);
       return;
     }
     if (res.note) {
-      if (!isRest) {
-        setSelectionSource('score');
-        setSelection([res.note.id]);
-        if (res.track) {
-          audioEngine.ensureInit();
-          audioEngine.triggerTrackNote(res.track, res.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.3, 0.8);
-        }
+      setSelectionSource('score');
+      setSelection([res.note.id]);
+      if (!isRest && res.track) {
+        audioEngine.ensureInit();
+        audioEngine.triggerTrackNote(res.track, res.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.3, 0.8);
       }
       markGuideStep('edit');
       renderAll();
-      showToast(isRest ? `Inserted rest before note${res.fitted ? ' (fitted to bar)' : ''}.` : `Inserted note before — use ↑/↓ to change pitch.`);
+      const posTxt = isAfter ? 'after' : 'before';
+      const noteTxt = res.trimmed
+        ? ' (trimmed bar end — Undo to revert)'
+        : res.fitted
+        ? ' (fitted to bar)'
+        : '';
+      showToast(
+        isRest
+          ? `Inserted rest ${posTxt}${noteTxt} — press 1–6 to resize.`
+          : `Inserted note ${posTxt}${noteTxt} — use ↑/↓ for pitch, 1–6 for length.`
+      );
     }
     return;
   }
@@ -535,12 +548,24 @@ function runSelectionAction(action: string, fine = false): void {
     if (first) audioEngine.auditionNote(first.trackId, first.note.pitchMidi, 0.24, 0.78);
   } else if (action === 'left' || action === 'right') {
     if (!isPr) {
-      const drumIds = new Set(getSelectedNotes().filter((i) => i.role === 'rhythm').map((i) => i.note.id));
-      const hasPitched = getSelectedNotes().some((i) => i.role !== 'rhythm');
+      const selItems = getSelectedNotes();
+      const drumIds = new Set(selItems.filter((i) => i.role === 'rhythm').map((i) => i.note.id));
+      const pitchedItems = selItems.filter((i) => i.role !== 'rhythm').sort((a, b) => a.note.startTick - b.note.startTick);
       if (drumIds.size) moveSelectedNotes(drumIds, { deltaTicks: (action === 'left' ? -1 : 1) * (fine ? 60 : 240) });
-      if (hasPitched) {
-        showToast('Timing is locked in score view — double-click a rest to close gaps, press R for rests, or use Piano Roll.');
-        if (!drumIds.size) return;
+      if (pitchedItems.length && !drumIds.size) {
+        const dir: -1 | 1 = action === 'left' ? -1 : 1;
+        const anchor = dir < 0 ? pitchedItems[0] : pitchedItems[pitchedItems.length - 1];
+        const adj = getAdjacentNoteId(anchor.note.id, dir);
+        if (adj) {
+          setSelectionSource('score');
+          setSelection([adj.noteId]);
+          if (!adj.note.isRest) {
+            audioEngine.ensureInit();
+            audioEngine.triggerTrackNote(adj.track, adj.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.22, 0.78);
+          }
+          renderAll();
+        }
+        return;
       }
     } else {
       moveSelectedNotes(selectedNoteIds, { deltaTicks: (action === 'left' ? -1 : 1) * (fine ? 60 : 240) });
@@ -818,15 +843,24 @@ function bindGlobalControls(): void {
     renderAll();
   });
 
-  // Clicking off the selected bar (empty score area, info strip, padding, margins) deselects bars
-  document.getElementById('stage-score')?.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !getSelectedBarRange()) return;
-    const t = e.target as HTMLElement;
-    if (t.closest('.sec-bar-cell, .chord-cell, .score-system-svg, #bar-selection-bar, #sig-changes-strip, button, input, select, label, .cs-wrap, .cs-menu, .bar-ctx-menu')) {
+  // Clicking anywhere off interactive controls/selections deselects both bars and notes
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (!getSelectedBarRange() && selectedNoteIds.size === 0) return;
+    const t = e.target as HTMLElement | null;
+    if (!t) return;
+    if (
+      t.closest(
+        '.sec-bar-cell, .chord-cell, .score-system-svg, #bar-selection-bar, #selection-bar, #note-inspector-panel, #sig-changes-strip, .tb-row, header, #panel-pr, #panel-grid, #pr-selection-controls, button, input, select, textarea, label, a, [role="button"], .cs-wrap, .cs-menu, .bar-ctx-menu, .modal-card, .dropdown-menu'
+      )
+    ) {
       return;
     }
-    clearSelectedBarRange();
-    renderAll();
+    const hadNotes = selectedNoteIds.size > 0;
+    const hadBars = Boolean(getSelectedBarRange());
+    if (hadNotes) clearSelection();
+    if (hadBars) clearSelectedBarRange();
+    if (hadNotes || hadBars) renderAll();
   });
 
   // Re-wrap score systems cleanly when the viewport / sidebar resizes
@@ -859,7 +893,9 @@ function bindGlobalControls(): void {
   document.getElementById('btn-select-all')?.addEventListener('click', selectAllActiveNotes);
   document.getElementById('btn-paste-notes')?.addEventListener('click', pasteCopiedNotes);
   document.getElementById('btn-insp-rest-before')?.addEventListener('click', () => runSelectionAction('rest-before'));
+  document.getElementById('btn-insp-rest-after')?.addEventListener('click', () => runSelectionAction('rest-after'));
   document.getElementById('btn-insp-note-before')?.addEventListener('click', () => runSelectionAction('note-before'));
+  document.getElementById('btn-insp-note-after')?.addEventListener('click', () => runSelectionAction('note-after'));
   document.querySelectorAll<HTMLButtonElement>('.sel-act-btn').forEach((btn) =>
     btn.addEventListener('click', (e) => { if (btn.dataset.selAct) runSelectionAction(btn.dataset.selAct, e.shiftKey || e.ctrlKey || e.metaKey); })
   );
@@ -1234,6 +1270,12 @@ function bindGlobalControls(): void {
       return;
     }
 
+    // Alt+N / Alt+R: insert note or rest after selected note on score
+    if (!mod && e.altKey && state.mode !== 'soundlab' && selectedNoteIds.size > 0) {
+      if (e.code === 'KeyN') { e.preventDefault(); runSelectionAction('note-after'); return; }
+      if (e.code === 'KeyR') { e.preventDefault(); runSelectionAction('rest-after'); return; }
+    }
+
     // Notation shortcuts when not in Sound Lab
     if (!mod && !e.altKey && state.mode !== 'soundlab') {
       const durMap: Record<string, number> = { '1': 1920, '2': 960, '3': 480, '4': 240, '5': 120, '6': 60 };
@@ -1255,17 +1297,21 @@ function bindGlobalControls(): void {
         else state.entryAccidental = 'b';
         renderAll(); return;
       }
+      if (e.shiftKey && e.key.toLowerCase() === 'n' && selectedNoteIds.size > 0) {
+        e.preventDefault();
+        runSelectionAction('note-before'); return;
+      }
+      if (e.shiftKey && e.key.toLowerCase() === 'r' && selectedNoteIds.size > 0) {
+        e.preventDefault();
+        runSelectionAction('rest-before'); return;
+      }
       if (e.key.toLowerCase() === 'n') {
         if (selectedNoteIds.size > 0) setNoteAccidental(selectedNoteIds, 'n');
         else state.entryAccidental = 'n';
         renderAll(); return;
       }
       if (e.key.toLowerCase() === 'r') {
-        if (e.shiftKey && selectedNoteIds.size > 0) { runSelectionAction('rest-before'); return; }
         state.entryRest = !state.entryRest; syncEntryToolbarUI(); return;
-      }
-      if (e.shiftKey && e.key.toLowerCase() === 'n' && selectedNoteIds.size > 0) {
-        runSelectionAction('note-before'); return;
       }
       if (e.key.toLowerCase() === 'e' && selectedNoteIds.size > 0) {
         toggleEnharmonicSpelling(selectedNoteIds);

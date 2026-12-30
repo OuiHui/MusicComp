@@ -1123,11 +1123,33 @@ export function setNoteVoice(ids: Set<string>, voice: 1 | 2, targetState: AppSta
   }, targetState);
 }
 
-export function insertEventBeforeNote(
+export interface InsertEventOptions {
+  isRest: boolean;
+  durationTicks: number;
+  pitchMidi?: number;
+  velocity?: number;
+  accidental?: AccidentalType;
+  preferredSpelling?: 'sharp' | 'flat';
+  articulations?: ArticulationType[];
+  tuplet?: { actual: number; normal: number } | null;
+  overflow?: 'revert' | 'fit';
+}
+
+export interface InsertEventResult {
+  note: NoteEvent | null;
+  overflowedBar: number | null;
+  fitted: boolean;
+  trimmed: boolean;
+  track: Track | null;
+}
+
+function insertEventRelativeToNote(
   noteId: string,
-  opts: { isRest: boolean; durationTicks: number; pitchMidi?: number; velocity?: number; tuplet?: { actual: number; normal: number } | null },
+  side: 'before' | 'after',
+  opts: InsertEventOptions,
   targetState: AppState = state
-): { note: NoteEvent | null; overflowedBar: number | null; fitted: boolean; track: Track | null } {
+): InsertEventResult {
+  const overflowMode = opts.overflow ?? 'revert';
   for (const track of getAllPitchedTracks(targetState)) {
     const anchor = track.notes.find((n) => n.id === noteId);
     if (!anchor) continue;
@@ -1151,32 +1173,48 @@ export function insertEventBeforeNote(
     const requestedDur = Math.max(20, Math.round(opts.durationTicks));
     const placedDur = Math.min(requestedDur, barDur);
     const fitted = placedDur < requestedDur;
-    const insertTick = anchor.startTick;
+
+    let insertTick = anchor.startTick;
+    if (side === 'after') {
+      const siblingEnd = bvNotes
+        .filter((n) => n.startTick === anchor.startTick)
+        .reduce((maxE, n) => Math.max(maxE, n.startTick + n.durationTicks), anchor.startTick + anchor.durationTicks);
+      insertTick = siblingEnd;
+    }
 
     saveSnapshot(targetState);
     const isRest = Boolean(opts.isRest);
     const newNote: NoteEvent = {
       id: uid(),
       pitchMidi: isRest ? 60 : (opts.pitchMidi ?? anchor.pitchMidi),
-      startTick: insertTick,
+      startTick: Math.min(insertTick, Math.max(barStart, barEnd - placedDur)),
       durationTicks: placedDur,
       velocity: isRest ? 0 : (opts.velocity ?? Math.max(0.5, anchor.velocity || 0.85)),
       ...(isRest ? { isRest: true } : {}),
+      ...(!isRest && opts.accidental && opts.accidental !== 'auto' ? { accidental: opts.accidental } : {}),
+      ...(!isRest && opts.preferredSpelling ? { preferredSpelling: opts.preferredSpelling } : {}),
+      ...(!isRest && opts.articulations?.length ? { articulations: [...opts.articulations] } : {}),
       tuplet: opts.tuplet && !fitted ? { ...opts.tuplet } : null,
       voice,
     };
 
-    // Shift the anchor (and its chord siblings) and every later event right
+    // Shift events at or after insertTick right (when inserting after a note right at barEnd,
+    // keep newNote right after anchor so trimming step shortens the trailing end cleanly).
+    const shiftFrom = side === 'after' && insertTick >= barEnd ? barEnd : insertTick;
     bvNotes.forEach((n) => {
-      if (n.startTick >= insertTick) n.startTick += placedDur;
+      if (n.startTick >= shiftFrom) n.startTick += placedDur;
     });
+    if (side === 'after' && insertTick >= barEnd) {
+      newNote.startTick = barEnd;
+    }
     track.notes.push(newNote);
 
     const groups = groupEventsByStartTick([...bvNotes, newNote]);
     let totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
     const toRemove = new Set<string>();
+    let trimmed = false;
 
-    // Absorb trailing explicit rests first if bar overflows
+    // Step 1: Absorb trailing explicit rests first (no musical loss)
     if (totalDur > barDur) {
       let overflow = totalDur - barDur;
       for (let i = groups.length - 1; i >= 0 && overflow > 0; i--) {
@@ -1196,6 +1234,28 @@ export function insertEventBeforeNote(
       totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
     }
 
+    // Step 2 (fit mode only): Trim/remove trailing non-newNote events so insertion succeeds in full bars
+    if (overflowMode === 'fit' && totalDur > barDur) {
+      let overflow = totalDur - barDur;
+      for (let i = groups.length - 1; i >= 0 && overflow > 0; i--) {
+        const g = groups[i];
+        if (g.notes.includes(newNote) || g.durationTicks <= 0) continue;
+        if (g.durationTicks <= overflow || g.durationTicks - overflow < 30) {
+          g.notes.forEach((n) => toRemove.add(n.id));
+          overflow -= g.durationTicks;
+          g.durationTicks = 0;
+          trimmed = true;
+        } else {
+          const nextDur = g.durationTicks - overflow;
+          g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+          g.durationTicks = nextDur;
+          overflow = 0;
+          trimmed = true;
+        }
+      }
+      totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+    }
+
     if (totalDur > barDur) {
       track.notes = track.notes.filter((n) => n.id !== newNote.id);
       backup.forEach((bk) => {
@@ -1204,17 +1264,269 @@ export function insertEventBeforeNote(
         bk.note.tuplet = bk.tuplet;
       });
       targetState.history.pop();
-      return { note: null, overflowedBar: barIdx + 1, fitted: false, track };
+      return { note: null, overflowedBar: barIdx + 1, fitted: false, trimmed: false, track };
     }
 
     if (toRemove.size) {
       track.notes = track.notes.filter((n) => !toRemove.has(n.id));
     }
-    reflowBarVoice(track, barIdx, voice, targetState);
+    // Pack the kept groups explicitly from barStart so an insert-after at barEnd
+    // never falls outside reflowBarVoice's [barStart, barEnd) filter.
+    let cursor = barStart;
+    for (const g of groups) {
+      if (g.durationTicks <= 0) continue;
+      for (const n of g.notes) {
+        if (!toRemove.has(n.id)) n.startTick = cursor;
+      }
+      cursor += g.durationTicks;
+    }
     track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
-    return { note: newNote, overflowedBar: null, fitted, track };
+    return { note: newNote, overflowedBar: null, fitted, trimmed, track };
   }
-  return { note: null, overflowedBar: null, fitted: false, track: null };
+  return { note: null, overflowedBar: null, fitted: false, trimmed: false, track: null };
+}
+
+export function insertEventBeforeNote(
+  noteId: string,
+  opts: InsertEventOptions,
+  targetState: AppState = state
+): InsertEventResult {
+  return insertEventRelativeToNote(noteId, 'before', opts, targetState);
+}
+
+export function insertEventAfterNote(
+  noteId: string,
+  opts: InsertEventOptions,
+  targetState: AppState = state
+): InsertEventResult {
+  return insertEventRelativeToNote(noteId, 'after', opts, targetState);
+}
+
+export interface MoveEventsTarget {
+  barIdx: number;
+  beforeNoteId?: string | null;
+  afterNoteId?: string | null;
+}
+
+export interface MoveEventsResult {
+  moved: number;
+  overflowedBar: number | null;
+  trimmed: boolean;
+  targetBar: number | null;
+  track: Track | null;
+}
+
+/**
+ * Moves one or more pitched notes/rests (from the same track and voice) to a target
+ * position in the same bar (pure reorder, never overflows) or another bar (cross-bar
+ * move, compacts source bar, absorbs trailing rests in target bar, and optionally trims
+ * target bar end when overflow is 'fit').
+ */
+export function moveEventsToSlot(
+  noteIds: string[],
+  target: MoveEventsTarget,
+  opts: { overflow?: 'revert' | 'fit' } = {},
+  targetState: AppState = state
+): MoveEventsResult {
+  const overflowMode = opts.overflow ?? 'revert';
+  if (!noteIds.length) return { moved: 0, overflowedBar: null, trimmed: false, targetBar: null, track: null };
+
+  const idSet = new Set(noteIds);
+  let track: Track | null = null;
+  let anchor: NoteEvent | null = null;
+  for (const t of getAllPitchedTracks(targetState)) {
+    const found = t.notes.find((n) => idSet.has(n.id));
+    if (found) { track = t; anchor = found; break; }
+  }
+  if (!track || !anchor) return { moved: 0, overflowedBar: null, trimmed: false, targetBar: null, track: null };
+
+  const voice = (anchor.voice ?? 1) as 1 | 2;
+  const totalBars = getTotalBars(targetState);
+  const dstBar = Math.max(0, Math.min(totalBars - 1, target.barIdx));
+  const dstBarStart = getBarStartTick(dstBar, targetState);
+  const dstBarDur = getBarDurationTicks(dstBar, targetState);
+  const dstBarEnd = dstBarStart + dstBarDur;
+
+  const movingNotes = track.notes
+    .filter((n) => idSet.has(n.id) && (n.voice ?? 1) === voice)
+    .sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  if (!movingNotes.length) return { moved: 0, overflowedBar: null, trimmed: false, targetBar: null, track };
+
+  const movingIds = new Set(movingNotes.map((n) => n.id));
+  if (
+    (target.beforeNoteId && movingIds.has(target.beforeNoteId)) ||
+    (target.afterNoteId && movingIds.has(target.afterNoteId))
+  ) {
+    return { moved: 0, overflowedBar: null, trimmed: false, targetBar: dstBar, track };
+  }
+
+  const srcBars = [...new Set(movingNotes.map((n) => getBarAtTick(n.startTick, targetState)))].sort((a, b) => a - b);
+  const sameSingleBar = srcBars.length === 1 && srcBars[0] === dstBar;
+
+  const affectedBars = [...new Set([...srcBars, dstBar])];
+  const backup = new Map<NoteEvent, { startTick: number; durationTicks: number; tuplet: NoteEvent['tuplet'] }>();
+  affectedBars.forEach((b) => {
+    const bs = getBarStartTick(b, targetState);
+    const be = bs + getBarDurationTicks(b, targetState);
+    track!.notes.forEach((n) => {
+      if ((n.voice ?? 1) === voice && n.startTick >= bs && n.startTick < be) {
+        backup.set(n, {
+          startTick: n.startTick,
+          durationTicks: n.durationTicks,
+          tuplet: n.tuplet ? { ...n.tuplet } : n.tuplet,
+        });
+      }
+    });
+  });
+
+  const movingGroups = groupEventsByStartTick(movingNotes);
+
+  // Build destination remaining groups (excluding the moving notes)
+  const dstRemainingNotes = track.notes.filter(
+    (n) => (n.voice ?? 1) === voice && n.startTick >= dstBarStart && n.startTick < dstBarEnd && !movingIds.has(n.id)
+  );
+  const dstRemainingGroups = groupEventsByStartTick(dstRemainingNotes);
+
+  let insIdx = dstRemainingGroups.length;
+  if (target.beforeNoteId) {
+    const idx = dstRemainingGroups.findIndex((g) => g.notes.some((n) => n.id === target.beforeNoteId));
+    if (idx >= 0) insIdx = idx;
+  } else if (target.afterNoteId) {
+    const idx = dstRemainingGroups.findIndex((g) => g.notes.some((n) => n.id === target.afterNoteId));
+    if (idx >= 0) insIdx = idx + 1;
+  }
+
+  const dstNewOrder: EventGroup[] = [
+    ...dstRemainingGroups.slice(0, insIdx),
+    ...movingGroups,
+    ...dstRemainingGroups.slice(insIdx),
+  ];
+
+  // Fast path: pure same-bar reorder — never overflows, skip if order is unchanged
+  if (sameSingleBar) {
+    let cursor = dstBarStart;
+    let changed = false;
+    for (const g of dstNewOrder) {
+      if (g.notes.some((n) => n.startTick !== cursor)) changed = true;
+      cursor += g.durationTicks;
+    }
+    if (!changed) return { moved: 0, overflowedBar: null, trimmed: false, targetBar: dstBar, track };
+
+    saveSnapshot(targetState);
+    cursor = dstBarStart;
+    for (const g of dstNewOrder) {
+      for (const n of g.notes) n.startTick = cursor;
+      cursor += g.durationTicks;
+    }
+    track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+    return { moved: movingNotes.length, overflowedBar: null, trimmed: false, targetBar: dstBar, track };
+  }
+
+  // Cross-bar move
+  saveSnapshot(targetState);
+  const movingGroupSet = new Set(movingGroups);
+  let totalDur = dstNewOrder.reduce((s, g) => s + g.durationTicks, 0);
+  const toRemove = new Set<string>();
+  let trimmed = false;
+
+  // Step 1: Absorb trailing explicit rests in destination bar first
+  if (totalDur > dstBarDur) {
+    let overflow = totalDur - dstBarDur;
+    for (let i = dstNewOrder.length - 1; i >= 0 && overflow > 0; i--) {
+      const g = dstNewOrder[i];
+      if (movingGroupSet.has(g) || !g.notes.every((n) => n.isRest)) continue;
+      if (g.durationTicks <= overflow) {
+        g.notes.forEach((n) => toRemove.add(n.id));
+        overflow -= g.durationTicks;
+        g.durationTicks = 0;
+      } else {
+        const nextDur = g.durationTicks - overflow;
+        g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+        g.durationTicks = nextDur;
+        overflow = 0;
+      }
+    }
+    totalDur = dstNewOrder.reduce((s, g) => s + g.durationTicks, 0);
+  }
+
+  // Step 2 (fit mode only): Trim/remove trailing non-moving events in destination bar
+  if (overflowMode === 'fit' && totalDur > dstBarDur) {
+    let overflow = totalDur - dstBarDur;
+    for (let i = dstNewOrder.length - 1; i >= 0 && overflow > 0; i--) {
+      const g = dstNewOrder[i];
+      if (movingGroupSet.has(g) || g.durationTicks <= 0) continue;
+      if (g.durationTicks <= overflow || g.durationTicks - overflow < 30) {
+        g.notes.forEach((n) => toRemove.add(n.id));
+        overflow -= g.durationTicks;
+        g.durationTicks = 0;
+        trimmed = true;
+      } else {
+        const nextDur = g.durationTicks - overflow;
+        g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+        g.durationTicks = nextDur;
+        overflow = 0;
+        trimmed = true;
+      }
+    }
+    totalDur = dstNewOrder.reduce((s, g) => s + g.durationTicks, 0);
+  }
+
+  if (totalDur > dstBarDur) {
+    backup.forEach((bk, note) => {
+      note.startTick = bk.startTick;
+      note.durationTicks = bk.durationTicks;
+      note.tuplet = bk.tuplet;
+    });
+    targetState.history.pop();
+    return { moved: 0, overflowedBar: dstBar + 1, trimmed: false, targetBar: dstBar, track };
+  }
+
+  if (toRemove.size) {
+    track.notes = track.notes.filter((n) => !toRemove.has(n.id));
+  }
+
+  // Pack destination bar sequentially from dstBarStart
+  let dstCursor = dstBarStart;
+  for (const g of dstNewOrder) {
+    if (g.durationTicks <= 0) continue;
+    for (const n of g.notes) {
+      if (!toRemove.has(n.id)) n.startTick = dstCursor;
+    }
+    dstCursor += g.durationTicks;
+  }
+
+  // Compact each source bar (excluding dstBar) to close the gap cleanly
+  for (const sb of srcBars) {
+    if (sb === dstBar) continue;
+    reflowBarVoice(track, sb, voice, targetState);
+  }
+
+  track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  return { moved: movingNotes.length, overflowedBar: null, trimmed, targetBar: dstBar, track };
+}
+
+/**
+ * Returns the previous (-1) or next (+1) note/rest ID in the same pitched track and voice,
+ * stepping across chord groups cleanly (for ← / → keyboard navigation on the score).
+ */
+export function getAdjacentNoteId(
+  noteId: string,
+  dir: -1 | 1,
+  targetState: AppState = state
+): { noteId: string; track: Track; note: NoteEvent } | null {
+  for (const track of getAllPitchedTracks(targetState)) {
+    const anchor = track.notes.find((n) => n.id === noteId);
+    if (!anchor) continue;
+    const voice = (anchor.voice ?? 1) as 1 | 2;
+    const groups = groupEventsByStartTick(track.notes.filter((n) => (n.voice ?? 1) === voice));
+    const curIdx = groups.findIndex((g) => g.startTick === anchor.startTick);
+    if (curIdx < 0) return null;
+    const nextIdx = curIdx + dir;
+    if (nextIdx < 0 || nextIdx >= groups.length) return null;
+    const targetNote = groups[nextIdx].notes[0];
+    return targetNote ? { noteId: targetNote.id, track, note: targetNote } : null;
+  }
+  return null;
 }
 
 export type QuickChordKind =

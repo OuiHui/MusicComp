@@ -903,7 +903,7 @@
         <div id="score-info-strip"
           class="shrink-0 h-[28px] bg-[#131417] border-b border-[#25282F] px-3 flex flex-nowrap items-center justify-between gap-3 text-[11.5px] overflow-hidden">
           <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] min-w-0 flex-1 truncate">
-            Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete
+            Drag note ↕: pitch · Drag note ↔: move/reorder · Click gap: insert · Right-click: menu · Click off: deselect
           </div>
           <button id="btn-paste-notes" type="button"
             class="hidden hw-btn !min-h-[22px] !py-0 !px-2 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/50 shrink-0"
@@ -933,14 +933,20 @@
           <div class="flex flex-wrap items-center gap-1">
             <button data-sel-act="rest-before"
               class="sel-act-btn hw-btn px-2 text-[12px] text-[#9ED1FF] border-[#5A9BD4]/45"
-              title="Insert rest before selected note (Shift+R)">+ Rest</button>
+              title="Insert rest before selected note (Shift+R)">← Rest</button>
+            <button data-sel-act="rest-after"
+              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest after selected note (Alt+R)">Rest →</button>
             <button data-sel-act="note-before"
               class="sel-act-btn hw-btn px-2 text-[12px] text-[#9FE4CB] border-[#4FA88B]/45"
-              title="Insert note before selected note (Shift+N)">+ Note</button>
+              title="Insert note before selected note (Shift+N)">← Note</button>
+            <button data-sel-act="note-after"
+              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note after selected note (Alt+N)">Note →</button>
             <button data-sel-act="up" class="sel-act-btn hw-btn px-2.5 text-[12px]">↑ Key</button>
             <button data-sel-act="down" class="sel-act-btn hw-btn px-2.5 text-[12px]">↓ Key</button>
-            <button data-sel-act="left" class="sel-act-btn hw-btn px-2.5 text-[12px]">←</button>
-            <button data-sel-act="right" class="sel-act-btn hw-btn px-2.5 text-[12px]">→</button>
+            <button data-sel-act="left" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Previous note on score / nudge left in Piano Roll (←)">←</button>
+            <button data-sel-act="right" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Next note on score / nudge right in Piano Roll (→)">→</button>
             <button data-sel-act="copy" class="sel-act-btn hw-btn px-2.5 text-[12px]"
               title="Copy (Ctrl+C)">Copy</button>
             <button data-sel-act="cut" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Cut (Ctrl+X)">Cut</button>
@@ -1692,14 +1698,20 @@
             </div>
           </div>
           <div class="flex flex-col gap-1">
-            <span class="micro-label">Insert Before</span>
+            <span class="micro-label">Insert Note / Rest</span>
             <div class="grid grid-cols-2 gap-1.5">
               <button type="button" id="btn-insp-rest-before"
                 class="hw-btn !min-h-[26px] text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/45"
-                title="Insert rest before selected note (Shift+R)">+ Rest Before</button>
+                title="Insert rest before selected note (Shift+R)">← Rest Before</button>
               <button type="button" id="btn-insp-note-before"
                 class="hw-btn !min-h-[26px] text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/45"
-                title="Insert note before selected note (Shift+N)">+ Note Before</button>
+                title="Insert note before selected note (Shift+N)">← Note Before</button>
+              <button type="button" id="btn-insp-rest-after"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/45"
+                title="Insert rest after selected note (Alt+R)">Rest After →</button>
+              <button type="button" id="btn-insp-note-after"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/45"
+                title="Insert note after selected note (Alt+N)">Note After →</button>
             </div>
           </div>
           <div class="flex flex-col gap-1">

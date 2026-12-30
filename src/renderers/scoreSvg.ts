@@ -32,6 +32,9 @@ import {
   getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
+  insertEventAfterNote,
+  insertEventBeforeNote,
+  moveEventsToSlot,
   placeSequentialNoteInBar,
   saveSnapshot,
   state,
@@ -56,6 +59,7 @@ import {
   xForTickInLayout,
   yForPitch,
   yToMidi,
+  type BarGeometry,
   type ScoreSystem,
 } from './scoreDraw';
 
@@ -95,11 +99,367 @@ function findNoteById(id: string): { track: Track; trackKey: string; note: NoteE
   return null;
 }
 
-const DEFAULT_READOUT = 'Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete';
+const DEFAULT_READOUT = 'Drag note ↕: pitch · Drag note ↔: move/reorder · Click gap: insert · Right-click: menu · Click off: deselect';
+
+interface InsertGapTarget {
+  anchorNote: NoteEvent;
+  insertX: number;
+  anchorLabel: string;
+  willTrim: boolean;
+}
+
+function formatAnchorLabel(note: NoteEvent, barKey: string): string {
+  if (note.isRest) return 'Rest';
+  const scale = SCALES[barKey] ?? SCALES['C Major'];
+  return midiToName(note.pitchMidi, note.preferredSpelling ? note.preferredSpelling === 'flat' : scale.preferFlats);
+}
+
+/**
+ * Detects when the cursor sits before the first event or between two existing events
+ * in a bar/voice so clicking directly inserts a note/rest there (shifting later notes right).
+ * Returns null when hovering after the last event (normal sequential append).
+ */
+function detectInsertGapInBar(
+  track: Track,
+  barIdx: number,
+  voice: 1 | 2,
+  sx: number,
+  bg: BarGeometry,
+  effDur: number
+): InsertGapTarget | null {
+  if (track.role === 'rhythm') return null;
+  const barStart = bg.startTick;
+  const barEnd = bg.startTick + bg.durTicks;
+  const bvNotes = track.notes.filter(
+    (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd
+  );
+  if (!bvNotes.length) return null;
+
+  const byTick = new Map<number, NoteEvent[]>();
+  for (const n of bvNotes) {
+    const list = byTick.get(n.startTick);
+    if (list) list.push(n);
+    else byTick.set(n.startTick, [n]);
+  }
+  const groups = [...byTick.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([startTick, notes]) => ({
+      startTick,
+      durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
+      allRests: notes.every((n) => n.isRest),
+      anchor: notes[0],
+      x: xForTickInBar(startTick, bg),
+    }));
+
+  // Compute whether inserting effDur will require trimming non-rest notes at the bar end
+  let totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+  let trailingRestDur = 0;
+  for (let i = groups.length - 1; i >= 0 && groups[i].allRests; i--) {
+    trailingRestDur += groups[i].durationTicks;
+  }
+  const willTrim = totalDur + Math.min(effDur, bg.durTicks) - trailingRestDur > bg.durTicks;
+  const barKey = getBarKeyMode(barIdx, state);
+
+  // Leading edge: before the first event in the bar
+  const first = groups[0];
+  if (sx >= bg.x + 2 && sx < first.x - 5) {
+    const insertX = Math.max(bg.x + 6, first.x - Math.min(13, Math.max(6, (first.x - bg.x) * 0.45)));
+    return { anchorNote: first.anchor, insertX, anchorLabel: formatAnchorLabel(first.anchor, barKey), willTrim };
+  }
+
+  // Interior gap between consecutive events
+  for (let i = 0; i < groups.length - 1; i++) {
+    const prev = groups[i];
+    const next = groups[i + 1];
+    const gapPx = next.x - prev.x;
+    const dead = Math.min(7, Math.max(3, gapPx * 0.2));
+    if (sx > prev.x + dead && sx < next.x - dead) {
+      return {
+        anchorNote: next.anchor,
+        insertX: (prev.x + next.x) / 2,
+        anchorLabel: formatAnchorLabel(next.anchor, barKey),
+        willTrim,
+      };
+    }
+  }
+
+  return null;
+}
+
+interface DropTargetInfo {
+  barIdx: number;
+  beforeNoteId: string | null;
+  afterNoteId: string | null;
+  caretX: number;
+  label: string;
+  willTrim: boolean;
+}
+
+/**
+ * Computes the exact drop slot for horizontally dragging pitched note(s)/rest(s)
+ * inside a target bar (same bar reorder or cross-bar move). Zero dead zones.
+ */
+function computeDropTarget(
+  track: Track,
+  barIdx: number,
+  voice: 1 | 2,
+  sx: number,
+  bg: BarGeometry,
+  movingIds: Set<string>,
+  movingDur: number,
+  sameBar: boolean
+): DropTargetInfo {
+  const barKey = getBarKeyMode(barIdx, state);
+  const barStart = bg.startTick;
+  const barEnd = bg.startTick + bg.durTicks;
+  const remainingNotes = track.notes.filter(
+    (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd && !movingIds.has(n.id)
+  );
+  const byTick = new Map<number, NoteEvent[]>();
+  for (const n of remainingNotes) {
+    const list = byTick.get(n.startTick);
+    if (list) list.push(n);
+    else byTick.set(n.startTick, [n]);
+  }
+  const groups = [...byTick.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([startTick, notes]) => ({
+      startTick,
+      durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
+      allRests: notes.every((n) => n.isRest),
+      anchor: notes[0],
+      x: xForTickInBar(startTick, bg),
+    }));
+
+  let willTrim = false;
+  if (!sameBar) {
+    const remDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+    let trailingRestDur = 0;
+    for (let i = groups.length - 1; i >= 0 && groups[i].allRests; i--) {
+      trailingRestDur += groups[i].durationTicks;
+    }
+    willTrim = remDur + Math.min(movingDur, bg.durTicks) - trailingRestDur > bg.durTicks;
+  }
+
+  if (!groups.length) {
+    return {
+      barIdx,
+      beforeNoteId: null,
+      afterNoteId: null,
+      caretX: xForTickInBar(barStart, bg),
+      label: `Bar ${barIdx + 1}, Beat 1`,
+      willTrim,
+    };
+  }
+
+  const first = groups[0];
+  if (sx < first.x) {
+    return {
+      barIdx,
+      beforeNoteId: first.anchor.id,
+      afterNoteId: null,
+      caretX: Math.max(bg.x + 6, first.x - Math.min(13, Math.max(6, (first.x - bg.x) * 0.45))),
+      label: `before ${formatAnchorLabel(first.anchor, barKey)} (Bar ${barIdx + 1})`,
+      willTrim,
+    };
+  }
+
+  for (let i = 1; i < groups.length; i++) {
+    const prev = groups[i - 1];
+    const next = groups[i];
+    if (sx < next.x) {
+      return {
+        barIdx,
+        beforeNoteId: next.anchor.id,
+        afterNoteId: null,
+        caretX: (prev.x + next.x) / 2,
+        label: `before ${formatAnchorLabel(next.anchor, barKey)} (Bar ${barIdx + 1})`,
+        willTrim,
+      };
+    }
+  }
+
+  const last = groups[groups.length - 1];
+  return {
+    barIdx,
+    beforeNoteId: null,
+    afterNoteId: last.anchor.id,
+    caretX: Math.min(bg.x + bg.w - 7, last.x + 14),
+    label: `end of Bar ${barIdx + 1}`,
+    willTrim,
+  };
+}
+
+function updateInsertCaret(
+  svg: SVGSVGElement,
+  show: boolean,
+  x = 0,
+  staffTop = 0,
+  headY = 0,
+  isRest = false,
+  mode: 'insert' | 'move' = 'insert'
+): void {
+  const caret = svg.querySelector('.svg-insert-caret');
+  if (!caret) return;
+  if (!show) {
+    caret.setAttribute('opacity', '0');
+    return;
+  }
+  const color = mode === 'move' ? '#E5A23A' : isRest ? '#5A9BD4' : '#4FA88B';
+  const txtColor = mode === 'move' ? '#FFE2A8' : isRest ? '#9ED1FF' : '#9FE4CB';
+  const topY = staffTop - 10;
+  const botY = staffTop + 46;
+  const line = caret.querySelector('.svg-insert-line');
+  const triTop = caret.querySelector('.svg-insert-top');
+  const triBot = caret.querySelector('.svg-insert-bot');
+  const head = caret.querySelector('.svg-insert-head');
+  const pillBg = caret.querySelector('.svg-insert-pill-bg');
+  const pillTxt = caret.querySelector('.svg-insert-pill-txt');
+
+  line?.setAttribute('x1', String(x));
+  line?.setAttribute('x2', String(x));
+  line?.setAttribute('y1', String(topY));
+  line?.setAttribute('y2', String(botY));
+  line?.setAttribute('stroke', color);
+  triTop?.setAttribute('points', `${x},${topY} ${x - 3.6},${topY - 5.2} ${x + 3.6},${topY - 5.2}`);
+  triTop?.setAttribute('fill', color);
+  triBot?.setAttribute('points', `${x},${botY} ${x - 3.6},${botY + 5.2} ${x + 3.6},${botY + 5.2}`);
+  triBot?.setAttribute('fill', color);
+  head?.setAttribute('cx', String(x));
+  head?.setAttribute('cy', String(headY));
+  head?.setAttribute('fill', color);
+  pillBg?.setAttribute('x', String(x - 10));
+  pillBg?.setAttribute('y', String(topY - 19));
+  pillBg?.setAttribute('stroke', color);
+  pillTxt?.setAttribute('x', String(x));
+  pillTxt?.setAttribute('y', String(topY - 10.5));
+  pillTxt?.setAttribute('fill', txtColor);
+  if (pillTxt) pillTxt.textContent = mode === 'move' ? '⇄' : isRest ? '+R' : '+N';
+  caret.setAttribute('opacity', '1');
+}
 
 function hideAllGhosts(): void {
   document.querySelectorAll('.svg-hover-ghost').forEach((g) => g.setAttribute('opacity', '0'));
+  document.querySelectorAll('.svg-insert-caret').forEach((c) => c.setAttribute('opacity', '0'));
   document.querySelectorAll('.svg-hover-lane').forEach((l) => l.setAttribute('opacity', '0'));
+}
+
+let activeNoteMenu: HTMLDivElement | null = null;
+
+function closeNoteContextMenu(): void {
+  if (activeNoteMenu) {
+    activeNoteMenu.remove();
+    activeNoteMenu = null;
+  }
+}
+
+function openNoteContextMenu(
+  clientX: number,
+  clientY: number,
+  noteId: string,
+  track: Track,
+  note: NoteEvent,
+  onChange: () => void
+): void {
+  closeNoteContextMenu();
+  const barIdx = getBarAtTick(note.startTick, state);
+  const barKey = getBarKeyMode(barIdx, state);
+  const beat = ((note.startTick - getBarStartTick(barIdx, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
+  const titleLabel = `${formatAnchorLabel(note, barKey)} · Bar ${barIdx + 1}, Beat ${beat}`;
+
+  const menu = document.createElement('div');
+  menu.className = 'bar-ctx-menu';
+  menu.style.left = `${Math.min(window.innerWidth - 228, Math.max(8, clientX))}px`;
+  menu.style.top = `${Math.min(window.innerHeight - 250, Math.max(8, clientY))}px`;
+
+  const doInsert = (side: 'before' | 'after', isRest: boolean) => {
+    const dur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
+    const fn = side === 'after' ? insertEventAfterNote : insertEventBeforeNote;
+    const res = fn(noteId, {
+      isRest,
+      durationTicks: dur,
+      pitchMidi: note.pitchMidi,
+      tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+      overflow: 'fit',
+    });
+    if (res.overflowedBar !== null) {
+      showToast(`Not enough room in Bar ${res.overflowedBar} — shorten or delete a note first.`, true);
+      return;
+    }
+    if (res.note) {
+      setSelectionSource('score');
+      setSelection([res.note.id]);
+      if (!isRest && res.track) {
+        audioEngine.ensureInit();
+        audioEngine.triggerTrackNote(res.track, res.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.28, 0.8);
+      }
+      markGuideStep('edit');
+      onChange();
+      const trimNote = res.trimmed ? ' (trimmed bar end — Undo to revert)' : '';
+      showToast(`Inserted ${isRest ? 'rest' : 'note'} ${side}${trimNote}.`);
+    }
+  };
+
+  const addItem = (label: string, shortcut: string, fn: () => void, danger = false) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `bar-ctx-item${danger ? ' is-danger' : ''}`;
+    btn.innerHTML = `<span>${label}</span><span class="font-mono-tech text-[10px] text-[#8C93A0]">${shortcut}</span>`;
+    btn.addEventListener('click', () => {
+      closeNoteContextMenu();
+      fn();
+    });
+    menu.appendChild(btn);
+  };
+
+  const title = document.createElement('div');
+  title.className = 'bar-ctx-title';
+  title.textContent = `${getTrackDisplayName(track, state)} · ${titleLabel}`;
+  menu.appendChild(title);
+
+  addItem('Insert Note Before', 'Shift+N', () => doInsert('before', false));
+  addItem('Insert Rest Before', 'Shift+R', () => doInsert('before', true));
+  addItem('Insert Note After', 'Alt+N', () => doInsert('after', false));
+  addItem('Insert Rest After', 'Alt+R', () => doInsert('after', true));
+
+  const sep = document.createElement('div');
+  sep.className = 'bar-ctx-sep';
+  menu.appendChild(sep);
+
+  if (!note.isRest) {
+    addItem('Replace with Rest', 'Del', () => {
+      deleteNotesOnScore(new Set([noteId]), state, { collapse: false });
+      pruneSelection();
+      markGuideStep('edit');
+      onChange();
+    });
+  }
+  addItem(note.isRest ? 'Remove Rest & Close Gap' : 'Delete & Close Gap', 'Shift+Del', () => {
+    deleteNotesOnScore(new Set([noteId]), state, { collapse: true });
+    pruneSelection();
+    markGuideStep('edit');
+    onChange();
+  }, true);
+
+  document.body.appendChild(menu);
+  activeNoteMenu = menu;
+
+  const dismiss = (ev: MouseEvent) => {
+    if (!menu.contains(ev.target as Node)) {
+      closeNoteContextMenu();
+      window.removeEventListener('mousedown', dismiss, true);
+    }
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      closeNoteContextMenu();
+      window.removeEventListener('keydown', onKey, true);
+    }
+  };
+  window.setTimeout(() => {
+    window.addEventListener('mousedown', dismiss, true);
+    window.addEventListener('keydown', onKey, true);
+  }, 0);
 }
 
 export function bindScoreInteractions(onChange: () => void): void {
@@ -120,6 +480,7 @@ export function bindScoreInteractions(onChange: () => void): void {
     document.querySelectorAll<SVGSVGElement>('.score-system-svg').forEach((other) => {
       if (other !== svg) {
         other.querySelector('.svg-hover-ghost')?.setAttribute('opacity', '0');
+        other.querySelector('.svg-insert-caret')?.setAttribute('opacity', '0');
         other.querySelector('.svg-hover-lane')?.setAttribute('opacity', '0');
       }
     });
@@ -136,6 +497,7 @@ export function bindScoreInteractions(onChange: () => void): void {
 
     if (hitId) {
       ghost.setAttribute('opacity', '0');
+      updateInsertCaret(svg, false);
       const found = findNoteById(hitId);
       if (found && readout) {
         const bar = getBarAtTick(found.note.startTick, state);
@@ -186,6 +548,7 @@ export function bindScoreInteractions(onChange: () => void): void {
 
     if (sx < SCORE_LEFT || sx > SCORE_LEFT + sys.scoreW || getPointerTool() === 'select' || !tracks.length) {
       ghost.setAttribute('opacity', '0');
+      updateInsertCaret(svg, false);
       laneBand?.setAttribute('opacity', '0');
       if (readout) readout.textContent = DEFAULT_READOUT;
       return;
@@ -207,6 +570,7 @@ export function bindScoreInteractions(onChange: () => void): void {
     let gy = sy;
     let label = '';
     if (isRhythm) {
+      updateInsertCaret(svg, false);
       const tick = Math.max(sys.startTick, Math.min(sys.endTick - STEP_TICKS, Math.round(rawTick / STEP_TICKS) * STEP_TICKS));
       const bar = getBarAtTick(tick, state);
       const beat = ((tick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
@@ -219,15 +583,36 @@ export function bindScoreInteractions(onChange: () => void): void {
       const bar = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(rawTick, state)));
       const barKey = getBarKeyMode(bar, state);
       const barBg = sys.bars.find((b) => b.bar === bar);
+      const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
+      const gapTarget = barBg ? detectInsertGapInBar(track, bar, state.entryVoice, sx, barBg, effDur) : null;
+      if (gapTarget) {
+        ghost.setAttribute('opacity', '0');
+        const clef = getTrackClef(track);
+        let headY = staffTop + 18;
+        let whatTxt = 'REST';
+        if (!state.entryRest) {
+          const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+          headY = yForPitch(m, staffTop, clef, barKey);
+          const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
+          whatTxt = `${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt}`;
+        }
+        updateInsertCaret(svg, true, gapTarget.insertX, staffTop, headY, state.entryRest);
+        if (readout) {
+          const trimTxt = gapTarget.willTrim ? ' · trims bar end' : '';
+          readout.textContent = `${getTrackDisplayName(track, state)} · Click to insert ${whatTxt} before ${gapTarget.anchorLabel} (shifts right)${trimTxt}`;
+        }
+        return;
+      }
+
+      updateInsertCaret(svg, false);
       const slot = getNextSequentialSlotInBar(track, bar, state.entryVoice, state);
       if (!slot || !barBg) {
         ghost.setAttribute('opacity', '0');
         if (readout) {
-          readout.textContent = `${getTrackDisplayName(track, state)} · Bar ${bar + 1} is full (${formatTimeSig(getBarTimeSig(bar, state))}) — delete a note/rest or pick another bar`;
+          readout.textContent = `${getTrackDisplayName(track, state)} · Bar ${bar + 1} is full (${formatTimeSig(getBarTimeSig(bar, state))}) — hover between notes to insert, or delete a note`;
         }
         return;
       }
-      const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
       const beat = ((slot.startTick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
       const fitTxt = effDur > slot.maxDurationTicks ? ` · fits ${slot.maxDurationTicks}t` : '';
       gx = xForTickInBar(slot.startTick, barBg);
@@ -254,6 +639,22 @@ export function bindScoreInteractions(onChange: () => void): void {
     if (isInteracting) return;
     hideAllGhosts();
     if (readout) readout.textContent = DEFAULT_READOUT;
+  });
+
+  root.addEventListener('contextmenu', (e) => {
+    const hitCtx = getSvgFromEvent(e.target);
+    if (!hitCtx) return;
+    const hitId = (e.target as Element | null)?.getAttribute('data-note-id');
+    if (!hitId) return;
+    const found = findNoteById(hitId);
+    if (!found || found.track.role === 'rhythm') return;
+    e.preventDefault();
+    setSelectionSource('score');
+    if (!isNoteSelected(hitId)) {
+      setSelection([hitId]);
+      onChange();
+    }
+    openNoteContextMenu(e.clientX, e.clientY, hitId, found.track, found.note, onChange);
   });
 
   root.addEventListener('dblclick', (e) => {
@@ -288,6 +689,8 @@ export function bindScoreInteractions(onChange: () => void): void {
       else if (!isNoteSelected(hitId)) setSelection([hitId]);
 
       const anchor = findNoteById(hitId);
+      const isPitchedAnchor = Boolean(anchor && anchor.track.role !== 'rhythm');
+      const anchorVoice = ((anchor?.note.voice ?? 1) as 1 | 2);
       const dragItems = [...selectedNoteIds]
         .map((id) => {
           const found = findNoteById(id);
@@ -300,36 +703,131 @@ export function bindScoreInteractions(onChange: () => void): void {
         })
         .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
+      const moveCandidates = anchor && isPitchedAnchor
+        ? dragItems.filter((d) => d.track === anchor.track && (d.note.voice ?? 1) === anchorVoice)
+        : [];
+      const movingIds = new Set(moveCandidates.map((d) => d.id));
+      const movingByTick = new Map<number, number>();
+      moveCandidates.forEach((d) => {
+        movingByTick.set(d.origTick, Math.max(movingByTick.get(d.origTick) ?? 0, d.note.durationTicks));
+      });
+      const movingDur = [...movingByTick.values()].reduce((s, v) => s + v, 0);
+      const movingSrcBars = new Set(moveCandidates.map((d) => getBarAtTick(d.origTick, state)));
+      const anchorStaffIdx = anchor ? tracks.indexOf(anchor.track) : -1;
+      const anchorStaffTop = anchorStaffIdx >= 0 ? staffTopForIndex(anchorStaffIdx) : 0;
+
       let dragged = false;
       let saved = false;
+      let dragMode: 'none' | 'pitch' | 'move' = 'none';
+      let pendingDrop: DropTargetInfo | null = null;
       let lastPreview = anchor ? anchor.note.pitchMidi : -1;
       renderScoreSVG();
 
+      const clearAllMoveCarets = () => {
+        document.querySelectorAll('.svg-insert-caret').forEach((c) => c.setAttribute('opacity', '0'));
+      };
+
       const onMove = (me: MouseEvent) => {
         const { sx: curX, sy: curY } = getSvgCoords(svg, sys, me);
-        if (!dragged && Math.hypot(curX - startX, curY - startY) > 4) {
-          dragged = true;
-          if (!saved) { saveSnapshot(); saved = true; }
-          svg.style.cursor = 'grabbing';
-        }
-        if (!dragged) return;
-        const tickSnap = me.shiftKey ? STEP_TICKS : Math.min(240, state.prSnapTicks);
-        const dTicks = Math.round((tickForXInLayout(curX, sys.bars) - tickForXInLayout(startX, sys.bars)) / tickSnap) * tickSnap;
-        const dSteps = Math.round((startY - curY) / STEP_PX);
-        const dDrumRows = Math.round((startY - curY) / 11);
+        const dx = curX - startX;
+        const dy = curY - startY;
+        const dist = Math.hypot(dx, dy);
 
-        dragItems.forEach((d) => {
-          if (d.track.role === 'rhythm') {
-            d.note.startTick = Math.max(0, Math.min(sys.endTick - 60, d.origTick + dTicks));
-            d.note.pitchMidi = getNextDrumMidi(d.origMidi, dDrumRows);
-          } else {
-            d.note.startTick = d.origTick;
-            if (!d.note.isRest) {
-              const clef = getTrackClef(d.track);
-              const bKey = getBarKeyMode(getBarAtTick(d.note.startTick, state), state);
-              const minM = clef === 'bass' ? 24 : 45, maxM = clef === 'bass' ? 60 : 88;
-              d.note.pitchMidi = Math.max(minM, Math.min(maxM, me.altKey ? d.origMidi + dSteps : diatonicStepToMidiInKey(d.origStep + dSteps, bKey)));
+        // Rhythm track: free 2D drag as before
+        if (!isPitchedAnchor) {
+          if (!dragged && dist > 4) {
+            dragged = true;
+            if (!saved) { saveSnapshot(); saved = true; }
+            svg.style.cursor = 'grabbing';
+          }
+          if (!dragged) return;
+          const tickSnap = me.shiftKey ? STEP_TICKS : Math.min(240, state.prSnapTicks);
+          const dTicks = Math.round((tickForXInLayout(curX, sys.bars) - tickForXInLayout(startX, sys.bars)) / tickSnap) * tickSnap;
+          const dDrumRows = Math.round((startY - curY) / 11);
+          dragItems.forEach((d) => {
+            if (d.track.role === 'rhythm') {
+              d.note.startTick = Math.max(0, Math.min(sys.endTick - 60, d.origTick + dTicks));
+              d.note.pitchMidi = getNextDrumMidi(d.origMidi, dDrumRows);
             }
+          });
+          const ai = dragItems.find((d) => d.id === hitId);
+          if (ai && !ai.note.isRest && ai.note.pitchMidi !== lastPreview) {
+            lastPreview = ai.note.pitchMidi;
+            audioEngine.triggerTrackNote(ai.track, lastPreview, audioEngine.audioContext!.currentTime, 0.22, 0.8);
+          }
+          renderScoreSVG();
+          return;
+        }
+
+        // Pitched track: distinguish horizontal move/reorder vs. vertical pitch drag
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        const isRestAnchor = Boolean(anchor?.note.isRest);
+        const elemUnder = document.elementFromPoint(me.clientX, me.clientY);
+        const overOtherSys = elemUnder?.closest<SVGSVGElement>('.score-system-svg');
+        const onOtherSys = Boolean(overOtherSys && overOtherSys !== svg);
+
+        if (dragMode === 'none') {
+          if (dist <= 4) return;
+          dragged = true;
+          svg.style.cursor = 'grabbing';
+          if (isRestAnchor || onOtherSys || (absX >= 10 && absX >= absY * 0.9)) {
+            dragMode = 'move';
+          } else {
+            dragMode = 'pitch';
+          }
+        } else if (dragMode === 'pitch' && (onOtherSys || (absX >= 22 && absX > absY * 1.35))) {
+          // User clearly pulled horizontally -> revert temporary pitch change and switch to move mode
+          dragItems.forEach((d) => { d.note.pitchMidi = d.origMidi; });
+          if (saved) {
+            state.history.pop();
+            saved = false;
+          }
+          lastPreview = anchor ? anchor.note.pitchMidi : -1;
+          renderScoreSVG();
+          dragMode = 'move';
+        }
+
+        if (dragMode === 'move' && anchor) {
+          const targetSvg = overOtherSys ?? svg;
+          const targetSysIdx = Number(targetSvg.dataset.sysIdx);
+          const targetSys = getScoreSystems()[targetSysIdx] ?? sys;
+          const { sx: tX } = getSvgCoords(targetSvg, targetSys, me);
+          const rawTick = tickForXInLayout(tX, targetSys.bars);
+          const barIdx = Math.max(targetSys.startBar, Math.min(targetSys.endBar, getBarAtTick(rawTick, state)));
+          const barBg = targetSys.bars.find((b) => b.bar === barIdx);
+          if (!barBg) return;
+
+          const sameBar = movingSrcBars.size === 1 && movingSrcBars.has(barIdx);
+          pendingDrop = computeDropTarget(anchor.track, barIdx, anchorVoice, tX, barBg, movingIds, movingDur, sameBar);
+
+          clearAllMoveCarets();
+          const clef = getTrackClef(anchor.track);
+          const bKey = getBarKeyMode(barIdx, state);
+          const headY = anchor.note.isRest
+            ? anchorStaffTop + 18
+            : yForPitch(anchor.note.pitchMidi, anchorStaffTop, clef, bKey);
+          updateInsertCaret(targetSvg, true, pendingDrop.caretX, anchorStaffTop, headY, Boolean(anchor.note.isRest), 'move');
+          if (readout) {
+            const name = movingIds.size > 1
+              ? `${movingIds.size} events`
+              : formatAnchorLabel(anchor.note, bKey);
+            const trimTxt = pendingDrop.willTrim ? ' · trims bar end' : '';
+            readout.textContent = `${getTrackDisplayName(anchor.track, state)} · Drop ${name} ${pendingDrop.label}${trimTxt}`;
+          }
+          return;
+        }
+
+        // Pitch drag mode
+        if (!saved) { saveSnapshot(); saved = true; }
+        const dSteps = Math.round((startY - curY) / STEP_PX);
+        dragItems.forEach((d) => {
+          d.note.startTick = d.origTick;
+          if (!d.note.isRest) {
+            const clef = getTrackClef(d.track);
+            const bKey = getBarKeyMode(getBarAtTick(d.note.startTick, state), state);
+            const minM = clef === 'bass' ? 24 : 45, maxM = clef === 'bass' ? 60 : 88;
+            d.note.pitchMidi = Math.max(minM, Math.min(maxM, me.altKey ? d.origMidi + dSteps : diatonicStepToMidiInKey(d.origStep + dSteps, bKey)));
           }
         });
         const ai = dragItems.find((d) => d.id === hitId);
@@ -344,9 +842,32 @@ export function bindScoreInteractions(onChange: () => void): void {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         isInteracting = false;
+        clearAllMoveCarets();
         svg.style.cursor = getPointerTool() === 'select' ? 'default' : 'crosshair';
-        if (dragged) markGuideStep('edit');
-        else if (anchor && !anchor.note.isRest && !addMod) audioEngine.triggerTrackNote(anchor.track, anchor.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.25, 0.8);
+
+        if (dragMode === 'move' && pendingDrop && movingIds.size > 0) {
+          const drop = pendingDrop;
+          const res = moveEventsToSlot(
+            [...movingIds],
+            { barIdx: drop.barIdx, beforeNoteId: drop.beforeNoteId, afterNoteId: drop.afterNoteId },
+            { overflow: 'fit' }
+          );
+          if (res.overflowedBar !== null) {
+            showToast(`Not enough room in Bar ${res.overflowedBar} — shorten or delete a note first.`, true);
+          } else if (res.moved > 0) {
+            if (anchor && !anchor.note.isRest) {
+              audioEngine.triggerTrackNote(anchor.track, anchor.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.25, 0.8);
+            }
+            markGuideStep('edit');
+            const name = res.moved > 1 ? `${res.moved} notes` : anchor ? formatAnchorLabel(anchor.note, getBarKeyMode(drop.barIdx, state)) : 'note';
+            const trimTxt = res.trimmed ? ' (trimmed bar end — Undo to revert)' : '';
+            showToast(`Moved ${name} ${drop.label}${trimTxt}.`);
+          }
+        } else if (dragged) {
+          markGuideStep('edit');
+        } else if (anchor && !anchor.note.isRest && !addMod) {
+          audioEngine.triggerTrackNote(anchor.track, anchor.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.25, 0.8);
+        }
         onChange();
       };
       window.addEventListener('mousemove', onMove);
@@ -388,12 +909,13 @@ export function bindScoreInteractions(onChange: () => void): void {
       if (boxDragging || getPointerTool() === 'select' || (selectedNoteIds.size > 0 && !addMod)) {
         if (!boxDragging) {
           clearSelection();
-          if (getPointerTool() === 'select') clearSelectedBarRange();
+          clearSelectedBarRange();
         }
         onChange();
         return;
       }
       if (!tracks.length || startX < SCORE_LEFT || startX > SCORE_LEFT + sys.scoreW || startY < 24 || startY > staffTopForIndex(tracks.length - 1) + 64) {
+        clearSelection();
         clearSelectedBarRange();
         onChange();
         return;
@@ -404,6 +926,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       const rawTick = tickForXInLayout(startX, sys.bars);
       const barIdx = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(rawTick, state)));
       const barKey = getBarKeyMode(barIdx, state);
+      const barBg = sys.bars.find((b) => b.bar === barIdx);
       state.selectedChordBar = barIdx;
       const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
 
@@ -414,46 +937,100 @@ export function bindScoreInteractions(onChange: () => void): void {
         const row = DRUM_ROWS.reduce((a, b) => (Math.abs(b.staffY + offsetDelta - startY) < Math.abs(a.staffY + offsetDelta - startY) ? b : a));
         track.notes.push({ id: uid(), pitchMidi: row.midi, startTick: stepTick, durationTicks: STEP_TICKS, velocity: 0.85, isGhostNote: false });
         audioEngine.triggerTrackNote(track, row.midi, audioEngine.audioContext!.currentTime, 0.2, 0.85);
-      } else if (state.entryRest) {
-        const res = placeSequentialNoteInBar(track, barIdx, {
-          durationTicks: effDur,
-          isRest: true,
-          tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
-          voice: state.entryVoice,
-        });
-        if (!res) {
-          showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — delete a note/rest or pick another bar.`);
-          onChange();
-          return;
-        }
-        if (res.fitted) showToast(`Fitted rest to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
       } else {
-        const clef = getTrackClef(track);
-        let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-        if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
-        else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
-        else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
-        else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
-        midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
+        const gapTarget = barBg ? detectInsertGapInBar(track, barIdx, state.entryVoice, startX, barBg, effDur) : null;
+        if (gapTarget) {
+          if (state.entryRest) {
+            const res = insertEventBeforeNote(gapTarget.anchorNote.id, {
+              isRest: true,
+              durationTicks: effDur,
+              tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+              overflow: 'fit',
+            });
+            if (res.overflowedBar !== null) {
+              showToast(`Not enough room in Bar ${res.overflowedBar} — shorten or delete a note first.`, true);
+              onChange();
+              return;
+            }
+            const trimTxt = res.trimmed ? ' (trimmed bar end — Undo to revert)' : '';
+            showToast(`Inserted rest before ${gapTarget.anchorLabel}${trimTxt}.`);
+          } else {
+            const clef = getTrackClef(track);
+            let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+            if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
+            else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
+            else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
+            else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
+            midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
 
-        const isHarmony = getTrackKey(track) === 'harmony';
-        const res = placeSequentialNoteInBar(track, barIdx, {
-          pitchMidi: midi,
-          durationTicks: effDur,
-          velocity: isHarmony ? 0.68 : 0.85,
-          accidental: state.entryAccidental !== 'auto' ? state.entryAccidental : undefined,
-          preferredSpelling: state.entryAccidental === 'b' || state.entryAccidental === 'bb' ? 'flat' : state.entryAccidental === '#' || state.entryAccidental === '##' ? 'sharp' : undefined,
-          tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
-          voice: state.entryVoice,
-          articulations: state.entryArticulation ? [state.entryArticulation] : undefined,
-        });
-        if (!res) {
-          showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — delete a note/rest or pick another bar.`);
+            const isHarmony = getTrackKey(track) === 'harmony';
+            const res = insertEventBeforeNote(gapTarget.anchorNote.id, {
+              isRest: false,
+              pitchMidi: midi,
+              durationTicks: effDur,
+              velocity: isHarmony ? 0.68 : 0.85,
+              accidental: state.entryAccidental !== 'auto' ? state.entryAccidental : undefined,
+              preferredSpelling: state.entryAccidental === 'b' || state.entryAccidental === 'bb' ? 'flat' : state.entryAccidental === '#' || state.entryAccidental === '##' ? 'sharp' : undefined,
+              tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+              articulations: state.entryArticulation ? [state.entryArticulation] : undefined,
+              overflow: 'fit',
+            });
+            if (res.overflowedBar !== null) {
+              showToast(`Not enough room in Bar ${res.overflowedBar} — shorten or delete a note first.`, true);
+              onChange();
+              return;
+            }
+            audioEngine.triggerTrackNote(track, midi, audioEngine.audioContext!.currentTime, 0.4, 0.82);
+            const noteLbl = midiToName(midi, (SCALES[barKey] ?? SCALES['C Major']).preferFlats);
+            const trimTxt = res.trimmed ? ' (trimmed bar end — Undo to revert)' : '';
+            showToast(`Inserted ${noteLbl} before ${gapTarget.anchorLabel}${trimTxt}.`);
+          }
+          markGuideStep('edit');
           onChange();
           return;
         }
-        audioEngine.triggerTrackNote(track, midi, audioEngine.audioContext!.currentTime, 0.4, 0.82);
-        if (res.fitted) showToast(`Fitted note to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
+
+        if (state.entryRest) {
+          const res = placeSequentialNoteInBar(track, barIdx, {
+            durationTicks: effDur,
+            isRest: true,
+            tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+            voice: state.entryVoice,
+          });
+          if (!res) {
+            showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — hover between notes to insert, or delete a note.`);
+            onChange();
+            return;
+          }
+          if (res.fitted) showToast(`Fitted rest to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
+        } else {
+          const clef = getTrackClef(track);
+          let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+          if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
+          else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
+          else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
+          else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
+          midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
+
+          const isHarmony = getTrackKey(track) === 'harmony';
+          const res = placeSequentialNoteInBar(track, barIdx, {
+            pitchMidi: midi,
+            durationTicks: effDur,
+            velocity: isHarmony ? 0.68 : 0.85,
+            accidental: state.entryAccidental !== 'auto' ? state.entryAccidental : undefined,
+            preferredSpelling: state.entryAccidental === 'b' || state.entryAccidental === 'bb' ? 'flat' : state.entryAccidental === '#' || state.entryAccidental === '##' ? 'sharp' : undefined,
+            tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
+            voice: state.entryVoice,
+            articulations: state.entryArticulation ? [state.entryArticulation] : undefined,
+          });
+          if (!res) {
+            showToast(`Bar ${barIdx + 1} is full (${formatTimeSig(getBarTimeSig(barIdx, state))}) — hover between notes to insert, or delete a note.`);
+            onChange();
+            return;
+          }
+          audioEngine.triggerTrackNote(track, midi, audioEngine.audioContext!.currentTime, 0.4, 0.82);
+          if (res.fitted) showToast(`Fitted note to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
+        }
       }
       markGuideStep('edit');
       onChange();

@@ -3,6 +3,12 @@
   cursor: crosshair;
   transition: background-color 0.1s ease, opacity 0.1s ease;
 }
+.svg-note-hit {
+  cursor: grab;
+}
+.svg-note-hit:active {
+  cursor: grabbing;
+}
 .sec-bar-cell:hover {
   background: rgba(255, 255, 255, 0.045);
 }

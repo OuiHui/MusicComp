@@ -1075,6 +1075,7 @@ function renderSystemSvgMarkup(sys: ScoreSystem, tracks: Track[], totalBars: num
 
   p.push(`<rect class="svg-marquee" x="0" y="0" width="0" height="0" fill="rgba(90,155,212,0.18)" stroke="#5A9BD4" stroke-width="1.2" opacity="0" pointer-events="none" />`);
   p.push(`<g class="svg-hover-ghost" opacity="0" pointer-events="none"><ellipse class="svg-ghost-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" opacity="0.58" /><line class="svg-ghost-line" x1="0" y1="8" x2="0" y2="${viewH - 8}" stroke="#5A9BD4" stroke-width="0.65" stroke-dasharray="2 2" opacity="0.4" /></g>`);
+  p.push(`<g class="svg-insert-caret" opacity="0" pointer-events="none"><line class="svg-insert-line" x1="0" y1="0" x2="0" y2="56" stroke="#4FA88B" stroke-width="1.8" stroke-dasharray="3 2" /><polygon class="svg-insert-top" points="0,0 -3.5,-5 3.5,-5" fill="#4FA88B" /><polygon class="svg-insert-bot" points="0,56 -3.5,61 3.5,61" fill="#4FA88B" /><ellipse class="svg-insert-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" fill-opacity="0.72" stroke="#111316" stroke-width="0.9" /><rect class="svg-insert-pill-bg" x="0" y="0" width="20" height="12" rx="3" fill="#0F141A" stroke="#4FA88B" stroke-width="0.9" /><text class="svg-insert-pill-txt" x="0" y="0" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" font-weight="700" fill="#9FE4CB">+N</text></g>`);
   p.push(`<line id="svg-playhead-${sysIdx}" class="svg-playhead" x1="${SCORE_LEFT}" y1="6" x2="${SCORE_LEFT}" y2="${viewH - 6}" stroke="#E05A3A" stroke-width="1.8" opacity="0" />`);
   return p.join('');
 }

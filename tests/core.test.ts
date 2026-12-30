@@ -109,7 +109,10 @@ import {
   humanizeTrackNotes,
   insertBarAt,
   insertBarsAt,
+  getAdjacentNoteId,
+  insertEventAfterNote,
   insertEventBeforeNote,
+  moveEventsToSlot,
   invertMelody,
   legatoTrackNotes,
   loadBlueprintIntoState,
@@ -1835,6 +1838,88 @@ describe('Insert Before Note & Quick Chord Builder', () => {
     expect(r4.note).toBeNull();
     expect(s.history.length).toBe(histBefore);
     expect(s.tracks.melody.notes.map((n) => n.startTick)).toEqual([0, 960]);
+
+    // Fit mode inserts into a completely full bar by trimming the trailing event cleanly
+    const r5 = insertEventBeforeNote('f2', { isRest: true, durationTicks: 480, overflow: 'fit' }, s);
+    expect(r5.overflowedBar).toBeNull();
+    expect(r5.trimmed).toBe(true);
+    expect(r5.note?.startTick).toBe(960);
+    expect(r5.note?.isRest).toBe(true);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'f2')?.startTick).toBe(1440);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'f2')?.durationTicks).toBe(480);
+  });
+
+  it('inserts notes/rests after a note or chord and steps adjacent events cleanly', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'n1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'n1b', pitchMidi: 64, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'n2', pitchMidi: 67, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'n3', pitchMidi: 72, startTick: 960, durationTicks: 960, velocity: 0.85 },
+    ];
+
+    // Adjacent stepping skips chord siblings and respects track boundaries
+    expect(getAdjacentNoteId('n1', -1, s)).toBeNull();
+    expect(getAdjacentNoteId('n1', 1, s)?.noteId).toBe('n2');
+    expect(getAdjacentNoteId('n1b', 1, s)?.noteId).toBe('n2');
+    expect(getAdjacentNoteId('n2', -1, s)?.note.startTick).toBe(0);
+    expect(getAdjacentNoteId('n3', 1, s)).toBeNull();
+
+    // Insert quarter note after chord n1/n1b in full bar with fit -> trims n3 from 960 to 480
+    const afterRes = insertEventAfterNote('n1', { isRest: false, pitchMidi: 62, durationTicks: 480, overflow: 'fit' }, s);
+    expect(afterRes.overflowedBar).toBeNull();
+    expect(afterRes.trimmed).toBe(true);
+    expect(afterRes.note?.startTick).toBe(480);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'n2')?.startTick).toBe(960);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'n3')?.startTick).toBe(1440);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'n3')?.durationTicks).toBe(480);
+
+    // Insert rest after the very last note in a full bar with fit -> trims trailing note cleanly
+    const endRes = insertEventAfterNote('n3', { isRest: true, durationTicks: 240, overflow: 'fit' }, s);
+    expect(endRes.overflowedBar).toBeNull();
+    expect(endRes.trimmed).toBe(true);
+    expect(endRes.note?.startTick).toBe(1680);
+    expect(endRes.note?.durationTicks).toBe(240);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'n3')?.durationTicks).toBe(240);
+  });
+
+  it('reorders events within a full bar and moves events across bars with undoable fit', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'a', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'b', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'c', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'd', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+      { id: 'e', pitchMidi: 62, startTick: 1920, durationTicks: 480, velocity: 0.85 },
+      { id: 'f', pitchMidi: 65, startTick: 2400, durationTicks: 480, velocity: 0.85 },
+    ];
+
+    // Same-bar reorder in a completely full bar never trims or overflows: [a, b, c, d] -> [a, c, b, d]
+    const sameRes = moveEventsToSlot(['b'], { barIdx: 0, beforeNoteId: 'd' }, { overflow: 'fit' }, s);
+    expect(sameRes.overflowedBar).toBeNull();
+    expect(sameRes.trimmed).toBe(false);
+    expect(sameRes.moved).toBe(1);
+    const bar0Order = s.tracks.melody.notes.filter((n) => n.startTick < 1920).map((n) => [n.id, n.startTick]);
+    expect(bar0Order).toEqual([['a', 0], ['c', 480], ['b', 960], ['d', 1440]]);
+
+    // No-op drop back at same position does not push undo snapshot
+    const histBefore = s.history.length;
+    const noopRes = moveEventsToSlot(['b'], { barIdx: 0, beforeNoteId: 'd' }, { overflow: 'fit' }, s);
+    expect(noopRes.moved).toBe(0);
+    expect(s.history.length).toBe(histBefore);
+
+    // Cross-bar move: move 'd' from Bar 1 before 'e' in Bar 2 -> Bar 1 compacts, Bar 2 becomes [d, e, f]
+    const crossRes = moveEventsToSlot(['d'], { barIdx: 1, beforeNoteId: 'e' }, { overflow: 'fit' }, s);
+    expect(crossRes.overflowedBar).toBeNull();
+    expect(crossRes.trimmed).toBe(false);
+    expect(s.tracks.melody.notes.filter((n) => n.startTick < 1920).map((n) => [n.id, n.startTick])).toEqual([
+      ['a', 0], ['c', 480], ['b', 960],
+    ]);
+    expect(s.tracks.melody.notes.filter((n) => n.startTick >= 1920 && n.startTick < 3840).map((n) => [n.id, n.startTick])).toEqual([
+      ['d', 1920], ['e', 2400], ['f', 2880],
+    ]);
   });
 
   it('builds and switches chords cleanly from the selected note root without duplicating tones or changing voice', () => {
