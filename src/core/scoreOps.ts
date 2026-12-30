@@ -988,11 +988,76 @@ export function toggleNoteTriplet(ids: Set<string>, targetState: AppState = stat
 }
 
 export function toggleNoteTie(ids: Set<string>, targetState: AppState = state): number {
-  return forEachSelectedNote(ids, (_track, note) => {
-    if (note.isRest) return false;
-    note.tied = !note.tied;
-    return true;
-  }, targetState);
+  if (!ids.size) return 0;
+  let changed = 0;
+  let saved = false;
+  const ensureSaved = () => {
+    if (!saved) { saveSnapshot(targetState); saved = true; }
+  };
+
+  getAllTracks(targetState).forEach((track) => {
+    const selected = track.notes.filter((n) => ids.has(n.id) && !n.isRest);
+    if (!selected.length) return;
+
+    const byVoicePitch = new Map<string, NoteEvent[]>();
+    selected.forEach((n) => {
+      const k = `${n.voice ?? 1}:${n.pitchMidi}`;
+      const list = byVoicePitch.get(k) ?? [];
+      list.push(n);
+      byVoicePitch.set(k, list);
+    });
+
+    byVoicePitch.forEach((group) => {
+      group.sort((a, b) => a.startTick - b.startTick);
+      // Partition into contiguous adjacent chains so selecting consecutive notes ties
+      // forward without stamping a dangling tie onto the trailing note of the chain.
+      const chains: NoteEvent[][] = [];
+      let cur: NoteEvent[] = [group[0]];
+      for (let i = 1; i < group.length; i++) {
+        const prev = cur[cur.length - 1];
+        const cand = group[i];
+        if (Math.abs(cand.startTick - (prev.startTick + prev.durationTicks)) <= 20) {
+          cur.push(cand);
+        } else {
+          chains.push(cur);
+          cur = [cand];
+        }
+      }
+      chains.push(cur);
+
+      chains.forEach((chain) => {
+        if (chain.length === 1) {
+          ensureSaved();
+          chain[0].tied = !chain[0].tied;
+          changed++;
+          return;
+        }
+        const starters = chain.slice(0, -1);
+        const last = chain[chain.length - 1];
+        const allTied = starters.every((n) => Boolean(n.tied));
+        ensureSaved();
+        starters.forEach((n) => {
+          n.tied = !allTied;
+          changed++;
+        });
+        if (last.tied) {
+          const hasNext = track.notes.some(
+            (cand) =>
+              cand.id !== last.id &&
+              !cand.isRest &&
+              (cand.voice ?? 1) === (last.voice ?? 1) &&
+              cand.pitchMidi === last.pitchMidi &&
+              Math.abs(cand.startTick - (last.startTick + last.durationTicks)) <= 20
+          );
+          if (!hasNext) {
+            last.tied = false;
+            changed++;
+          }
+        }
+      });
+    });
+  });
+  return changed;
 }
 
 export function toggleNoteSlur(ids: Set<string>, targetState: AppState = state): number {
@@ -1058,6 +1123,203 @@ export function setNoteVoice(ids: Set<string>, voice: 1 | 2, targetState: AppSta
   }, targetState);
 }
 
+export function insertEventBeforeNote(
+  noteId: string,
+  opts: { isRest: boolean; durationTicks: number; pitchMidi?: number; velocity?: number; tuplet?: { actual: number; normal: number } | null },
+  targetState: AppState = state
+): { note: NoteEvent | null; overflowedBar: number | null; fitted: boolean; track: Track | null } {
+  for (const track of getAllPitchedTracks(targetState)) {
+    const anchor = track.notes.find((n) => n.id === noteId);
+    if (!anchor) continue;
+
+    const barIdx = getBarAtTick(anchor.startTick, targetState);
+    const barStart = getBarStartTick(barIdx, targetState);
+    const barDur = getBarDurationTicks(barIdx, targetState);
+    const barEnd = barStart + barDur;
+    const voice: 1 | 2 = (anchor.voice ?? 1) as 1 | 2;
+
+    const bvNotes = track.notes.filter(
+      (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd
+    );
+    const backup = bvNotes.map((n) => ({
+      note: n,
+      startTick: n.startTick,
+      durationTicks: n.durationTicks,
+      tuplet: n.tuplet ? { ...n.tuplet } : n.tuplet,
+    }));
+
+    const requestedDur = Math.max(20, Math.round(opts.durationTicks));
+    const placedDur = Math.min(requestedDur, barDur);
+    const fitted = placedDur < requestedDur;
+    const insertTick = anchor.startTick;
+
+    saveSnapshot(targetState);
+    const isRest = Boolean(opts.isRest);
+    const newNote: NoteEvent = {
+      id: uid(),
+      pitchMidi: isRest ? 60 : (opts.pitchMidi ?? anchor.pitchMidi),
+      startTick: insertTick,
+      durationTicks: placedDur,
+      velocity: isRest ? 0 : (opts.velocity ?? Math.max(0.5, anchor.velocity || 0.85)),
+      ...(isRest ? { isRest: true } : {}),
+      tuplet: opts.tuplet && !fitted ? { ...opts.tuplet } : null,
+      voice,
+    };
+
+    // Shift the anchor (and its chord siblings) and every later event right
+    bvNotes.forEach((n) => {
+      if (n.startTick >= insertTick) n.startTick += placedDur;
+    });
+    track.notes.push(newNote);
+
+    const groups = groupEventsByStartTick([...bvNotes, newNote]);
+    let totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+    const toRemove = new Set<string>();
+
+    // Absorb trailing explicit rests first if bar overflows
+    if (totalDur > barDur) {
+      let overflow = totalDur - barDur;
+      for (let i = groups.length - 1; i >= 0 && overflow > 0; i--) {
+        const g = groups[i];
+        if (g.notes.includes(newNote) || !g.notes.every((n) => n.isRest)) continue;
+        if (g.durationTicks <= overflow) {
+          g.notes.forEach((n) => toRemove.add(n.id));
+          overflow -= g.durationTicks;
+          g.durationTicks = 0;
+        } else {
+          const nextDur = g.durationTicks - overflow;
+          g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+          g.durationTicks = nextDur;
+          overflow = 0;
+        }
+      }
+      totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+    }
+
+    if (totalDur > barDur) {
+      track.notes = track.notes.filter((n) => n.id !== newNote.id);
+      backup.forEach((bk) => {
+        bk.note.startTick = bk.startTick;
+        bk.note.durationTicks = bk.durationTicks;
+        bk.note.tuplet = bk.tuplet;
+      });
+      targetState.history.pop();
+      return { note: null, overflowedBar: barIdx + 1, fitted: false, track };
+    }
+
+    if (toRemove.size) {
+      track.notes = track.notes.filter((n) => !toRemove.has(n.id));
+    }
+    reflowBarVoice(track, barIdx, voice, targetState);
+    track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+    return { note: newNote, overflowedBar: null, fitted, track };
+  }
+  return { note: null, overflowedBar: null, fitted: false, track: null };
+}
+
+export type QuickChordKind =
+  | 'diatonic'
+  | 'diatonic7'
+  | 'maj'
+  | 'min'
+  | 'maj7'
+  | 'min7'
+  | 'dom7'
+  | '5'
+  | 'sus2'
+  | 'sus4'
+  | 'dim'
+  | 'aug';
+
+const QUICK_CHORD_SEMITONES: Partial<Record<QuickChordKind, number[]>> = {
+  maj: [0, 4, 7],
+  min: [0, 3, 7],
+  maj7: [0, 4, 7, 11],
+  min7: [0, 3, 7, 10],
+  dom7: [0, 4, 7, 10],
+  '5': [0, 7],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+  dim: [0, 3, 6],
+  aug: [0, 4, 8],
+};
+
+/**
+ * Builds a chord directly on each selected note (using the lowest selected note at each tick/voice
+ * as root). Replaces existing chord siblings at the same (startTick, voice) cleanly.
+ */
+export function buildChordOnSelectedNotes(
+  ids: Set<string>,
+  kind: QuickChordKind,
+  targetState: AppState = state
+): { chordNoteIds: string[]; rootPitches: number[]; track: Track | null } {
+  if (!ids.size) return { chordNoteIds: [], rootPitches: [], track: null };
+  const chordNoteIds: string[] = [];
+  const rootPitches: number[] = [];
+  let firstTrack: Track | null = null;
+  let saved = false;
+
+  getAllPitchedTracks(targetState).forEach((track) => {
+    const selected = track.notes.filter((n) => ids.has(n.id) && !n.isRest);
+    if (!selected.length) return;
+    if (!firstTrack) firstTrack = track;
+
+    // Group selected notes by (startTick, voice) and pick the lowest pitch as the chord root
+    const rootsBySlot = new Map<string, NoteEvent>();
+    selected.forEach((n) => {
+      const slotKey = `${n.startTick}:${n.voice ?? 1}`;
+      const existing = rootsBySlot.get(slotKey);
+      if (!existing || n.pitchMidi < existing.pitchMidi) rootsBySlot.set(slotKey, n);
+    });
+
+    if (!saved) { saveSnapshot(targetState); saved = true; }
+    const toRemove = new Set<string>();
+    const toAdd: NoteEvent[] = [];
+
+    rootsBySlot.forEach((root) => {
+      const voice = (root.voice ?? 1) as 1 | 2;
+      const key = getBarKeyMode(getBarAtTick(root.startTick, targetState), targetState);
+
+      // Remove existing non-root siblings in the same (startTick, voice) so repeated clicks switch chords cleanly
+      track.notes.forEach((n) => {
+        if (n.id !== root.id && !n.isRest && n.startTick === root.startTick && (n.voice ?? 1) === voice) {
+          toRemove.add(n.id);
+        }
+      });
+
+      const pitches = kind === 'diatonic'
+        ? [0, 2, 4].map((st) => moveMidiByScaleSteps(root.pitchMidi, st, key))
+        : kind === 'diatonic7'
+        ? [0, 2, 4, 6].map((st) => moveMidiByScaleSteps(root.pitchMidi, st, key))
+        : (QUICK_CHORD_SEMITONES[kind] ?? [0, 4, 7]).map((semi) => Math.max(21, Math.min(108, root.pitchMidi + semi)));
+
+      const uniquePitches = [...new Set(pitches)].sort((a, b) => a - b);
+      chordNoteIds.push(root.id);
+      rootPitches.push(...uniquePitches);
+      uniquePitches.forEach((midi) => {
+        if (midi === root.pitchMidi) return;
+        const id = uid();
+        toAdd.push({
+          id,
+          pitchMidi: midi,
+          startTick: root.startTick,
+          durationTicks: root.durationTicks,
+          velocity: Math.max(0.25, +(root.velocity * 0.9).toFixed(2)),
+          tuplet: root.tuplet ? { ...root.tuplet } : null,
+          voice,
+        });
+        chordNoteIds.push(id);
+      });
+    });
+
+    if (toRemove.size) track.notes = track.notes.filter((n) => !toRemove.has(n.id));
+    if (toAdd.length) track.notes.push(...toAdd);
+    track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  });
+
+  return { chordNoteIds, rootPitches, track: firstTrack };
+}
+
 export function harmonizeSelectedNotes(ids: Set<string>, scaleSteps: number, targetState: AppState = state): string[] {
   const newIds: string[] = [];
   let saved = false;
@@ -1065,10 +1327,15 @@ export function harmonizeSelectedNotes(ids: Set<string>, scaleSteps: number, tar
     const toAdd: NoteEvent[] = [];
     track.notes.forEach((n) => {
       if (!ids.has(n.id) || n.isRest) return;
-      if (!saved) { saveSnapshot(targetState); saved = true; }
       const key = getBarKeyMode(getBarAtTick(n.startTick, targetState), targetState);
       const harmPitch = moveMidiByScaleSteps(n.pitchMidi, scaleSteps, key);
       if (harmPitch === n.pitchMidi) return;
+      const voice = (n.voice ?? 1) as 1 | 2;
+      const exists =
+        track.notes.some((ex) => !ex.isRest && ex.startTick === n.startTick && (ex.voice ?? 1) === voice && ex.pitchMidi === harmPitch) ||
+        toAdd.some((ex) => ex.startTick === n.startTick && (ex.voice ?? 1) === voice && ex.pitchMidi === harmPitch);
+      if (exists) return;
+      if (!saved) { saveSnapshot(targetState); saved = true; }
       const id = uid();
       toAdd.push({
         id,
@@ -1076,7 +1343,8 @@ export function harmonizeSelectedNotes(ids: Set<string>, scaleSteps: number, tar
         startTick: n.startTick,
         durationTicks: n.durationTicks,
         velocity: Math.max(0.25, +(n.velocity * 0.85).toFixed(2)),
-        voice: scaleSteps < 0 ? 2 : 1,
+        tuplet: n.tuplet ? { ...n.tuplet } : null,
+        voice,
       });
       newIds.push(id);
     });

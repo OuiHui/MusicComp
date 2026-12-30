@@ -914,6 +914,10 @@
             <span id="selection-count-label" class="font-semibold text-[#D6EAFF]">0 notes selected</span>
           </div>
           <div class="flex flex-wrap items-center gap-1">
+            <button data-sel-act="rest-before" class="sel-act-btn hw-btn px-2 text-[12px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest before selected note (Shift+R)">+ Rest</button>
+            <button data-sel-act="note-before" class="sel-act-btn hw-btn px-2 text-[12px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note before selected note (Shift+N)">+ Note</button>
             <button data-sel-act="up" class="sel-act-btn hw-btn px-2.5 text-[12px]">↑ Key</button>
             <button data-sel-act="down" class="sel-act-btn hw-btn px-2.5 text-[12px]">↓ Key</button>
             <button data-sel-act="left" class="sel-act-btn hw-btn px-2.5 text-[12px]">←</button>
@@ -1647,14 +1651,42 @@
             <button type="button" id="note-insp-triplet" class="hw-btn !min-h-[26px] !px-1 text-[11.5px] font-mono-tech" title="Triplet (T)">3</button>
           </div>
         </div>
+        <div class="flex flex-col gap-1">
+          <span class="micro-label">Insert Before</span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" id="btn-insp-rest-before" class="hw-btn !min-h-[26px] text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/45" title="Insert rest before selected note (Shift+R)">+ Rest Before</button>
+            <button type="button" id="btn-insp-note-before" class="hw-btn !min-h-[26px] text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/45" title="Insert note before selected note (Shift+N)">+ Note Before</button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="micro-label">Make Chord</span>
+          <div class="grid grid-cols-4 gap-1" role="group" aria-label="Build chord from selected note">
+            <button type="button" data-quick-chord="diatonic" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="In-key triad (1-3-5)">Key 3</button>
+            <button type="button" data-quick-chord="diatonic7" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="In-key seventh (1-3-5-7)">Key 7</button>
+            <button type="button" data-quick-chord="maj" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Major triad">Maj</button>
+            <button type="button" data-quick-chord="min" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Minor triad">Min</button>
+            <button type="button" data-quick-chord="maj7" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Major 7th chord">Maj7</button>
+            <button type="button" data-quick-chord="min7" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Minor 7th chord">m7</button>
+            <button type="button" data-quick-chord="dom7" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Dominant 7th chord">7</button>
+            <button type="button" data-quick-chord="5" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Power chord (root + 5th)">5th</button>
+            <button type="button" data-quick-chord="sus2" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Suspended 2nd">Sus2</button>
+            <button type="button" data-quick-chord="sus4" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Suspended 4th">Sus4</button>
+            <button type="button" data-quick-chord="dim" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Diminished triad">Dim</button>
+            <button type="button" data-quick-chord="aug" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Augmented triad">Aug</button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="micro-label">Add Tone</span>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-harm-iv="2" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+3rd</button>
+            <button data-harm-iv="4" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+5th</button>
+            <button data-harm-iv="5" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+6th</button>
+            <button data-harm-iv="7" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+8ve</button>
+          </div>
+        </div>
         <div class="flex items-center gap-1.5">
           <input id="note-lyric-input" type="text" placeholder="Lyric syllable…" class="hw-select text-[12px] flex-1" />
           <button id="btn-note-lyric-save" class="hw-btn px-2.5 text-[12px]">Set</button>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <button data-harm-iv="2" class="harm-btn hw-btn text-[12px]">+3rd</button>
-          <button data-harm-iv="4" class="harm-btn hw-btn text-[12px]">+5th</button>
-          <button data-harm-iv="5" class="harm-btn hw-btn text-[12px]">+6th</button>
         </div>
       </div>
       </div>

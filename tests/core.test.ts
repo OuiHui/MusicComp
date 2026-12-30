@@ -57,7 +57,7 @@ import {
   setSelectedBarRange,
 } from '../src/core/selection';
 import { runLinter } from '../src/core/linter';
-import { resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
+import { resolveChordTieDir, resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
 import {
   addBars,
   addChordAtBarBeat,
@@ -69,6 +69,7 @@ import {
   applyEuclideanDrumRow,
   applyLinterFix,
   applyScoreDurationMutation,
+  buildChordOnSelectedNotes,
   buildFullSongArrangement,
   changeProjectKey,
   clearAllChords,
@@ -103,6 +104,7 @@ import {
   humanizeTrackNotes,
   insertBarAt,
   insertBarsAt,
+  insertEventBeforeNote,
   invertMelody,
   legatoTrackNotes,
   loadBlueprintIntoState,
@@ -1733,5 +1735,126 @@ describe('Stem, Tie & Slur Direction Engraving Rules', () => {
     // Two-voice: V1 above (-1), V2 below (+1)
     expect(resolveCurveDir([true, true], 1, true)).toBe(-1);
     expect(resolveCurveDir([false, false], 2, true)).toBe(1);
+  });
+
+  it('splits chord tie directions outward (lower notes below, upper notes above)', () => {
+    // Single note keeps fallback
+    expect(resolveChordTieDir(0, 1, -1)).toBe(-1);
+    expect(resolveChordTieDir(0, 1, 1)).toBe(1);
+    // 2-note chord: bottom below (+1), top above (-1)
+    expect(resolveChordTieDir(0, 2, -1)).toBe(1);
+    expect(resolveChordTieDir(1, 2, -1)).toBe(-1);
+    // 3-note chord: bottom below (+1), middle keeps fallback, top above (-1)
+    expect(resolveChordTieDir(0, 3, -1)).toBe(1);
+    expect(resolveChordTieDir(1, 3, -1)).toBe(-1);
+    expect(resolveChordTieDir(1, 3, 1)).toBe(1);
+    expect(resolveChordTieDir(2, 3, 1)).toBe(-1);
+    // 4-note chord: lower pair below (+1), upper pair above (-1)
+    expect(resolveChordTieDir(0, 4, -1)).toBe(1);
+    expect(resolveChordTieDir(1, 4, -1)).toBe(1);
+    expect(resolveChordTieDir(2, 4, 1)).toBe(-1);
+    expect(resolveChordTieDir(3, 4, 1)).toBe(-1);
+  });
+
+  it('ties consecutive selected chord pairs forward without stamping a dangling tie on the trailing chord', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.bass.notes = [
+      { id: 'g1', pitchMidi: 55, startTick: 480, durationTicks: 1440, velocity: 0.85 },
+      { id: 'b1', pitchMidi: 59, startTick: 480, durationTicks: 1440, velocity: 0.85 },
+      { id: 'g2', pitchMidi: 55, startTick: 1920, durationTicks: 1920, velocity: 0.85, tied: true },
+      { id: 'b2', pitchMidi: 59, startTick: 1920, durationTicks: 1920, velocity: 0.85, tied: true },
+    ];
+    const allIds = new Set(['g1', 'b1', 'g2', 'b2']);
+
+    // First toggle: ties bar 1 forward and clears stale dangling ties on bar 2
+    toggleNoteTie(allIds, s);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'g1')?.tied).toBe(true);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b1')?.tied).toBe(true);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'g2')?.tied).toBe(false);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b2')?.tied).toBe(false);
+
+    // Second toggle: unties bar 1 cleanly
+    toggleNoteTie(allIds, s);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'g1')?.tied).toBe(false);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b1')?.tied).toBe(false);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'g2')?.tied).toBe(false);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b2')?.tied).toBe(false);
+  });
+});
+
+describe('Insert Before Note & Quick Chord Builder', () => {
+  it('inserts a rest or note prior to a chord/note, shifts later notes right, absorbs trailing rests, and reverts when full', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.bass.notes = [
+      { id: 'b1', pitchMidi: 43, startTick: 0, durationTicks: 480, velocity: 0.82 },
+      { id: 'b2', pitchMidi: 47, startTick: 0, durationTicks: 480, velocity: 0.82 },
+    ];
+
+    // Insert quarter rest before bass chord at Beat 1 -> shifts both G2 & B2 to Beat 2 (480)
+    const r1 = insertEventBeforeNote('b2', { isRest: true, durationTicks: 480 }, s);
+    expect(r1.overflowedBar).toBeNull();
+    expect(r1.note?.isRest).toBe(true);
+    expect(r1.note?.startTick).toBe(0);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b1')?.startTick).toBe(480);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b2')?.startTick).toBe(480);
+
+    // Insert quarter note before b1 -> shifts rest or chord? Inserting before b1 puts new note at 480, chord moves to 960
+    const r2 = insertEventBeforeNote('b1', { isRest: false, durationTicks: 480, pitchMidi: 45 }, s);
+    expect(r2.overflowedBar).toBeNull();
+    expect(r2.note?.startTick).toBe(480);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b1')?.startTick).toBe(960);
+    expect(s.tracks.bass.notes.find((n) => n.id === 'b2')?.startTick).toBe(960);
+
+    // Full bar with trailing rest absorbs rest cleanly
+    s.tracks.melody.notes = [
+      { id: 'm1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'm2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'm3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'mr', pitchMidi: 60, startTick: 1440, durationTicks: 480, velocity: 0, isRest: true },
+    ];
+    const r3 = insertEventBeforeNote('m1', { isRest: true, durationTicks: 480 }, s);
+    expect(r3.overflowedBar).toBeNull();
+    expect(s.tracks.melody.notes.find((n) => n.id === 'm1')?.startTick).toBe(480);
+    expect(s.tracks.melody.notes.find((n) => n.id === 'mr')).toBeUndefined();
+
+    // Completely full bar with no rests reverts cleanly and does not add a dead undo snapshot
+    const histBefore = s.history.length;
+    s.tracks.melody.notes = [
+      { id: 'f1', pitchMidi: 60, startTick: 0, durationTicks: 960, velocity: 0.85 },
+      { id: 'f2', pitchMidi: 64, startTick: 960, durationTicks: 960, velocity: 0.85 },
+    ];
+    const r4 = insertEventBeforeNote('f1', { isRest: true, durationTicks: 480 }, s);
+    expect(r4.overflowedBar).toBe(1);
+    expect(r4.note).toBeNull();
+    expect(s.history.length).toBe(histBefore);
+    expect(s.tracks.melody.notes.map((n) => n.startTick)).toEqual([0, 960]);
+  });
+
+  it('builds and switches chords cleanly from the selected note root without duplicating tones or changing voice', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.bass.notes = [
+      { id: 'root', pitchMidi: 48, startTick: 0, durationTicks: 480, velocity: 0.85, voice: 1 },
+    ];
+
+    // Build Major triad on C3 -> [48, 52, 55]
+    const maj = buildChordOnSelectedNotes(new Set(['root']), 'maj', s);
+    expect(maj.chordNoteIds).toHaveLength(3);
+    expect(s.tracks.bass.notes.map((n) => n.pitchMidi).sort((a, b) => a - b)).toEqual([48, 52, 55]);
+    expect(s.tracks.bass.notes.every((n) => (n.voice ?? 1) === 1)).toBe(true);
+
+    // Switching to Min7 replaces siblings cleanly -> [48, 51, 55, 58]
+    const min7 = buildChordOnSelectedNotes(new Set(maj.chordNoteIds), 'min7', s);
+    expect(min7.chordNoteIds).toHaveLength(4);
+    expect(s.tracks.bass.notes.map((n) => n.pitchMidi).sort((a, b) => a - b)).toEqual([48, 51, 55, 58]);
+
+    // Harmonizing with an existing tone (+3rd in C Major = E, not duplicated if already present)
+    s.tracks.bass.notes = [
+      { id: 'hroot', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85, voice: 1 },
+    ];
+    expect(harmonizeSelectedNotes(new Set(['hroot']), 2, s)).toHaveLength(1);
+    expect(harmonizeSelectedNotes(new Set(['hroot']), 2, s)).toHaveLength(0);
   });
 });

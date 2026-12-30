@@ -1,0 +1,96 @@
+# CadenceLab Architecture & Feature Map
+
+Fast lookup guide for finding where every feature, UI element, audio engine, and API route is implemented.  
+**Rule for agents:** When you add, move, rename, or remove functionality, update the relevant table/section here before finishing.
+
+---
+
+## 1. Quick Feature Lookup (Find Code by Task)
+
+| Functionality | Primary File(s) | Key Symbols / Anchors |
+| :--- | :--- | :--- |
+| **App bootstrap, global shortcuts & main render loop** | `src/main.ts` | `renderAll`, `animLoop`, `runSelectionAction`, `applyDurationToSelection`, `bindGlobalControls`, `window.addEventListener('keydown', ...)` |
+| **HTML shell, modals, toolbars & element IDs** | `index.html` | `#stage-score`, `#selection-bar`, `#note-inspector-panel`, `#stage-soundlab`, `#stage-mixer`, `#bottom-drawer`, `#library-modal` |
+| **Score SVG layout, systems, bars, stems, beams, chords, ties & slurs** | `src/renderers/scoreDraw.ts` | `getScoreSystems`, `renderScoreSVG`, `resolveStemUp`, `resolveCurveDir`, `resolveChordTieDir`, `drawPitchedStaffNotes` (shared stems, split chord tie crescents, cross-system half-arch ties & second-interval offsets on all pitched tracks), `drawRhythmStaffNotes`, `updateScorePlayhead` |
+| **Vector clefs, key/time sigs, rests, articulations & rings** | `src/renderers/scoreGlyphs.ts` | `drawClef`, `drawKeySignature`, `drawKeySignatureChange`, `drawTimeSignature`, `drawRestGlyph`, `drawArticulations`, `drawOrnament`, `drawSelectionRing` |
+| **Score mouse click, drag pitch, hover ghost & marquee select** | `src/renderers/scoreSvg.ts` | `bindScoreInteractions`, `toggleNoteNames` |
+| **Section strip, chord row, lane headers & bar context menu** | `src/renderers/scoreTimeline.ts` | `renderSectionStrip`, `renderChordTrack`, `renderLaneHeaders`, `renderScoreTrackActions`, `syncScoreSystemsShell` |
+| **Note selection & bar-range selection state** | `src/core/selection.ts` | `selectedNoteIds`, `getSelectionSource`, `setSelectionSource`, `getSelectedNotes`, `getSelectedBarRange`, `setSelectedBarRange`, `getPlaybackBarRange` |
+| **Sequential bar entry, insert-before, bar packing, score duration/delete, quick chords & markings** | `src/core/scoreOps.ts` | `getNextSequentialSlotInBar`, `placeSequentialNoteInBar`, `insertEventBeforeNote`, `buildChordOnSelectedNotes`, `reflowBarVoice`, `repairAllPitchedBars`, `deleteNotesOnScore`, `applyScoreDurationMutation`, `setTimeSignature`, `setKeySignatureChange`, `setTempoChange`, `setBarline`, `toggleRepeatStart`, `setVolta`, `setNavMarker`, `addDynamicMark`, `addHairpin`, `addTextMark`, `setNoteAccidental`, `toggleEnharmonicSpelling`, `toggleNoteTie`, `toggleNoteSlur`, `toggleNoteArticulation`, `setNoteOrnament`, `setNoteLyric`, `setNoteVoice`, `harmonizeSelectedNotes`, `moveSelectedNotes` |
+| **Bar add/insert/delete/move/duplicate & note/bar clipboard** | `src/core/arrangement.ts` | `addBars`, `insertBarsAt`, `deleteBarRange`, `moveBarRange`, `duplicateBarRangeAt`, `buildFullSongArrangement`, `copyNotes`, `cutNotes`, `pasteNotes`, `duplicateNotes`, `deleteNotesByIds`, `copyBarRange`, `pasteBarRange` |
+| **Variable meter, key changes, tempo ramps, dynamics & repeats** | `src/core/meter.ts` | `getBarTimeSig`, `getBarDurationTicks`, `getBarStartTick`, `getSongTotalTicks`, `getBarAtTick`, `getBarKeyMode`, `getBarTempo`, `getDynamicVelocityAtTick`, `expandPlaybackBarOrder`, `classifyDurationTicks`, `getEffectiveEntryDuration` |
+| **Pitch spelling, chords, Roman numerals, scale steps & melody classification** | `src/core/theory.ts` | `spellMidiForKey`, `applyAccidentalToMidi`, `toggleEnharmonicOfNote`, `buildChordPitches`, `formatChordSymbol`, `computeRoman`, `classifyMelodyNote`, `diatonicStepToMidiInKey`, `moveMidiByScaleSteps`, `mapMidiBetweenKeys` |
+| **Key/project transforms, Euclidean drums & mentor linter fixes** | `src/core/transforms.ts` | `changeProjectKey`, `transposeProject`, `applyChordProgression`, `applyEuclideanDrumRow`, `quantizeTrackNotes`, `humanizeTrackNotes`, `legatoTrackNotes`, `scaleSnapTrackNotes`, `shiftTrackOctave`, `invertMelody`, `retrogradeMelody`, `generateBar4Fill`, `applyLinterFix` |
+| **Central state store, undo/redo, chord sync, tracks & serialization** | `src/core/state.ts` | `state`, `createInitialState`, `serializeState`, `applySerializedProject`, `saveSnapshot`, `undo`, `redo`, `syncBarFromChord`, `addCoreTrack`, `removeCoreTrack`, `addExtraTrack`, `removeExtraTrack`, `setTrackInstrument`, `loadBlueprintIntoState`, `resetToEmptySheet`, `persistToLocalStorage`, `restoreFromLocalStorage` |
+| **All TypeScript domain interfaces & patch/state schemas** | `src/core/types.ts` | `AppState`, `SerializedProject`, `NoteEvent`, `ChordEvent`, `PitchedTrack`, `RhythmTrack`, `SynthPatch`, `ChannelMixer`, `MasterBusSettings`, `InstrumentDef` |
+| **Constants, scales, chord intervals, drum rows & keyboard map** | `src/core/constants.ts` | `PPQ`, `BAR_TICKS`, `MAX_BARS`, `STEP_TICKS`, `SCALES`, `CHORD_INTERVALS`, `DRUM_ROWS`, `DRUM_KITS`, `CHORD_PROGRESSIONS`, `KEYBOARD_NOTE_MAP`, `makeSynthPatch` |
+| **Instrument definitions, MIDI ranges & GM programs** | `src/core/instrumentsData.ts`, `src/core/instruments.ts` | `INSTRUMENTS`, `INSTRUMENT_FAMILIES`, `DEFAULT_INSTRUMENT_IDS`, `getInstrumentById`, `isMidiInRange`, `fitMidiToRange` |
+| **Starter templates / blueprints** | `src/core/blueprints.ts` | `BLUEPRINT_DESCRIPTIONS`, `buildBlueprint` |
+| **Compositional mentor linter rules** | `src/core/linter.ts` | `runLinter` |
+| **Piano roll & automation lane** | `src/renderers/pianoRoll.ts`, `src/core/automation.ts` | `renderPianoRoll`, `updatePianoRollPlayhead`, `AUTO_PARAMS`, `evaluateAutomation`, `upsertAutomationPoint` |
+| **Step sequencer & per-pad drum synth editor** | `src/renderers/stepGrid.ts` | `renderStepGrid`, `highlightPlayingStep`, `syncDrumSynthBar`, `bindDrumSynthBar` |
+| **Live Web Audio playback engine, channel strips & master FX** | `src/audio/engine.ts` | `audioEngine` (`ensureInit`, `start`, `stop`, `triggerTrackNote`, `auditionNote`, `recordLiveNote`, `syncChannelStrip`, `syncMasterFX`) |
+| **Multi-engine Web Audio synthesizer & reverb impulses** | `src/audio/synthVoices.ts` | `synthesizeSynthVoice`, `buildReverbImpulse`, `getDelaySeconds` |
+| **Physical/acoustic instrument synthesis models** | `src/audio/acousticModels.ts` | `isAcousticModelActive`, `isDefaultInstrumentEngine`, `buildAcousticVoice`, `buildRealisticPluckBuffer` |
+| **Sampled SoundFonts (MusyngKite / FluidR3_GM) & RMS loudness normalization** | `src/audio/soundfontStore.ts` | `soundfontStore`, `playSoundfontVoice`, `computeSoundfontMakeupGain`, `INSTRUMENT_SOUNDFONT_MAP` |
+| **Drum kit synthesis** | `src/audio/drumVoices.ts` | `getDrumKit`, `synthesizeDrumVoice` |
+| **Channel EQ/drive/bitcrush/compressor rack** | `src/audio/fxRack.ts` | `buildChannelFXRack`, `applyChannelFXSettings`, `computeEqCurvePoints`, `makeDriveCurveByMode` |
+| **Arpeggiator expansion, ping-pong delay & expressive timing** | `src/audio/audioRouting.ts` | `expandArpEvents`, `scheduleExpressiveNote`, `buildPingPongDelay` |
+| **Wavetables, vowel formants, colored noise & wavefolder** | `src/audio/wavetables.ts` | `buildWavetableFrames`, `getPeriodicWavetables`, `getMorphedFormants`, `getLfoRateHz`, `makeWavefoldCurve` |
+| **Custom user audio sampler** | `src/audio/samplerStore.ts` | `samplerStore` |
+| **Web MIDI keyboard input** | `src/audio/midiInput.ts` | `midiInput` |
+| **Offline WAV mixdown & stem bounce** | `src/audio/offlineRender.ts`, `src/audio/wavEncode.ts` | `renderSongToWavOffline`, `encodeWavBytes` |
+| **Sound Lab UI (macros, ADSR, engines, mini piano, patch library)** | `src/renderers/soundLab.ts`, `src/renderers/soundLabEngines.ts`, `src/core/patchLibrary.ts`, `src/core/grooves.ts` | `syncSoundLabUI`, `bindSoundLabEvents`, `renderEngineParams`, `loadUserPatches`, `generateRandomSynthPatch`, `generateEuclideanPattern` |
+| **Mixer console view & track meters** | `src/renderers/mixer.ts` | `renderMixerView`, `updateMixerMeters`, `bindMixerAddTrackButton` |
+| **Oscilloscope, FFT spectrum & peak meters** | `src/renderers/visualizers.ts` | `drawSoundLabMeters`, `drawPeakMeter` |
+| **Print / PDF engraved score** | `src/renderers/printScore.ts` | `openPrintableScore` |
+| **MIDI, MusicXML, SVG, WAV & JSON import/export** | `src/core/io.ts`, `src/core/midiIo.ts`, `src/core/musicXmlIo.ts` | `downloadMIDI`, `downloadMusicXml`, `downloadScoreSVG`, `downloadWAV`, `downloadStemWAV`, `downloadJSON`, `validateProjectJSON`, `buildMidiBytes`, `parseMidiBytes`, `buildMusicXml`, `parseMusicXml` |
+| **Right inspector sidebar (Chords, Measure, Dynamics, Selected Note)** | `src/ui/inspector.ts` | `renderInspector`, `bindInspectorEvents`, `toggleRightSidebar`, `populateGroupedKeyOptions` |
+| **Top transport bar & Meter/Key/Metadata modals** | `src/ui/transport.ts` | `bindTransportEvents`, `openMeterModal`, `openKeyModal`, `openMetaModal`, `updatePlayButtonUI`, `updateUndoButtons` |
+| **Change tracking, project diff engine & pre-save review** | `src/core/projectDiff.ts`, `src/core/changeLog.ts`, `src/ui/changeReview.ts`, `src/ui/diffView.ts` | `diffProjects`, `recordObservedChange`, `computePendingDiff`, `openChangesModal`, `openSaveReviewModal`, `renderProjectDiffHtml`, `mountInteractiveDiff` |
+| **MongoDB Cloud Track Library & version history UI/client** | `src/core/cloudTracks.ts`, `src/ui/trackLibrary.ts` | `listCloudTracks`, `createCloudTrack`, `updateCloudTrack`, `listTrackVersions`, `restoreTrackVersion`, `quickSaveActiveTrack`, `openTrackLibraryModal`, `toggleTracksSidebar` |
+| **MongoDB Serverless API endpoints** | `api/tracks.ts`, `api/tracks/[id].ts`, `api/tracks/[id]/versions.ts`, `api/tracks/[id]/versions/[versionId].ts`, `api/_lib/mongodb.ts`, `api/_lib/trackValidation.ts`, `api/_lib/http.ts` | `GET`/`POST` `/api/tracks`, `GET`/`PUT`/`PATCH`/`DELETE` `/api/tracks/:id`, `GET`/`POST` `/api/tracks/:id/versions`, `validateProjectPayload`, `validateTrackInput` |
+| **UI helpers (custom `<select>`, drawer resize, guide, toasts)** | `src/ui/customSelect.ts`, `src/ui/drawerResize.ts`, `src/ui/guide.ts`, `src/ui/toast.ts` | `initCustomSelects`, `bindBottomDrawerResize`, `bindGuideUI`, `showToast` |
+| **Stylesheets** | `src/styles/main.css` (entry), `base.css`, `controls.css`, `score.css`, `editors.css`, `diff.css`, `custom-select.css`, `animations.css` | CSS variables, hardware button/segmented controls, score bar ruler, editor lanes, diff badges |
+
+---
+
+## 2. Architecture & Key Invariants
+
+### Canonical Timing (`480 PPQ`)
+- `1 quarter = 480`, `1 half = 960`, `1 whole = 1920`, `1 eighth = 240`, `1 16th = 120`, `1 32nd = 60`.
+- Bars can change time signature, key signature, and tempo mid-piece (`timeSigChanges`, `keyChanges`, `tempoChanges`). Always use `getBarStartTick`, `getBarDurationTicks`, `getBarTimeSig`, `getBarKeyMode`, and `getSongTotalTicks` from `src/core/meter.ts`.
+
+### State, Undo, and Render Cycle
+- Global mutable store `state` lives in `src/core/state.ts` (which re-exports `arrangement.ts`, `scoreOps.ts`, and `transforms.ts`).
+- Any undoable mutation calls `saveSnapshot()` before mutating `state`.
+- UI changes invoke `renderAll()` in `src/main.ts`, which prunes selections, re-renders score/timeline/inspector/grid/piano-roll/mixer, persists to `localStorage`, records diffs into `changeLog.ts`, and updates cloud dirty state.
+
+### Score vs. Piano Roll Editing Rules
+- **Score view** enforces non-overlapping sequential notes per bar/voice (`placeSequentialNoteInBar`, `reflowBarVoice`, `repairPitchedTrackBar`, `applyScoreDurationMutation(..., { overflow: 'fit' })`, `deleteNotesOnScore`).
+- **Piano Roll** allows free polyphonic note placement/resizing (`setNoteDuration`, `deleteNotesByIds`, `pasteNotes` with `scoreMode: false`).
+- Selection origin is tracked via `getSelectionSource()` (`'score' | 'pr'`) so edits and keyboard shortcuts route appropriately even if the bottom drawer is open to a different tab.
+
+### Audio Signal Path & Instrument Loudness
+- `AudioEngine.triggerTrackNote` / `scheduleSlice` → `synthesizeSynthVoice` (`src/audio/synthVoices.ts`):
+  1. If `soundfontStore.shouldUseSoundfont(instrumentId, engine)` is true and a decoded buffer is ready, `playSoundfontVoice` plays the sampled instrument with automatic RMS makeup gain (`computeSoundfontMakeupGain`, target RMS `0.17`, peak guard `0.92`).
+  2. Otherwise, if `isAcousticModelActive(instrumentId, engine)`, `buildAcousticVoice` (`src/audio/acousticModels.ts`) runs the tailored physical/modal/formant model.
+  3. Otherwise, falls back to the synth engine (`analog`, `wavetable`, `fm4`, `fm`, `additive`, `pluck`, `formant`, `pad`, `sampler`).
+- Each voice feeds its track's `ChannelStrip` (`fxRack` EQ/drive/crush/comp/pan → fader → master bus / sidechain + reverb/delay/chorus sends → master EQ/comp/limiter).
+
+---
+
+## 3. Tests & Build Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `npm run dev` | Start Vite dev server |
+| `npm run build` | Type-check (`tsc --noEmit` & `tsc -p tsconfig.api.json`) and build `dist/` |
+| `npm test` | Run Vitest suite (`tests/*.test.ts`) |
+
+### Test Files (`tests/`)
+- `tests/core.test.ts` — Music theory, state/undo, linter, MIDI/JSON I/O, instruments, arrangement, time/key changes, score ops (delete/duration reflow/fit), engraving stem/curve rules.
+- `tests/acousticModels.test.ts` — Acoustic synth model activation, engine overrides, Karplus-Strong pluck tuning, sitar buzz.
+- `tests/soundfontStore.test.ts` — MIDI.js note parsing, soundfont payload parsing, GM mapping, RMS loudness normalization.
+- `tests/projectDiff.test.ts` & `tests/falsePositiveChanges.test.ts` — Project snapshot diffing and false-positive guards.
+- `tests/cloudTracks.test.ts` — API track payload validation, tag/note sanitization, ObjectId checks, and client helpers.

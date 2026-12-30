@@ -10,13 +10,14 @@ import {
   TIME_SIGNATURE_PRESETS,
 } from '../core/constants';
 import { formatTimeSig, getBarDurationTicks, getBarKeyMode, getBarTempo, getBarTimeSig } from '../core/meter';
-import { getSelectedNotes } from '../core/selection';
+import { getSelectedNotes, selectedNoteIds, setSelection } from '../core/selection';
 import {
   addChordAtBarBeat,
   addDynamicMark,
   addHairpin,
   addTextMark,
   applyChordProgression,
+  buildChordOnSelectedNotes,
   clearAllChords,
   clearBarChords,
   getChordsForBar,
@@ -39,6 +40,7 @@ import {
   state,
   syncBarFromChord,
   toggleRepeatStart,
+  type QuickChordKind,
 } from '../core/state';
 import { buildChordPitches, computeRoman, formatChordSymbol, midiToName } from '../core/theory';
 import type { BarlineType, BlueprintName, ChordQuality, NavMarker, VoicingLayout } from '../core/types';
@@ -429,10 +431,32 @@ export function bindInspectorEvents(onChange: () => void): void {
     const sel = getSelectedNotes(), inp = document.getElementById('note-lyric-input') as HTMLInputElement;
     if (sel.length) { setNoteLyric(sel[0].note.id, inp.value); onChange(); showToast('Updated lyric.'); }
   });
+  document.querySelectorAll<HTMLButtonElement>('.quick-chord-btn').forEach((b) =>
+    b.addEventListener('click', () => {
+      const kind = b.dataset.quickChord as QuickChordKind;
+      const res = buildChordOnSelectedNotes(new Set(selectedNoteIds), kind);
+      if (!res.chordNoteIds.length) {
+        showToast('Select a pitched note to build a chord.', true);
+        return;
+      }
+      setSelection(res.chordNoteIds);
+      if (res.track && res.rootPitches.length) {
+        audioEngine.ensureInit();
+        const now = audioEngine.audioContext!.currentTime;
+        res.rootPitches.slice(0, 6).forEach((midi, idx) => {
+          audioEngine.triggerTrackNote(res.track!, midi, now + idx * 0.015, 0.55, 0.72);
+        });
+      }
+      markGuideStep('edit');
+      onChange();
+      showToast(`Built ${b.textContent?.trim() ?? kind} chord (${res.chordNoteIds.length} note${res.chordNoteIds.length === 1 ? '' : 's'}).`);
+    })
+  );
   document.querySelectorAll<HTMLButtonElement>('.harm-btn').forEach((b) =>
     b.addEventListener('click', () => {
       const added = harmonizeSelectedNotes(new Set(getSelectedNotes().map((x) => x.note.id)), Number(b.dataset.harmIv));
       if (added.length) { onChange(); showToast(`Added ${added.length} harmony note${added.length === 1 ? '' : 's'}.`); }
+      else showToast('Tone already exists in chord.');
     })
   );
 }
