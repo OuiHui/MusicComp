@@ -173,7 +173,7 @@ export function drawNoteLabel(x: number, y: number, text: string, color: string)
 }
 
 export function drawSelectionRing(x: number, y: number): string {
-  return `<circle cx="${x}" cy="${y}" r="8.2" fill="rgba(90,155,212,0.2)" stroke="#5A9BD4" stroke-width="2" pointer-events="none" /><circle cx="${x}" cy="${y}" r="6.4" fill="none" stroke="#FCFBF7" stroke-width="1" pointer-events="none" />`;
+  return `<circle cx="${x}" cy="${y}" r="7.3" fill="rgba(90,155,212,0.2)" stroke="#5A9BD4" stroke-width="1.5" pointer-events="none" /><circle cx="${x}" cy="${y}" r="5.9" fill="none" stroke="#FCFBF7" stroke-width="0.9" pointer-events="none" />`;
 }
 
 export function drawOutOfRangeRing(x: number, y: number): string {

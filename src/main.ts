@@ -10,6 +10,7 @@ import {
 } from './core/cloudTracks';
 import { KEYBOARD_NOTE_MAP } from './core/constants';
 import {
+  classifyDurationTicks,
   formatKeyShort,
   formatTimeSig,
   getAllSignatureChanges,
@@ -23,12 +24,14 @@ import {
   getPointerTool,
   getSelectedBarRange,
   getSelectedNotes,
+  getSelectionSource,
   pruneBarSelection,
   pruneSelection,
   selectedNoteIds,
   setPointerTool,
   setSelectedBarRange,
   setSelection,
+  setSelectionSource,
   type PointerTool,
 } from './core/selection';
 import {
@@ -40,6 +43,7 @@ import {
   clearBarRange,
   clearRhythmBar,
   copyBar,
+  copyBarRange,
   copyNotes,
   deleteBarRange,
   deleteNotesByIds,
@@ -48,9 +52,12 @@ import {
   duplicateBarRangeAt,
   duplicateNotes,
   generateBar4Fill,
+  getLastClipboardKind,
+  getNoteClipboardCount,
   getPitchedTrackById,
   getTotalBars,
   harmonizeSelectedNotes,
+  hasBarClipboard,
   hasNoteClipboard,
   humanizeTrackNotes,
   insertBarAt,
@@ -59,6 +66,7 @@ import {
   moveBarRange,
   moveSelectedNotes,
   pasteBar,
+  pasteBarRange,
   pasteNotes,
   persistToLocalStorage,
   serializeState,
@@ -197,12 +205,117 @@ function syncNoteNamesButton(): void {
   }
 }
 
-function syncEntryToolbarUI(): void {
-  document.querySelectorAll<HTMLButtonElement>('.dur-btn').forEach((x) => {
-    x.classList.toggle('active', Number(x.dataset.dur) === state.drawDuration);
+const DURATION_LABELS: Record<number, string> = {
+  1920: '1',
+  960: '½',
+  480: '¼',
+  240: '⅛',
+  120: '1/16',
+  60: '1/32',
+};
+
+function getSelectedDurationState(): {
+  baseTicks: number | null;
+  dotted: boolean;
+  triplet: boolean;
+  label: string;
+} {
+  const sel = getSelectedNotes();
+  if (!sel.length) {
+    const base = DURATION_LABELS[state.drawDuration] ?? `${state.drawDuration}t`;
+    return {
+      baseTicks: state.drawDuration,
+      dotted: state.entryDotted,
+      triplet: state.entryTriplet,
+      label: `${base}${state.entryDotted ? '.' : ''}${state.entryTriplet ? ' (3)' : ''}`,
+    };
+  }
+  const first = classifyDurationTicks(sel[0].note.durationTicks);
+  const firstTriplet = Boolean(sel[0].note.tuplet) || first.triplet;
+  let sameBase = true;
+  let sameDot = true;
+  let sameTriplet = true;
+  for (let i = 1; i < sel.length; i++) {
+    const cls = classifyDurationTicks(sel[i].note.durationTicks);
+    const isTrip = Boolean(sel[i].note.tuplet) || cls.triplet;
+    if (cls.baseTicks !== first.baseTicks) sameBase = false;
+    if (cls.dotted !== first.dotted) sameDot = false;
+    if (isTrip !== firstTriplet) sameTriplet = false;
+  }
+  if (!sameBase || !sameDot || !sameTriplet) {
+    return {
+      baseTicks: sameBase ? first.baseTicks : null,
+      dotted: sameDot ? first.dotted : false,
+      triplet: sameTriplet ? firstTriplet : false,
+      label: 'Mixed',
+    };
+  }
+  const baseLbl = DURATION_LABELS[first.baseTicks] ?? `${sel[0].note.durationTicks}t`;
+  return {
+    baseTicks: first.baseTicks,
+    dotted: first.dotted,
+    triplet: firstTriplet,
+    label: `${baseLbl}${first.dotted ? '.' : ''}${firstTriplet ? ' (3)' : ''}`,
+  };
+}
+
+function applyDurationToSelection(mode: 'set' | 'dot' | 'triplet', baseTicks?: number): void {
+  if (mode === 'set' && baseTicks !== undefined) {
+    state.drawDuration = baseTicks;
+  }
+  if (selectedNoteIds.size === 0) {
+    if (mode === 'dot') state.entryDotted = !state.entryDotted;
+    else if (mode === 'triplet') state.entryTriplet = !state.entryTriplet;
+    syncEntryToolbarUI();
+    return;
+  }
+
+  if (getSelectionSource() === 'pr') {
+    if (mode === 'set' && baseTicks !== undefined) {
+      setNoteDuration(selectedNoteIds, baseTicks, false, false);
+    } else if (mode === 'dot') {
+      toggleNoteDot(selectedNoteIds);
+    } else if (mode === 'triplet') {
+      toggleNoteTriplet(selectedNoteIds);
+    }
+    markGuideStep('edit');
+    renderAll();
+    return;
+  }
+
+  const res = applyScoreDurationMutation(selectedNoteIds, mode, {
+    baseTicks,
+    dotted: false,
+    triplet: false,
+    overflow: 'fit',
   });
-  document.getElementById('btn-entry-dot')?.classList.toggle('active', state.entryDotted);
-  document.getElementById('btn-entry-triplet')?.classList.toggle('active', state.entryTriplet);
+  if (res.changed > 0) markGuideStep('edit');
+  if (res.overflowedBars.length) {
+    showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete an earlier note first.`);
+  } else if (res.clampedBars.length && res.trimmedBars.length) {
+    showToast(`Fitted length in Bar ${res.clampedBars.join(', ')} (trimmed bar end — Undo to revert).`);
+  } else if (res.clampedBars.length) {
+    showToast(`Clamped length to fit Bar ${res.clampedBars.join(', ')}.`);
+  } else if (res.trimmedBars.length) {
+    showToast(`Updated length in Bar ${res.trimmedBars.join(', ')} (trimmed bar end — Undo to revert).`);
+  }
+  renderAll();
+}
+
+function syncEntryToolbarUI(): void {
+  const durState = getSelectedDurationState();
+  document.querySelectorAll<HTMLButtonElement>('.dur-btn').forEach((x) => {
+    x.classList.toggle('active', durState.baseTicks !== null && Number(x.dataset.dur) === durState.baseTicks);
+  });
+  document.querySelectorAll<HTMLButtonElement>('.note-dur-btn').forEach((x) => {
+    x.classList.toggle('active', durState.baseTicks !== null && Number(x.dataset.noteDur) === durState.baseTicks);
+  });
+  document.getElementById('btn-entry-dot')?.classList.toggle('active', durState.dotted);
+  document.getElementById('btn-entry-triplet')?.classList.toggle('active', durState.triplet);
+  document.getElementById('note-insp-dot')?.classList.toggle('active', durState.dotted);
+  document.getElementById('note-insp-triplet')?.classList.toggle('active', durState.triplet);
+  const durLbl = document.getElementById('note-insp-dur-label');
+  if (durLbl) durLbl.textContent = selectedNoteIds.size > 0 ? durState.label : '—';
   document.getElementById('btn-entry-rest')?.classList.toggle('active', state.entryRest);
   document.getElementById('btn-count-in')?.classList.toggle('active', state.countIn);
 
@@ -254,41 +367,84 @@ function syncSelectionUI(): void {
   document.getElementById('score-info-strip')?.classList.toggle('hidden', hasSel);
   document.getElementById('selection-bar')?.classList.toggle('hidden', !hasSel);
   const lbl = document.getElementById('selection-count-label');
-  if (lbl) lbl.textContent = `${count} note${count === 1 ? '' : 's'} selected`;
+  if (lbl) {
+    const durState = hasSel ? getSelectedDurationState() : null;
+    lbl.textContent = `${count} note${count === 1 ? '' : 's'} selected${durState ? ` · ${durState.label}` : ''}`;
+  }
   const prSel = document.getElementById('pr-selection-controls');
   prSel?.classList.toggle('hidden', !hasSel);
   prSel?.classList.toggle('flex', hasSel);
   const prC = document.getElementById('pr-selection-count');
   if (prC) prC.textContent = `${count} sel`;
+  const hasClip = hasNoteClipboard();
+  const pasteBtn = document.querySelector<HTMLButtonElement>('[data-sel-act="paste"]');
+  if (pasteBtn) {
+    pasteBtn.disabled = !hasClip;
+    pasteBtn.textContent = hasClip ? `Paste (${getNoteClipboardCount()})` : 'Paste';
+  }
+  const stripPasteBtn = document.getElementById('btn-paste-notes');
+  if (stripPasteBtn) {
+    stripPasteBtn.classList.toggle('hidden', !hasClip || hasSel);
+    stripPasteBtn.textContent = `Paste ${getNoteClipboardCount()}`;
+  }
+}
+
+function pasteCopiedNotes(): void {
+  if (!hasNoteClipboard()) return;
+  const fromPr = state.drawerTab === 'pr' && getSelectionSource() === 'pr';
+  const targetTick = getBarStartTick(state.selectedChordBar, state);
+  const created = pasteNotes(
+    targetTick,
+    fromPr ? state.activePrLane : undefined,
+    state,
+    { scoreMode: !fromPr }
+  );
+  if (!created.length) {
+    showToast('No room left to paste notes from this bar.', true);
+    return;
+  }
+  setSelectionSource(fromPr ? 'pr' : 'score');
+  setSelection(created);
+  markGuideStep('edit');
+  renderAll();
+  showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} from Bar ${state.selectedChordBar + 1}.`);
 }
 
 function selectAllActiveNotes(): void {
-  const targetId = state.drawerTab === 'pr' ? state.activePrLane : 'melody';
+  const existing = getSelectedNotes();
+  const targetId = existing.length
+    ? existing[0].trackId
+    : state.drawerTab === 'pr'
+    ? state.activePrLane
+    : 'melody';
   const track = getPitchedTrackById(targetId);
   if (!track.notes.length) {
     showToast(`No notes in ${track.name} yet.`);
     return;
   }
+  setSelectionSource(existing.length ? getSelectionSource() : state.drawerTab === 'pr' ? 'pr' : 'score');
   setSelection(track.notes.map((n) => n.id));
   renderAll();
   showToast(`Selected ${track.notes.length} ${track.name} notes.`);
 }
 
 function runSelectionAction(action: string, fine = false): void {
+  if (action === 'paste') { pasteCopiedNotes(); return; }
   if (!selectedNoteIds.size) return;
   if (action === 'clear') { clearSelection(); renderAll(); return; }
+  const isPr = getSelectionSource() === 'pr';
   if (action === 'delete') {
-    if (state.drawerTab === 'pr') {
+    if (isPr) {
       const removed = deleteNotesByIds(selectedNoteIds);
       clearSelection();
       if (removed > 0) { markGuideStep('edit'); renderAll(); showToast(`Deleted ${removed} note${removed === 1 ? '' : 's'}.`); }
     } else {
-      const res = deleteNotesOnScore(selectedNoteIds);
+      const res = deleteNotesOnScore(selectedNoteIds, state, { collapse: fine });
       clearSelection();
       if (res.deleted > 0 || res.rested > 0) {
         markGuideStep('edit');
         renderAll();
-        if (res.rested > 0 && res.deleted === 0) showToast(`Replaced ${res.rested} note${res.rested === 1 ? '' : 's'} with explicit rest${res.rested === 1 ? '' : 's'}.`);
+        if (res.rested > 0 && res.deleted === 0) showToast(`Replaced ${res.rested} note${res.rested === 1 ? '' : 's'} with explicit rest${res.rested === 1 ? '' : 's'} (Shift+Del removes gap).`);
         else showToast(`Deleted ${res.deleted + res.rested} item${res.deleted + res.rested === 1 ? '' : 's'}${res.reflowed > 0 ? ' and closed gap' : ''}.`);
       }
     }
@@ -296,23 +452,30 @@ function runSelectionAction(action: string, fine = false): void {
   }
   if (action === 'copy') {
     const n = copyNotes(selectedNoteIds);
-    showToast(`Copied ${n} note${n === 1 ? '' : 's'}.`);
+    syncSelectionUI();
+    showToast(`Copied ${n} note${n === 1 ? '' : 's'} — Ctrl+V to paste.`);
     return;
   }
   if (action === 'cut') {
     const n = copyNotes(selectedNoteIds);
-    if (state.drawerTab === 'pr') deleteNotesByIds(selectedNoteIds);
-    else deleteNotesOnScore(selectedNoteIds);
+    if (isPr) deleteNotesByIds(selectedNoteIds);
+    else deleteNotesOnScore(selectedNoteIds, state, { collapse: fine });
     clearSelection();
     renderAll();
-    showToast(`Cut ${n} note${n === 1 ? '' : 's'}.`);
+    showToast(`Cut ${n} note${n === 1 ? '' : 's'} — Ctrl+V to paste.`);
     return;
   }
   if (action === 'dup') {
-    const newIds = duplicateNotes(selectedNoteIds);
-    setSelection(newIds);
-    renderAll();
-    showToast(`Duplicated ${newIds.length} note${newIds.length === 1 ? '' : 's'}.`);
+    const newIds = duplicateNotes(selectedNoteIds, state, { scoreMode: !isPr });
+    if (newIds.length) {
+      setSelectionSource(isPr ? 'pr' : 'score');
+      setSelection(newIds);
+      markGuideStep('edit');
+      renderAll();
+      showToast(`Duplicated ${newIds.length} note${newIds.length === 1 ? '' : 's'}.`);
+    } else {
+      showToast('No room left in song to duplicate.', true);
+    }
     return;
   }
   if (action === 'harm3') {
@@ -339,7 +502,7 @@ function runSelectionAction(action: string, fine = false): void {
     const first = getSelectedNotes().find((i) => i.role !== 'rhythm' && !i.note.isRest);
     if (first) audioEngine.auditionNote(first.trackId, first.note.pitchMidi, 0.24, 0.78);
   } else if (action === 'left' || action === 'right') {
-    if (state.drawerTab !== 'pr') {
+    if (!isPr) {
       const drumIds = new Set(getSelectedNotes().filter((i) => i.role === 'rhythm').map((i) => i.note.id));
       const hasPitched = getSelectedNotes().some((i) => i.role !== 'rhythm');
       if (drumIds.size) moveSelectedNotes(drumIds, { deltaTicks: (action === 'left' ? -1 : 1) * (fine ? 60 : 240) });
@@ -679,6 +842,7 @@ function bindGlobalControls(): void {
     btn.addEventListener('click', () => { setPointerTool(btn.dataset.tool as PointerTool); syncToolButtons(); })
   );
   document.getElementById('btn-select-all')?.addEventListener('click', selectAllActiveNotes);
+  document.getElementById('btn-paste-notes')?.addEventListener('click', pasteCopiedNotes);
   document.querySelectorAll<HTMLButtonElement>('.sel-act-btn').forEach((btn) =>
     btn.addEventListener('click', (e) => { if (btn.dataset.selAct) runSelectionAction(btn.dataset.selAct, e.shiftKey || e.ctrlKey || e.metaKey); })
   );
@@ -696,50 +860,17 @@ function bindGlobalControls(): void {
     showToast(state.concertPitch ? 'Viewing Concert Pitch.' : 'Viewing Transposing Score.');
   });
 
-  // Durations, Dot, Triplet, Rest
+  // Durations, Dot, Triplet, Rest (Toolbar + Selected Note Inspector)
   document.querySelectorAll<HTMLButtonElement>('.dur-btn').forEach((b) =>
-    b.addEventListener('click', () => {
-      const dur = Number(b.dataset.dur);
-      state.drawDuration = dur;
-      if (selectedNoteIds.size > 0) {
-        if (state.drawerTab === 'pr') {
-          setNoteDuration(selectedNoteIds, dur, state.entryDotted, state.entryTriplet);
-        } else {
-          const res = applyScoreDurationMutation(selectedNoteIds, 'set', { baseTicks: dur, dotted: state.entryDotted, triplet: state.entryTriplet });
-          if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-        }
-      }
-      renderAll();
-    })
+    b.addEventListener('click', () => applyDurationToSelection('set', Number(b.dataset.dur)))
   );
-  document.getElementById('btn-entry-dot')?.addEventListener('click', () => {
-    if (selectedNoteIds.size > 0) {
-      if (state.drawerTab === 'pr') {
-        toggleNoteDot(selectedNoteIds);
-      } else {
-        const res = applyScoreDurationMutation(selectedNoteIds, 'dot');
-        if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-      }
-      renderAll();
-    } else {
-      state.entryDotted = !state.entryDotted;
-      syncEntryToolbarUI();
-    }
-  });
-  document.getElementById('btn-entry-triplet')?.addEventListener('click', () => {
-    if (selectedNoteIds.size > 0) {
-      if (state.drawerTab === 'pr') {
-        toggleNoteTriplet(selectedNoteIds);
-      } else {
-        const res = applyScoreDurationMutation(selectedNoteIds, 'triplet');
-        if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-      }
-      renderAll();
-    } else {
-      state.entryTriplet = !state.entryTriplet;
-      syncEntryToolbarUI();
-    }
-  });
+  document.querySelectorAll<HTMLButtonElement>('.note-dur-btn').forEach((b) =>
+    b.addEventListener('click', () => applyDurationToSelection('set', Number(b.dataset.noteDur)))
+  );
+  document.getElementById('btn-entry-dot')?.addEventListener('click', () => applyDurationToSelection('dot'));
+  document.getElementById('note-insp-dot')?.addEventListener('click', () => applyDurationToSelection('dot'));
+  document.getElementById('btn-entry-triplet')?.addEventListener('click', () => applyDurationToSelection('triplet'));
+  document.getElementById('note-insp-triplet')?.addEventListener('click', () => applyDurationToSelection('triplet'));
   document.getElementById('btn-entry-rest')?.addEventListener('click', () => {
     state.entryRest = !state.entryRest;
     syncEntryToolbarUI();
@@ -997,58 +1128,105 @@ function bindGlobalControls(): void {
       }
       return;
     }
-    if (mod && e.key.toLowerCase() === 'c' && selectedNoteIds.size > 0) {
-      e.preventDefault(); runSelectionAction('copy'); return;
+    const barSel = getSelectedBarRange();
+    const isDeleteKey = e.code === 'Delete' || e.code === 'Backspace' || e.key === 'Delete' || e.key === 'Backspace';
+
+    if (mod && e.key.toLowerCase() === 'c') {
+      if (selectedNoteIds.size > 0) { e.preventDefault(); runSelectionAction('copy'); return; }
+      if (barSel) {
+        e.preventDefault();
+        const count = copyBarRange(barSel.start, barSel.end);
+        showToast(`Copied ${count} bar${count === 1 ? '' : 's'} — Ctrl+V to paste.`);
+        return;
+      }
     }
-    if (mod && e.key.toLowerCase() === 'x' && selectedNoteIds.size > 0) {
-      e.preventDefault(); runSelectionAction('cut'); return;
+    if (mod && e.key.toLowerCase() === 'x') {
+      if (selectedNoteIds.size > 0) { e.preventDefault(); runSelectionAction('cut', e.shiftKey); return; }
+      if (barSel) {
+        e.preventDefault();
+        const count = copyBarRange(barSel.start, barSel.end);
+        clearBarRange(barSel.start, barSel.end);
+        renderAll();
+        showToast(`Cut ${count} bar${count === 1 ? '' : 's'} — Ctrl+V to paste.`);
+        return;
+      }
     }
-    if (mod && e.key.toLowerCase() === 'v' && hasNoteClipboard()) {
-      e.preventDefault();
-      const targetTick = getBarStartTick(state.selectedChordBar, state);
-      const created = pasteNotes(targetTick, state.drawerTab === 'pr' ? state.activePrLane : undefined);
-      setSelection(created);
-      renderAll();
-      showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} at Bar ${state.selectedChordBar + 1}.`);
-      return;
+    if (mod && e.key.toLowerCase() === 'v') {
+      if (getLastClipboardKind() === 'bars' && barSel && hasBarClipboard()) {
+        e.preventDefault();
+        if (pasteBarRange(barSel.start)) {
+          renderAll();
+          showToast(`Pasted bars starting at Bar ${barSel.start + 1}.`);
+        }
+        return;
+      }
+      if (hasNoteClipboard()) {
+        e.preventDefault();
+        pasteCopiedNotes();
+        return;
+      }
+      if (hasBarClipboard()) {
+        e.preventDefault();
+        const target = barSel ? barSel.start : state.selectedChordBar;
+        if (pasteBarRange(target)) {
+          renderAll();
+          showToast(`Pasted bars starting at Bar ${target + 1}.`);
+        }
+        return;
+      }
     }
-    if (mod && e.key.toLowerCase() === 'd' && selectedNoteIds.size > 0) {
-      e.preventDefault(); runSelectionAction('dup'); return;
+    if (mod && e.key.toLowerCase() === 'd') {
+      if (selectedNoteIds.size > 0) { e.preventDefault(); runSelectionAction('dup'); return; }
+      if (barSel) {
+        e.preventDefault();
+        const res = duplicateBarRangeAt(barSel.start, barSel.end, barSel.end + 1);
+        if (res) {
+          setSelectedBarRange(res.newStart, res.newEnd, res.newStart);
+          state.selectedChordBar = res.newStart;
+          renderAll();
+          showToast(`Duplicated to Bars ${res.newStart + 1}–${res.newEnd + 1}.`);
+        }
+        return;
+      }
     }
 
     if (selectedNoteIds.size > 0 && state.mode !== 'soundlab') {
-      if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); runSelectionAction('delete'); return; }
+      if (isDeleteKey) { e.preventDefault(); runSelectionAction('delete', e.shiftKey); return; }
       if (e.code === 'ArrowUp') { e.preventDefault(); runSelectionAction('up', e.shiftKey || mod); return; }
       if (e.code === 'ArrowDown') { e.preventDefault(); runSelectionAction('down', e.shiftKey || mod); return; }
       if (e.code === 'ArrowLeft') { e.preventDefault(); runSelectionAction('left', e.shiftKey); return; }
       if (e.code === 'ArrowRight') { e.preventDefault(); runSelectionAction('right', e.shiftKey); return; }
+    } else if (barSel && state.mode !== 'soundlab' && isDeleteKey) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        if (getTotalBars(state) <= 1) { showToast('Cannot delete the only bar.', true); return; }
+        const rm = deleteBarRange(barSel.start, barSel.end);
+        if (rm > 0) {
+          const nb = Math.max(0, Math.min(getTotalBars(state) - 1, barSel.start));
+          setSelectedBarRange(nb, nb, nb);
+          state.selectedChordBar = nb;
+          renderAll();
+          showToast(`Deleted ${rm} bar${rm === 1 ? '' : 's'}.`);
+        }
+      } else {
+        clearBarRange(barSel.start, barSel.end);
+        renderAll();
+        const lbl = barSel.start === barSel.end ? `Bar ${barSel.start + 1}` : `Bars ${barSel.start + 1}–${barSel.end + 1}`;
+        showToast(`Cleared notes in ${lbl} (Shift+Del deletes bar).`);
+      }
+      return;
     }
 
     // Notation shortcuts when not in Sound Lab
     if (!mod && !e.altKey && state.mode !== 'soundlab') {
       const durMap: Record<string, number> = { '1': 1920, '2': 960, '3': 480, '4': 240, '5': 120, '6': 60 };
       if (durMap[e.key]) {
-        state.drawDuration = durMap[e.key];
-        if (selectedNoteIds.size > 0) {
-          if (state.drawerTab === 'pr') {
-            setNoteDuration(selectedNoteIds, state.drawDuration, state.entryDotted, state.entryTriplet);
-          } else {
-            const res = applyScoreDurationMutation(selectedNoteIds, 'set', { baseTicks: state.drawDuration, dotted: state.entryDotted, triplet: state.entryTriplet });
-            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-          }
-        }
-        renderAll();
+        applyDurationToSelection('set', durMap[e.key]);
         return;
       }
       if (e.key === '.') {
-        if (selectedNoteIds.size > 0) {
-          if (state.drawerTab === 'pr') toggleNoteDot(selectedNoteIds);
-          else {
-            const res = applyScoreDurationMutation(selectedNoteIds, 'dot');
-            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-          }
-        } else state.entryDotted = !state.entryDotted;
-        renderAll(); return;
+        applyDurationToSelection('dot');
+        return;
       }
       if (e.key === '=') {
         if (selectedNoteIds.size > 0) setNoteAccidental(selectedNoteIds, '#');
@@ -1068,18 +1246,18 @@ function bindGlobalControls(): void {
       if (e.key.toLowerCase() === 'r') {
         state.entryRest = !state.entryRest; syncEntryToolbarUI(); return;
       }
+      if (e.key.toLowerCase() === 'e' && selectedNoteIds.size > 0) {
+        toggleEnharmonicSpelling(selectedNoteIds);
+        renderAll();
+        showToast('Respelled enharmonically (♯↔♭).');
+        return;
+      }
       if (e.key.toLowerCase() === 'i' && selectedNoteIds.size > 0) {
         toggleNoteTie(selectedNoteIds); renderAll(); return;
       }
       if (e.key.toLowerCase() === 't' && !e.repeat && !state.recording) {
-        if (selectedNoteIds.size > 0) {
-          if (state.drawerTab === 'pr') toggleNoteTriplet(selectedNoteIds);
-          else {
-            const res = applyScoreDurationMutation(selectedNoteIds, 'triplet');
-            if (res.overflowedBars.length) showToast(`Not enough room in Bar ${res.overflowedBars.join(', ')} — shorten or delete a note first.`);
-          }
-        } else state.entryTriplet = !state.entryTriplet;
-        renderAll(); return;
+        applyDurationToSelection('triplet');
+        return;
       }
       if (e.key === '[') {
         state.selectedChordBar = Math.max(0, state.selectedChordBar - 1);

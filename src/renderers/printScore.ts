@@ -91,7 +91,7 @@ export function openPrintableScore(s: AppState): void {
             if (g) p.push(`<text x="${nx - 10}" y="${ny + 3.5}" font-size="11" font-family="serif" fill="#111">${g}</text>`);
             p.push(`<ellipse cx="${nx}" cy="${ny}" rx="4" ry="2.9" transform="rotate(-18 ${nx} ${ny})" fill="${n.durationTicks >= 960 ? '#fff' : '#111'}" stroke="#111" stroke-width="1.1"/>`);
             if (n.durationTicks < 1920) {
-              const up = ny >= top + 16;
+              const up = ny > top + 16;
               const sx = up ? nx + 3.8 : nx - 3.8;
               p.push(`<line x1="${sx}" y1="${ny}" x2="${sx}" y2="${up ? ny - 18 : ny + 18}" stroke="#111" stroke-width="1"/>`);
             }

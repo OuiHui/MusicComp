@@ -24,10 +24,11 @@ import {
   type TrackSortOrder,
 } from '../core/cloudTracks';
 import { diffProjects, type ProjectDiff } from '../core/projectDiff';
+import { clearSelectedBarRange, clearSelection } from '../core/selection';
 import {
   applySerializedProject,
-  loadBlueprintIntoState,
   repairAllPitchedBars,
+  resetToEmptySheet,
   saveSnapshot,
   serializeState,
   state,
@@ -177,8 +178,22 @@ export function updateLibraryButtonUI(): void {
   if (prevBtn) prevBtn.disabled = !canCycle || isBusy;
   if (nextBtn) nextBtn.disabled = !canCycle || isBusy;
 
+  const sidebarOpen = isSidebarOpen();
   const sideBtn = document.getElementById('btn-tracks-sidebar');
-  if (sideBtn) sideBtn.classList.toggle('active', isSidebarOpen());
+  if (sideBtn) {
+    sideBtn.classList.toggle('active', sidebarOpen);
+    sideBtn.setAttribute('aria-expanded', String(sidebarOpen));
+  }
+  const closeSideBtn = document.getElementById('btn-close-sidebar');
+  if (closeSideBtn) {
+    closeSideBtn.setAttribute('aria-expanded', String(sidebarOpen));
+  }
+  const reopenLeft = document.getElementById('tracks-sidebar-reopen');
+  if (reopenLeft) {
+    reopenLeft.classList.toggle('hidden', sidebarOpen);
+    reopenLeft.classList.toggle('flex', !sidebarOpen);
+    reopenLeft.setAttribute('aria-expanded', String(sidebarOpen));
+  }
 
   updateSidebarActiveHeader();
   updateActiveRowIndicators();
@@ -1502,6 +1517,27 @@ export async function quickSaveActiveTrack(onChange: () => void, note = ''): Pro
   });
 }
 
+function startNewEmptyTrack(onChange: () => void, closeModal = false): void {
+  resetToEmptySheet(true);
+  clearSelection();
+  clearSelectedBarRange();
+  viewingVersion = null;
+  sidebarVersions = [];
+  sidebarVersionsTrackId = null;
+  const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
+  if (sbNote) sbNote.value = '';
+  const snap = serializeState(state);
+  setActiveCloudTrack(null, snap);
+  resetChangeObserver(snap);
+  audioEngine.syncAllChannelStrips();
+  audioEngine.syncAllLaneReverbs();
+  audioEngine.syncMasterFX();
+  updateLibraryButtonUI();
+  if (closeModal) closeTrackLibraryModal();
+  onChange();
+  showToast('Created a new empty 4-bar sheet (not yet saved to cloud).');
+}
+
 export function bindTrackLibraryEvents(onChange: () => void): void {
   modalOnChange = onChange;
   setViewingVersionGetter(() => viewingVersion);
@@ -1527,6 +1563,7 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
 
   document.getElementById('btn-tracks-sidebar')?.addEventListener('click', toggleTracksSidebar);
   document.getElementById('btn-close-sidebar')?.addEventListener('click', toggleTracksSidebar);
+  document.getElementById('tracks-sidebar-reopen')?.addEventListener('click', toggleTracksSidebar);
   document.getElementById('btn-library')?.addEventListener('click', () => openTrackLibraryModal(false, 'tracks'));
   document.getElementById('btn-close-library')?.addEventListener('click', closeTrackLibraryModal);
   document.getElementById('library-modal')?.addEventListener('click', (e) => {
@@ -1602,16 +1639,7 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     else void handleOpenTrack(active.id, false);
   });
   document.getElementById('btn-sidebar-new')?.addEventListener('click', () => {
-    loadBlueprintIntoState('bright', true);
-    viewingVersion = null;
-    sidebarVersions = [];
-    sidebarVersionsTrackId = null;
-    const snap = serializeState(state);
-    setActiveCloudTrack(null, snap);
-    resetChangeObserver(snap);
-    updateLibraryButtonUI();
-    onChange();
-    showToast('Started a fresh 4-bar song (not yet saved to cloud).');
+    startNewEmptyTrack(onChange);
   });
   document.getElementById('btn-sidebar-refresh')?.addEventListener('click', () => {
     sidebarTrackVersionsCache.clear();
@@ -1636,17 +1664,7 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
   });
 
   document.getElementById('btn-lib-new-song')?.addEventListener('click', () => {
-    loadBlueprintIntoState('bright', true);
-    viewingVersion = null;
-    sidebarVersions = [];
-    sidebarVersionsTrackId = null;
-    const snap = serializeState(state);
-    setActiveCloudTrack(null, snap);
-    resetChangeObserver(snap);
-    updateLibraryButtonUI();
-    closeTrackLibraryModal();
-    onChange();
-    showToast('Started a fresh 4-bar song (not yet saved to cloud).');
+    startNewEmptyTrack(onChange, true);
   });
 
   document.getElementById('btn-menu-open-library')?.addEventListener('click', () => {

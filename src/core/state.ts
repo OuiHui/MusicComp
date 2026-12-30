@@ -686,6 +686,42 @@ export function redo(targetState: AppState = state): boolean {
   return true;
 }
 
+export function resetToEmptySheet(pushHistory = true, targetState: AppState = state): void {
+  if (pushHistory) saveSnapshot(targetState);
+  const fresh = createInitialState();
+  targetState.bpm = fresh.bpm;
+  targetState.keyMode = fresh.keyMode;
+  targetState.timeSignature = { ...fresh.timeSignature };
+  targetState.timeSigChanges = {};
+  targetState.keyChanges = {};
+  targetState.tempoChanges = {};
+  targetState.metadata = { ...fresh.metadata };
+  targetState.dynamics = [];
+  targetState.hairpins = [];
+  targetState.barlines = {};
+  targetState.repeatStarts = [];
+  targetState.voltas = {};
+  targetState.navMarkers = {};
+  targetState.textMarks = [];
+  targetState.swing = fresh.swing;
+  targetState.totalBars = fresh.totalBars;
+  targetState.loopEnabled = false;
+  targetState.loopStartBar = 0;
+  targetState.loopEndBar = fresh.totalBars - 1;
+  targetState.activeBar = 0;
+  targetState.selectedChordBar = 0;
+  targetState.selectedChordId = undefined;
+  targetState.sections = [];
+  targetState.chords = [];
+  targetState.tracks = fresh.tracks;
+  targetState.extraTracks = [];
+  targetState.removedTracks = [];
+  targetState.master = fresh.master;
+  targetState.drumKit = fresh.drumKit;
+  targetState.sidechainDepth = fresh.sidechainDepth;
+  ensureValidActivePitchedLanes(targetState);
+}
+
 export function loadBlueprintIntoState(name: BlueprintName, pushHistory = true, targetState: AppState = state): void {
   if (pushHistory) saveSnapshot(targetState);
   const bp = buildBlueprint(name);

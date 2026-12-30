@@ -222,7 +222,7 @@
       </div>
 
       <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
-        <button id="btn-lib-new-song" class="hw-btn text-[11.5px]">New Starter Song</button>
+        <button id="btn-lib-new-song" class="hw-btn text-[11.5px]">New Empty Track</button>
         <span class="text-[11px] text-[#78746C] font-mono-tech">Ctrl/Cmd+S saves a new version</span>
       </div>
     </div>
@@ -330,8 +330,15 @@
           notes (<kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Shift</kbd> = fine)
         </div>
         <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+C / X / V / D</kbd> — Copy,
+          Cut, Paste, Duplicate notes or bars · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Del</kbd> / <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Shift+Del</kbd> Delete
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
             class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+Z / Y</kbd> — Undo / Redo ·
-          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all
+          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all ·
+          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">E</kbd> ♯↔♭
         </div>
         <div class="bg-[#141517] border border-[#23262C] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">4/4
             Button</strong> Change meter globally or mid-piece · <strong class="text-[#E8E4DA]">MusicXML &amp;
@@ -490,7 +497,7 @@
         title="Connect USB/Bluetooth MIDI Keyboard">MIDI</button>
       <div class="flex items-center gap-0.5">
         <button id="btn-tracks-sidebar" class="hw-btn h-[36px] px-2 text-[12px]"
-          title="Toggle Saved Tracks sidebar">Tracks</button>
+          title="Toggle Saved Tracks sidebar" aria-controls="tracks-sidebar" aria-expanded="false">Tracks</button>
         <button id="btn-track-prev" class="hw-btn h-[36px] px-1.5 text-[13px]" title="Previous saved track"
           disabled>‹</button>
         <button id="btn-library" class="hw-btn h-[36px] px-2.5 text-[12px] max-w-[238px]"
@@ -596,6 +603,17 @@
        MIDDLE SPLIT WORKSPACE
        ========================================================================= -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
+    <!-- REOPEN RAIL: LEFT SAVED TRACKS SIDEBAR -->
+    <button id="tracks-sidebar-reopen" type="button" class="sidebar-reopen-rail sidebar-reopen-left flex"
+      title="Open Saved Tracks sidebar" aria-label="Open Saved Tracks sidebar"
+      aria-controls="tracks-sidebar" aria-expanded="false">
+      <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 4l4 4-4 4" />
+      </svg>
+      <span class="sidebar-reopen-label">Tracks</span>
+    </button>
+
     <!-- COLLAPSIBLE LEFT SAVED TRACKS SIDEBAR -->
     <aside id="tracks-sidebar"
       class="hidden w-[224px] shrink-0 bg-[#15171A] border-r border-[#2C2F35] flex-col min-h-0 overflow-hidden">
@@ -605,7 +623,13 @@
           <button id="btn-sidebar-refresh" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
             title="Refresh from MongoDB">↻</button>
           <button id="btn-close-sidebar" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
-            title="Close sidebar">✕</button>
+            title="Collapse Saved Tracks sidebar" aria-label="Collapse Saved Tracks sidebar"
+            aria-controls="tracks-sidebar" aria-expanded="false">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 4L6 8l4 4" />
+            </svg>
+          </button>
         </div>
       </div>
       <div class="p-2 border-b border-[#2C2F35] flex flex-col gap-1.5 bg-[#121417]">
@@ -875,6 +899,9 @@
           <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] min-w-0 flex-1 truncate">
             Click bar: add next beat · R: rest · Drag note ↕: pitch · Dbl-click: rest/delete
           </div>
+          <button id="btn-paste-notes" type="button"
+            class="hidden hw-btn !min-h-[22px] !py-0 !px-2 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/50 shrink-0"
+            title="Paste copied notes (Ctrl+V)">Paste</button>
           <button id="btn-live-changes" type="button" class="changes-live-pill is-clean"
             title="See exact changes made and compare with saved version">
             <span id="live-changes-dot" class="w-1.5 h-1.5 rounded-full bg-[#4FA88B] shrink-0"></span>
@@ -905,6 +932,7 @@
             <button data-sel-act="copy" class="sel-act-btn hw-btn px-2.5 text-[12px]"
               title="Copy (Ctrl+C)">Copy</button>
             <button data-sel-act="cut" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Cut (Ctrl+X)">Cut</button>
+            <button data-sel-act="paste" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Paste (Ctrl+V)" disabled>Paste</button>
             <button data-sel-act="dup" class="sel-act-btn hw-btn px-2.5 text-[12px]"
               title="Duplicate (Ctrl+D)">Dup</button>
             <button data-sel-act="harm3" class="sel-act-btn hw-btn px-2.5 text-[12px]"
@@ -1421,9 +1449,21 @@
       </section>
     </main>
 
-    <!-- RIGHT SIDEBAR -->
+    <!-- COLLAPSIBLE RIGHT INSPECTOR SIDEBAR -->
     <aside id="right-sidebar"
-      class="w-[340px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col overflow-y-auto divide-y divide-[#2C2F35]">
+      class="w-[340px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col min-h-0 overflow-hidden">
+      <div class="shrink-0 px-2.5 py-2 border-b border-[#2C2F35] bg-[#15171A] flex items-center justify-between gap-1">
+        <span class="micro-label text-[#E8E4DA]">Inspector</span>
+        <button id="btn-close-right-sidebar" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
+          title="Collapse Inspector sidebar" aria-label="Collapse Inspector sidebar"
+          aria-controls="right-sidebar" aria-expanded="true">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 4l4 4-4 4" />
+          </svg>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto divide-y divide-[#2C2F35]">
       <!-- Optional Chord Symbol Editor + Progression Templates -->
       <div class="p-3 flex flex-col gap-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -1596,11 +1636,27 @@
         </div>
       </div>
 
-      <!-- Selected Note Inspector (Lyric, Harmonize, Rhythm Scale) -->
+      <!-- Selected Note Inspector (Length, Lyric, Harmonize) -->
       <div id="note-inspector-panel" class="hidden p-3 flex flex-col gap-2 bg-[#161C24]">
         <div class="flex items-center justify-between">
           <span class="micro-label text-[#7CC4FA]">Selected Note</span>
           <span id="note-insp-pitch" class="font-mono-tech text-[11.5px] text-[#E8E4DA]">—</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center justify-between">
+            <span class="micro-label">Length</span>
+            <span id="note-insp-dur-label" class="font-mono-tech text-[10.5px] text-[#9ED1FF]">—</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1" role="group" aria-label="Selected note length">
+            <button type="button" data-note-dur="1920" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]" title="Whole note (1)">1</button>
+            <button type="button" data-note-dur="960" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]" title="Half note (2)">½</button>
+            <button type="button" data-note-dur="480" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]" title="Quarter note (3)">¼</button>
+            <button type="button" data-note-dur="240" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]" title="Eighth note (4)">⅛</button>
+            <button type="button" data-note-dur="120" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="16th note (5)">1/16</button>
+            <button type="button" data-note-dur="60" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="32nd note (6)">1/32</button>
+            <button type="button" id="note-insp-dot" class="hw-btn !min-h-[26px] !px-1 text-[12px] font-bold" title="Dotted note (.)">.</button>
+            <button type="button" id="note-insp-triplet" class="hw-btn !min-h-[26px] !px-1 text-[11.5px] font-mono-tech" title="Triplet (T)">3</button>
+          </div>
         </div>
         <div class="flex items-center gap-1.5">
           <input id="note-lyric-input" type="text" placeholder="Lyric syllable…" class="hw-select text-[12px] flex-1" />
@@ -1612,7 +1668,19 @@
           <button data-harm-iv="5" class="harm-btn hw-btn text-[12px]">+6th</button>
         </div>
       </div>
+      </div>
     </aside>
+
+    <!-- REOPEN RAIL: RIGHT INSPECTOR SIDEBAR -->
+    <button id="right-sidebar-reopen" type="button" class="sidebar-reopen-rail sidebar-reopen-right hidden"
+      title="Open Inspector sidebar" aria-label="Open Inspector sidebar"
+      aria-controls="right-sidebar" aria-expanded="false">
+      <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 4L6 8l4 4" />
+      </svg>
+      <span class="sidebar-reopen-label">Inspector</span>
+    </button>
   </div>
 
   <!-- Drag Handle to Resize Bottom Drum / Piano Roll Panel -->

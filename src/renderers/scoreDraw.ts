@@ -277,6 +277,42 @@ export function yToMidi(y: number, staffTop: number, clef: ClefType, keyMode: st
   return Math.max(minM, Math.min(maxM, diatonicStepToMidiInKey(step, keyMode)));
 }
 
+export function resolveStemUp(
+  ys: number[],
+  midY: number,
+  voice: 1 | 2 | undefined,
+  hasTwoVoices: boolean
+): boolean {
+  if (hasTwoVoices) {
+    if (voice === 2) return false;
+    if (voice === 1) return true;
+  }
+  if (!ys.length) return true;
+  let maxDist = -1;
+  let farthestY = midY;
+  for (const y of ys) {
+    const d = Math.abs(y - midY);
+    if (d > maxDist || (d === maxDist && y < farthestY)) {
+      maxDist = d;
+      farthestY = y;
+    }
+  }
+  return farthestY > midY;
+}
+
+export function resolveCurveDir(
+  stemUps: boolean[],
+  voice: 1 | 2 | undefined,
+  hasTwoVoices: boolean
+): 1 | -1 {
+  if (hasTwoVoices) {
+    if (voice === 2) return 1;
+    if (voice === 1) return -1;
+  }
+  if (stemUps.length && stemUps.every(Boolean)) return 1;
+  return -1;
+}
+
 function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'): string {
   const scale = SCALES[keyMode] ?? SCALES['C Major'];
   return midiToName(midi, pref ? pref === 'flat' : scale.preferFlats).replace(/-?\d+$/, '').replace('#', '♯').replace('b', '♭');
@@ -299,6 +335,8 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
 
       const parts: string[] = [];
       const noteCoords = new Map<string, { x: number; y: number; stemUp: boolean }>();
+      const barTwoVoices = new Map<number, boolean>();
+      const midY = staffTop + 18;
 
       bars.forEach((bg) => {
         const barStart = bg.startTick;
@@ -327,6 +365,8 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
 
         // Render safety-net rest glyphs for leading/interior gaps only when the voice fits cleanly inside the bar
         const activeVoices = new Set<1 | 2>(barNotes.map((n) => (n.voice ?? 1) as 1 | 2));
+        const hasTwoVoices = activeVoices.size > 1;
+        barTwoVoices.set(bg.bar, hasTwoVoices);
         activeVoices.forEach((voice) => {
           const vNotes = barNotes.filter((n) => (n.voice ?? 1) === voice);
           let cursor = barStart;
@@ -368,6 +408,8 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
             let prevShifted = false;
             let chordMinY = Infinity;
             let chordMaxY = -Infinity;
+            const chordYs: number[] = [];
+            const chordNoteMeta: Array<{ id: string; x: number; y: number }> = [];
             let chordCls: ReturnType<typeof classifyDurationTicks> | null = null;
             group.forEach((n) => {
               if (n.isRest) {
@@ -382,8 +424,9 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
               const y = staffTop + 36 - (spelled.diatonicStep - ref) * STEP_PX;
               chordMinY = Math.min(chordMinY, y);
               chordMaxY = Math.max(chordMaxY, y);
+              chordYs.push(y);
+              chordNoteMeta.push({ id: n.id, x, y });
               renderedNotes.push({ id: n.id, trackKey: key, x, y, sysIdx });
-              noteCoords.set(n.id, { x, y, stemUp: y >= staffTop + 18 });
               parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
               if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
               else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
@@ -396,17 +439,17 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
               const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
               const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
               parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : baseColor}" stroke="${baseColor}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
-              if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${baseColor}" pointer-events="none"/>`);
+              if (cls.dotted) parts.push(`<circle cx="${x + 10.6}" cy="${y - 1}" r="1.6" fill="${baseColor}" pointer-events="none"/>`);
               parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8" fill="transparent" />`);
               prevStep = spelled.diatonicStep;
               prevShifted = shifted;
             });
+            const chordStemUp = resolveStemUp(chordYs, midY, group[0]?.voice, hasTwoVoices);
+            chordNoteMeta.forEach((m) => noteCoords.set(m.id, { x: m.x, y: m.y, stemUp: chordStemUp }));
             if (chordCls && (chordCls as ReturnType<typeof classifyDurationTicks>).type !== 'whole' && Number.isFinite(chordMinY)) {
-              const avgChordY = (chordMinY + chordMaxY) / 2;
-              const stemUp = avgChordY >= staffTop + 18;
-              const sx = stemUp ? baseX + 4.5 : baseX - 4.5;
-              const sy1 = stemUp ? chordMaxY : chordMinY;
-              const sy2 = stemUp ? chordMinY - 18 : chordMaxY + 18;
+              const sx = chordStemUp ? baseX + 4.5 : baseX - 4.5;
+              const sy1 = chordStemUp ? chordMaxY : chordMinY;
+              const sy2 = chordStemUp ? chordMinY - 18 : chordMaxY + 18;
               parts.push(`<line x1="${sx}" y1="${sy1}" x2="${sx}" y2="${sy2}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
             }
             if (showNoteNames) {
@@ -452,8 +495,7 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
                 const c = classifyDurationTicks(gn.durationTicks);
                 return { gn, x: xForBarTick(gn.startTick), y: staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX, beams: c.type === '32nd' ? 3 : c.type === '16th' ? 2 : 1 };
               });
-              const avgY = items.reduce((s, it) => s + it.y, 0) / items.length;
-              const stemUp = grp[0].voice === 2 ? false : grp[0].voice === 1 && grp[0].voice !== undefined ? true : avgY >= staffTop + 18;
+              const stemUp = resolveStemUp(items.map((it) => it.y), midY, grp[0].voice, hasTwoVoices);
               const beamY = stemUp ? Math.min(...items.map((it) => it.y)) - 20 : Math.max(...items.map((it) => it.y)) + 20;
               items.forEach((it) => {
                 beamedIds.add(it.gn.id);
@@ -461,12 +503,35 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
                 const sx = stemUp ? it.x + 4.2 : it.x - 4.2;
                 parts.push(`<line x1="${sx}" y1="${it.y}" x2="${sx}" y2="${beamY}" stroke="${baseColor}" stroke-width="1.2" pointer-events="none" />`);
               });
-              const fx = stemUp ? items[0].x + 4.2 : items[0].x - 4.2;
-              const lx = stemUp ? items[items.length - 1].x + 4.2 : items[items.length - 1].x - 4.2;
+              const stemX = (it: (typeof items)[number]) => (stemUp ? it.x + 4.2 : it.x - 4.2);
+              const fx = stemX(items[0]);
+              const lx = stemX(items[items.length - 1]);
               parts.push(`<line x1="${fx}" y1="${beamY}" x2="${lx}" y2="${beamY}" stroke="${baseColor}" stroke-width="2.8" pointer-events="none" />`);
-              const maxBeams = Math.max(...items.map((it) => it.beams));
-              if (maxBeams >= 2) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 4.5 : -4.5)}" x2="${lx}" y2="${beamY + (stemUp ? 4.5 : -4.5)}" stroke="${baseColor}" stroke-width="2.2" pointer-events="none" />`);
-              if (maxBeams >= 3) parts.push(`<line x1="${fx}" y1="${beamY + (stemUp ? 8.5 : -8.5)}" x2="${lx}" y2="${beamY + (stemUp ? 8.5 : -8.5)}" stroke="${baseColor}" stroke-width="1.9" pointer-events="none" />`);
+              for (const lvl of [2, 3] as const) {
+                const by = beamY + (stemUp ? (lvl === 2 ? 4.5 : 8.5) : (lvl === 2 ? -4.5 : -8.5));
+                const sw = lvl === 2 ? 2.2 : 1.9;
+                let ri = 0;
+                while (ri < items.length) {
+                  if (items[ri].beams < lvl) { ri++; continue; }
+                  let rj = ri;
+                  while (rj + 1 < items.length && items[rj + 1].beams >= lvl) rj++;
+                  if (rj > ri) {
+                    parts.push(`<line x1="${stemX(items[ri])}" y1="${by}" x2="${stemX(items[rj])}" y2="${by}" stroke="${baseColor}" stroke-width="${sw}" pointer-events="none" />`);
+                  } else {
+                    const sx = stemX(items[ri]);
+                    const pointRight = ri === 0
+                      ? true
+                      : ri === items.length - 1
+                      ? false
+                      : items[ri + 1].beams > items[ri - 1].beams;
+                    const adjX = stemX(pointRight ? items[ri + 1] : items[ri - 1]);
+                    const stubW = Math.min(7.5, Math.max(4, Math.abs(adjX - sx) * 0.42));
+                    const ex = pointRight ? sx + stubW : sx - stubW;
+                    parts.push(`<line x1="${sx}" y1="${by}" x2="${ex}" y2="${by}" stroke="${baseColor}" stroke-width="${sw}" pointer-events="none" />`);
+                  }
+                  ri = rj + 1;
+                }
+              }
               if (grp.some((g) => g.tuplet)) {
                 const ty = stemUp ? beamY - 6 : beamY + 12;
                 const num = grp.find((g) => g.tuplet)?.tuplet?.actual ?? 3;
@@ -522,9 +587,9 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
           const ry = cls.type === 'whole' ? 3.6 : cls.type === 'half' ? 3.5 : 3.2;
           const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
           parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : ink}" stroke="${ink}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
-          if (cls.dotted) parts.push(`<circle cx="${x + 8.4}" cy="${y - 1}" r="1.45" fill="${ink}" pointer-events="none"/>`);
+          if (cls.dotted) parts.push(`<circle cx="${x + 10.6}" cy="${y - 1}" r="1.6" fill="${ink}" pointer-events="none"/>`);
 
-          const up = beamedStemDir.get(n.id) ?? (n.voice === 2 ? false : n.voice === 1 ? true : y >= staffTop + 18);
+          const up = beamedStemDir.get(n.id) ?? resolveStemUp([y], midY, n.voice, hasTwoVoices);
           noteCoords.set(n.id, { x, y, stemUp: up });
 
           if (cls.type !== 'whole' && !beamedIds.has(n.id)) {
@@ -549,22 +614,30 @@ function shortPitchLetter(midi: number, keyMode: string, pref?: 'sharp' | 'flat'
       const sortedAll = [...track.notes].filter((n) => !n.isRest).sort((a, b) => a.startTick - b.startTick);
         const sysRightEdge = bars[bars.length - 1].x + bars[bars.length - 1].w - 2;
 
+        const barOfTick = (t: number) => bars.find((b) => t >= b.startTick && t < b.startTick + b.durTicks)?.bar ?? bars[0]?.bar ?? 0;
+
         sortedSys.forEach((n) => {
           const c1 = noteCoords.get(n.id);
           if (!c1) return;
+          const nVoice = (n.voice ?? 1) as 1 | 2;
           if (n.tied) {
-            const next = sortedAll.find((cand) => cand.id !== n.id && cand.pitchMidi === n.pitchMidi && cand.startTick >= n.startTick + n.durationTicks - 20);
+            const next = sortedAll.find((cand) => cand.id !== n.id && (cand.voice ?? 1) === nVoice && cand.pitchMidi === n.pitchMidi && cand.startTick >= n.startTick + n.durationTicks - 20);
             const c2 = next ? noteCoords.get(next.id) : null;
             const tx2 = c2 ? c2.x : Math.min(c1.x + 28, sysRightEdge);
             const ty2 = c2 ? c2.y : c1.y;
-            const dir = c1.stemUp ? 1 : -1;
-            parts.push(`<path d="M${c1.x + 2} ${c1.y + dir * 4} Q ${(c1.x + tx2) / 2} ${Math.max(c1.y, ty2) + dir * 13} ${tx2 - 2} ${ty2 + dir * 4}" fill="none" stroke="#E8E4DA" stroke-width="1.4" pointer-events="none"/>`);
+            const tieTwoVoices = Boolean(barTwoVoices.get(barOfTick(n.startTick)) || (next && barTwoVoices.get(barOfTick(next.startTick))));
+            const dir = resolveCurveDir(c2 ? [c1.stemUp, c2.stemUp] : [c1.stemUp], nVoice, tieTwoVoices);
+            const anchorY = dir > 0 ? Math.max(c1.y, ty2) : Math.min(c1.y, ty2);
+            parts.push(`<path d="M${c1.x + 2} ${c1.y + dir * 4} Q ${(c1.x + tx2) / 2} ${anchorY + dir * 13} ${tx2 - 2} ${ty2 + dir * 4}" fill="none" stroke="#E8E4DA" stroke-width="1.4" pointer-events="none"/>`);
           }
           if (n.slurStart) {
-            const endNote = sortedSys.find((cand) => cand.startTick > n.startTick && cand.slurEnd);
+            const endNote = sortedSys.find((cand) => (cand.voice ?? 1) === nVoice && cand.startTick > n.startTick && cand.slurEnd);
             const c2 = endNote ? noteCoords.get(endNote.id) : null;
-            if (c2) {
-              const dir = c1.stemUp ? -1 : 1;
+            if (endNote && c2) {
+              const spanNotes = sortedSys.filter((cand) => (cand.voice ?? 1) === nVoice && cand.startTick >= n.startTick && cand.startTick <= endNote.startTick);
+              const spanStemUps = spanNotes.map((cand) => noteCoords.get(cand.id)?.stemUp ?? c1.stemUp);
+              const slurTwoVoices = spanNotes.some((cand) => barTwoVoices.get(barOfTick(cand.startTick)));
+              const dir = resolveCurveDir(spanStemUps, nVoice, slurTwoVoices);
               parts.push(`<path d="M${c1.x} ${c1.y + dir * 6} Q ${(c1.x + c2.x) / 2} ${(c1.y + c2.y) / 2 + dir * 16} ${c2.x} ${c2.y + dir * 6}" fill="none" stroke="#7CC4FA" stroke-width="1.35" opacity="0.88" pointer-events="none"/>`);
             }
           }

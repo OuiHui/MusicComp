@@ -150,3 +150,50 @@
 #bottom-drawer.drawer-collapsed #drumsynth-bar {
   display: none !important;
 }
+
+/* Collapsible Left / Right Sidebar Reopen Rails */
+.sidebar-reopen-rail {
+  width: 24px;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 0;
+  background: #15171A;
+  color: #9E998E;
+  cursor: pointer;
+  border: 0;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.sidebar-reopen-left {
+  border-right: 1px solid #2C2F35;
+}
+.sidebar-reopen-right {
+  border-left: 1px solid #2C2F35;
+}
+.sidebar-reopen-rail:hover {
+  background: #1D2129;
+  color: var(--ink);
+}
+.sidebar-reopen-left:hover {
+  border-right-color: var(--cobalt);
+}
+.sidebar-reopen-right:hover {
+  border-left-color: var(--cobalt);
+}
+.sidebar-reopen-rail:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: -2px;
+}
+.sidebar-reopen-label {
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+.sidebar-reopen-left .sidebar-reopen-label {
+  transform: rotate(180deg);
+}

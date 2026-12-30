@@ -3,6 +3,7 @@ import { state } from './state';
 import type { NoteEvent, TrackRole } from './types';
 
 export type PointerTool = 'draw' | 'select';
+export type SelectionSource = 'score' | 'pr';
 
 export interface BarRange {
   start: number;
@@ -11,8 +12,17 @@ export interface BarRange {
 
 export const selectedNoteIds = new Set<string>();
 let pointerTool: PointerTool = 'draw';
+let selectionSource: SelectionSource = 'score';
 let selectedBarRange: BarRange | null = null;
 let barSelectionAnchor: number | null = null;
+
+export function getSelectionSource(): SelectionSource {
+  return selectionSource;
+}
+
+export function setSelectionSource(source: SelectionSource): void {
+  selectionSource = source;
+}
 
 export function getSelectedBarRange(): BarRange | null {
   return selectedBarRange ? { ...selectedBarRange } : null;

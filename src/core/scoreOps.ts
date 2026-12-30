@@ -358,14 +358,17 @@ export function repairAllPitchedBars(
  * Score-aware deletion:
  * - Drum hits are removed directly.
  * - Explicit rests are removed and the bar/voice is compacted left (no gap).
- * - Pitched notes with later remaining events in the same bar/voice become explicit rests;
+ * - Pitched notes with later remaining events in the same bar/voice become explicit rests
+ *   (or are removed and compacted left when `opts.collapse` is true);
  *   trailing pitched notes (or partial chord tones) are removed cleanly.
  */
 export function deleteNotesOnScore(
   ids: Set<string>,
-  targetState: AppState = state
+  targetState: AppState = state,
+  opts?: { collapse?: boolean }
 ): { deleted: number; rested: number; reflowed: number } {
   if (!ids.size) return { deleted: 0, rested: 0, reflowed: 0 };
+  const collapse = Boolean(opts?.collapse);
   let deleted = 0;
   let rested = 0;
   let reflowed = 0;
@@ -413,9 +416,10 @@ export function deleteNotesOnScore(
           const hasSameTickRemaining = remaining.some((r) => r.startTick === n.startTick);
           const hasLaterRemaining = maxRemainingStart > n.startTick;
 
-          if (hasSameTickRemaining || !hasLaterRemaining) {
+          if (collapse || hasSameTickRemaining || !hasLaterRemaining) {
             toRemove.add(n.id);
             deleted++;
+            if (collapse && hasLaterRemaining) barsToReflow.add(`${b}:${voice}`);
           } else if (!createdRestAtTick.has(n.startTick)) {
             createdRestAtTick.add(n.startTick);
             n.isRest = true;
@@ -453,17 +457,22 @@ export function deleteNotesOnScore(
 
 /**
  * Applies a duration/dot/triplet mutation to selected notes on the score and keeps every
- * affected pitched bar/voice strictly packed (reverts any bar/voice that would overflow).
+ * affected pitched bar/voice strictly packed. In default 'revert' mode, any bar/voice that
+ * would overflow is reverted untouched. In 'fit' mode, following rests (then trailing notes)
+ * are absorbed/trimmed so the selected note can grow cleanly within the bar.
  */
 export function applyScoreDurationMutation(
   ids: Set<string>,
   mode: 'set' | 'dot' | 'triplet',
-  opts: { baseTicks?: number; dotted?: boolean; triplet?: boolean } = {},
+  opts: { baseTicks?: number; dotted?: boolean; triplet?: boolean; overflow?: 'revert' | 'fit' } = {},
   targetState: AppState = state
-): { changed: number; overflowedBars: number[] } {
-  if (!ids.size) return { changed: 0, overflowedBars: [] };
+): { changed: number; overflowedBars: number[]; trimmedBars: number[]; clampedBars: number[] } {
+  if (!ids.size) return { changed: 0, overflowedBars: [], trimmedBars: [], clampedBars: [] };
   const standards = [60, 120, 240, 480, 960, 1920];
+  const overflowMode = opts.overflow ?? 'revert';
   const overflowedBars = new Set<number>();
+  const trimmedBars = new Set<number>();
+  const clampedBars = new Set<number>();
   let changed = 0;
   let saved = false;
   const ensureSaved = () => {
@@ -508,8 +517,12 @@ export function applyScoreDurationMutation(
         const bvNotes = track.notes.filter(
           (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd
         );
-        const targets = bvNotes.filter((n) => ids.has(n.id));
-        if (!targets.length) continue;
+        const directTargets = bvNotes.filter((n) => ids.has(n.id));
+        if (!directTargets.length) continue;
+
+        // Include simultaneous chord siblings so stacked chords change duration together
+        const targetTicks = new Set(directTargets.map((n) => n.startTick));
+        const targets = bvNotes.filter((n) => targetTicks.has(n.startTick));
 
         const backup = bvNotes.map((n) => ({
           note: n,
@@ -517,18 +530,43 @@ export function applyScoreDurationMutation(
           durationTicks: n.durationTicks,
           tuplet: n.tuplet ? { ...n.tuplet } : n.tuplet,
         }));
+        const restoreBackup = () => {
+          backup.forEach((bk) => {
+            bk.note.startTick = bk.startTick;
+            bk.note.durationTicks = bk.durationTicks;
+            bk.note.tuplet = bk.tuplet;
+          });
+        };
 
         ensureSaved();
+        let clamped = false;
+        let trimmed = false;
+
         for (const n of targets) {
           if (mode === 'set' && opts.baseTicks !== undefined) {
-            n.durationTicks = Math.max(30, getEffectiveEntryDuration(opts.baseTicks, opts.dotted, opts.triplet));
-            n.tuplet = opts.triplet ? { actual: 3, normal: 2 } : null;
+            const requested = Math.max(30, getEffectiveEntryDuration(opts.baseTicks, opts.dotted, opts.triplet));
+            if (overflowMode === 'fit' && requested > barDur) {
+              n.durationTicks = barDur;
+              n.tuplet = null;
+              clamped = true;
+            } else {
+              n.durationTicks = requested;
+              n.tuplet = opts.triplet ? { actual: 3, normal: 2 } : null;
+            }
           } else if (mode === 'dot') {
             const match = standards.find((std) => Math.abs(n.durationTicks - std * 1.5) <= 6);
-            n.durationTicks = match ?? Math.round(n.durationTicks * 1.5);
+            const next = match ?? Math.round(n.durationTicks * 1.5);
+            if (overflowMode === 'fit' && next > barDur) {
+              n.durationTicks = barDur;
+              clamped = true;
+            } else {
+              n.durationTicks = next;
+            }
           } else if (mode === 'triplet') {
             if (n.tuplet) {
-              n.durationTicks = Math.round((n.durationTicks * n.tuplet.actual) / n.tuplet.normal);
+              const next = Math.round((n.durationTicks * n.tuplet.actual) / n.tuplet.normal);
+              n.durationTicks = overflowMode === 'fit' ? Math.min(barDur, next) : next;
+              if (overflowMode === 'fit' && next > barDur) clamped = true;
               n.tuplet = null;
             } else {
               n.durationTicks = Math.max(20, Math.round((n.durationTicks * 2) / 3));
@@ -537,22 +575,109 @@ export function applyScoreDurationMutation(
           }
         }
 
+        const toRemove = new Set<string>();
+        if (overflowMode === 'fit') {
+          const groups = groupEventsByStartTick(bvNotes);
+          const totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
+          if (totalDur > barDur) {
+            let overflow = totalDur - barDur;
+            const targetIndices = groups
+              .map((g, i) => (targetTicks.has(g.startTick) ? i : -1))
+              .filter((i) => i >= 0);
+            const firstTargetIdx = targetIndices[0] ?? 0;
+            const lastTargetIdx = targetIndices[targetIndices.length - 1] ?? groups.length - 1;
+
+            // Step A: Absorb explicit rest-only non-target groups (preferring rests after target)
+            const restScanOrder: number[] = [];
+            for (let i = groups.length - 1; i > lastTargetIdx; i--) restScanOrder.push(i);
+            for (let i = firstTargetIdx - 1; i >= 0; i--) restScanOrder.push(i);
+            for (let i = lastTargetIdx - 1; i > firstTargetIdx; i--) restScanOrder.push(i);
+
+            for (const i of restScanOrder) {
+              if (overflow <= 0) break;
+              const g = groups[i];
+              if (targetTicks.has(g.startTick) || !g.notes.every((n) => n.isRest)) continue;
+              if (g.durationTicks <= overflow) {
+                g.notes.forEach((n) => toRemove.add(n.id));
+                overflow -= g.durationTicks;
+                g.durationTicks = 0;
+              } else {
+                const nextDur = g.durationTicks - overflow;
+                g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+                g.durationTicks = nextDur;
+                overflow = 0;
+              }
+            }
+
+            // Step B: Trim/remove trailing non-target groups after the target
+            for (let i = groups.length - 1; i > firstTargetIdx; i--) {
+              if (overflow <= 0) break;
+              const g = groups[i];
+              if (targetTicks.has(g.startTick) || g.durationTicks <= 0) continue;
+              if (g.durationTicks <= overflow || g.durationTicks - overflow < 60) {
+                g.notes.forEach((n) => toRemove.add(n.id));
+                overflow -= g.durationTicks;
+                g.durationTicks = 0;
+                trimmed = true;
+              } else {
+                const nextDur = g.durationTicks - overflow;
+                g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+                g.durationTicks = nextDur;
+                overflow = 0;
+                trimmed = true;
+              }
+            }
+
+            // Step C: Clamp target groups if there is still not enough room after the target
+            for (let i = groups.length - 1; i >= 0; i--) {
+              if (overflow <= 0) break;
+              const g = groups[i];
+              if (!targetTicks.has(g.startTick)) continue;
+              const reducible = Math.max(0, g.durationTicks - 30);
+              if (reducible <= 0) continue;
+              const cut = Math.min(overflow, reducible);
+              const nextDur = g.durationTicks - cut;
+              g.notes.forEach((n) => { n.durationTicks = nextDur; n.tuplet = null; });
+              g.durationTicks = nextDur;
+              overflow -= cut;
+              clamped = true;
+            }
+
+            const anyTargetChanged = targets.some((n) => {
+              const bk = backup.find((item) => item.note === n);
+              return bk && (n.durationTicks !== bk.durationTicks || Boolean(n.tuplet) !== Boolean(bk.tuplet));
+            });
+
+            if (overflow > 0 || !anyTargetChanged) {
+              restoreBackup();
+              overflowedBars.add(b + 1);
+              continue;
+            }
+          }
+          if (toRemove.size) {
+            track.notes = track.notes.filter((n) => !toRemove.has(n.id));
+          }
+        }
+
         const reflow = reflowBarVoice(track, b, voice, targetState);
         if (reflow.overflowed) {
-          backup.forEach((bk) => {
-            bk.note.startTick = bk.startTick;
-            bk.note.durationTicks = bk.durationTicks;
-            bk.note.tuplet = bk.tuplet;
-          });
+          restoreBackup();
           overflowedBars.add(b + 1);
         } else {
           changed += targets.length;
+          if (trimmed) trimmedBars.add(b + 1);
+          if (clamped) clampedBars.add(b + 1);
         }
       }
     }
   });
 
-  return { changed, overflowedBars: [...overflowedBars].sort((a, b) => a - b) };
+  return {
+    changed,
+    overflowedBars: [...overflowedBars].sort((a, b) => a - b),
+    trimmedBars: [...trimmedBars].sort((a, b) => a - b),
+    clampedBars: [...clampedBars].sort((a, b) => a - b),
+  };
 }
 
 function captureBarRelativeNotes(s: AppState): Array<{ note: NoteEvent; bar: number; tickInBar: number }> {

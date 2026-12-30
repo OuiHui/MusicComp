@@ -192,7 +192,55 @@ export function renderInspector(onChange: () => void): void {
   }
 }
 
+const RIGHT_SIDEBAR_OPEN_KEY = 'cadencelab_right_sidebar_open_v1';
+
+function readRightSidebarPref(): boolean {
+  try {
+    return localStorage.getItem(RIGHT_SIDEBAR_OPEN_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function saveRightSidebarPref(open: boolean): void {
+  try {
+    localStorage.setItem(RIGHT_SIDEBAR_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applyRightSidebarState(open: boolean): void {
+  const sidebar = document.getElementById('right-sidebar');
+  const reopenRail = document.getElementById('right-sidebar-reopen');
+  const closeBtn = document.getElementById('btn-close-right-sidebar');
+  if (sidebar) {
+    sidebar.classList.toggle('hidden', !open);
+    sidebar.classList.toggle('flex', open);
+  }
+  if (reopenRail) {
+    reopenRail.classList.toggle('hidden', open);
+    reopenRail.classList.toggle('flex', !open);
+    reopenRail.setAttribute('aria-expanded', String(open));
+  }
+  if (closeBtn) {
+    closeBtn.setAttribute('aria-expanded', String(open));
+  }
+}
+
+export function toggleRightSidebar(): void {
+  const sidebar = document.getElementById('right-sidebar');
+  if (!sidebar) return;
+  const willOpen = sidebar.classList.contains('hidden');
+  applyRightSidebarState(willOpen);
+  saveRightSidebarPref(willOpen);
+}
+
 export function bindInspectorEvents(onChange: () => void): void {
+  applyRightSidebarState(readRightSidebarPref());
+  document.getElementById('btn-close-right-sidebar')?.addEventListener('click', toggleRightSidebar);
+  document.getElementById('right-sidebar-reopen')?.addEventListener('click', toggleRightSidebar);
+
   const qualSel = document.getElementById('insp-quality') as HTMLSelectElement | null;
   if (qualSel) qualSel.innerHTML = CHORD_QUALITY_OPTIONS.map((q) => `<option value="${q.value}">${q.label}</option>`).join('');
   const bassSel = document.getElementById('insp-bass') as HTMLSelectElement | null;

@@ -57,6 +57,7 @@ import {
   setSelectedBarRange,
 } from '../src/core/selection';
 import { runLinter } from '../src/core/linter';
+import { resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
 import {
   addBars,
   addChordAtBarBeat,
@@ -113,6 +114,7 @@ import {
   pasteNotes,
   placeSequentialNoteInBar,
   quantizeTrackNotes,
+  resetToEmptySheet,
   redo,
   reflowBarVoice,
   removeExtraTrack,
@@ -249,6 +251,33 @@ describe('State, History & Mutators', () => {
     retrogradeMelody(s);
     saveSnapshot(s);
     expect(s.history.length).toBeGreaterThan(0);
+  });
+
+  it('resets to an empty 4-bar sheet while preserving undo history', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.metadata.title = 'Existing Song';
+    s.selectedChordBar = 2;
+    s.loopEnabled = true;
+
+    resetToEmptySheet(true, s);
+    expect(s.totalBars).toBe(4);
+    expect(s.chords).toHaveLength(0);
+    expect(s.sections).toHaveLength(0);
+    expect(s.tracks.melody.notes).toHaveLength(0);
+    expect(s.tracks.harmony.notes).toHaveLength(0);
+    expect(s.tracks.bass.notes).toHaveLength(0);
+    expect(s.tracks.rhythm.notes).toHaveLength(0);
+    expect(s.extraTracks).toHaveLength(0);
+    expect(s.removedTracks).toHaveLength(0);
+    expect(s.metadata.title).toBe('Untitled Composition');
+    expect(s.selectedChordBar).toBe(0);
+    expect(s.loopEnabled).toBe(false);
+
+    expect(undo(s)).toBe(true);
+    expect(s.metadata.title).toBe('Existing Song');
+    expect(s.chords).toHaveLength(4);
+    expect(s.tracks.melody.notes.length).toBeGreaterThan(0);
   });
 });
 
@@ -1377,6 +1406,47 @@ describe('Deterministic Sequential Note & Rest Placement', () => {
     expect(s.tracks.melody.notes).toHaveLength(0);
   });
 
+  it('hard-deletes and compacts gaps with collapse:true, and deep-clones / sequentially pastes & duplicates in score mode', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'c1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85, articulations: ['staccato'] },
+      { id: 'c2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'c3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'c4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+    ];
+
+    // Copy c1 & c2, then paste into full Bar 1 in scoreMode -> spills cleanly to Bar 2 without overlap
+    expect(copyNotes(new Set(['c1', 'c2']), s)).toBe(2);
+    const pasted = pasteNotes(0, undefined, s, { scoreMode: true });
+    expect(pasted).toHaveLength(2);
+    const pastedNotes = s.tracks.melody.notes.filter((n) => pasted.includes(n.id));
+    expect(pastedNotes.map((n) => ({ t: n.startTick, m: n.pitchMidi }))).toEqual([
+      { t: 1920, m: 60 },
+      { t: 2400, m: 64 },
+    ]);
+    // Articulations are deep-cloned so mutating pasted note doesn't affect original
+    pastedNotes[0].articulations!.push('accent');
+    expect(s.tracks.melody.notes.find((n) => n.id === 'c1')?.articulations).toEqual(['staccato']);
+
+    // Duplicate pasted notes in scoreMode -> placed right after them in Bar 2 (2880, 3360)
+    const duped = duplicateNotes(new Set(pasted), s, { scoreMode: true });
+    expect(duped).toHaveLength(2);
+    const dupedNotes = s.tracks.melody.notes.filter((n) => duped.includes(n.id));
+    expect(dupedNotes.map((n) => n.startTick)).toEqual([2880, 3360]);
+
+    // Hard delete (collapse: true) removes c2 and compacts c3 & c4 left with no rest
+    const hardDel = deleteNotesOnScore(new Set(['c2']), s, { collapse: true });
+    expect(hardDel).toEqual({ deleted: 1, rested: 0, reflowed: 2 });
+    const bar1 = s.tracks.melody.notes.filter((n) => n.startTick < 1920);
+    expect(bar1.some((n) => n.isRest)).toBe(false);
+    expect(bar1.map((n) => ({ id: n.id, t: n.startTick }))).toEqual([
+      { id: 'c1', t: 0 },
+      { id: 'c3', t: 480 },
+      { id: 'c4', t: 960 },
+    ]);
+  });
+
   it('reflows bar on score duration edits and reverts when growing would overflow the bar', () => {
     const s = createInitialState();
     loadBlueprintIntoState('bright', false, s);
@@ -1413,6 +1483,89 @@ describe('Deterministic Sequential Note & Rest Placement', () => {
     expect(s.tracks.melody.notes.map((n) => n.startTick)).toEqual([0, 480, 960, 1440]);
     expect(splitDurationIntoRestTicks(720)).toEqual([480, 240]);
     expect(reflowBarVoice(s.tracks.melody, 0, 1, s)).toEqual({ overflowed: false, moved: 0 });
+  });
+
+  it('fits duration edits in full bars by absorbing rests first, then trimming tail, and updates chord siblings together', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+
+    // Case 1: Full bar of 4 quarter notes -> growing d2 to half removes d4 and shifts d3
+    s.tracks.melody.notes = [
+      { id: 'd1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'd2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'd3', pitchMidi: 67, startTick: 960, durationTicks: 480, velocity: 0.85 },
+      { id: 'd4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+    ];
+    const fitHalf = applyScoreDurationMutation(new Set(['d2']), 'set', { baseTicks: 960, overflow: 'fit' }, s);
+    expect(fitHalf.overflowedBars).toEqual([]);
+    expect(fitHalf.trimmedBars).toEqual([1]);
+    expect(fitHalf.clampedBars).toEqual([]);
+    expect(s.tracks.melody.notes.map((n) => ({ id: n.id, t: n.startTick, d: n.durationTicks }))).toEqual([
+      { id: 'd1', t: 0, d: 480 },
+      { id: 'd2', t: 480, d: 960 },
+      { id: 'd3', t: 1440, d: 480 },
+    ]);
+
+    // Case 2: Undo restores bar; dotting d2 trims trailing note without deleting it
+    expect(undo(s)).toBe(true);
+    const fitDot = applyScoreDurationMutation(new Set(['d2']), 'dot', { overflow: 'fit' }, s);
+    expect(fitDot.overflowedBars).toEqual([]);
+    expect(fitDot.trimmedBars).toEqual([1]);
+    expect(s.tracks.melody.notes.map((n) => ({ id: n.id, t: n.startTick, d: n.durationTicks }))).toEqual([
+      { id: 'd1', t: 0, d: 480 },
+      { id: 'd2', t: 480, d: 720 },
+      { id: 'd3', t: 1200, d: 480 },
+      { id: 'd4', t: 1680, d: 240 },
+    ]);
+
+    // Case 3: Rest after target is absorbed before touching pitched notes
+    s.tracks.melody.notes = [
+      { id: 'a1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'a2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+      { id: 'r1', pitchMidi: 60, startTick: 960, durationTicks: 480, velocity: 0, isRest: true },
+      { id: 'a4', pitchMidi: 72, startTick: 1440, durationTicks: 480, velocity: 0.85 },
+    ];
+    const absorbRest = applyScoreDurationMutation(new Set(['a2']), 'set', { baseTicks: 960, overflow: 'fit' }, s);
+    expect(absorbRest.overflowedBars).toEqual([]);
+    expect(absorbRest.trimmedBars).toEqual([]);
+    expect(s.tracks.melody.notes.map((n) => ({ id: n.id, t: n.startTick, d: n.durationTicks }))).toEqual([
+      { id: 'a1', t: 0, d: 480 },
+      { id: 'a2', t: 480, d: 960 },
+      { id: 'a4', t: 1440, d: 480 },
+    ]);
+
+    // Case 4: Setting beat 2 to a whole note trims later notes and clamps to remaining bar length (1440t)
+    const clampWhole = applyScoreDurationMutation(new Set(['a2']), 'set', { baseTicks: 1920, overflow: 'fit' }, s);
+    expect(clampWhole.overflowedBars).toEqual([]);
+    expect(clampWhole.trimmedBars).toEqual([1]);
+    expect(clampWhole.clampedBars).toEqual([1]);
+    expect(s.tracks.melody.notes.map((n) => ({ id: n.id, t: n.startTick, d: n.durationTicks }))).toEqual([
+      { id: 'a1', t: 0, d: 480 },
+      { id: 'a2', t: 480, d: 1440 },
+    ]);
+
+    // Case 5: Growing the last note in a full bar with no rests reverts cleanly and reports overflow
+    s.tracks.melody.notes = [
+      { id: 'e1', pitchMidi: 60, startTick: 0, durationTicks: 960, velocity: 0.85 },
+      { id: 'e2', pitchMidi: 64, startTick: 960, durationTicks: 960, velocity: 0.85 },
+    ];
+    const noRoom = applyScoreDurationMutation(new Set(['e2']), 'set', { baseTicks: 1920, overflow: 'fit' }, s);
+    expect(noRoom.overflowedBars).toEqual([1]);
+    expect(s.tracks.melody.notes.map((n) => ({ id: n.id, t: n.startTick, d: n.durationTicks }))).toEqual([
+      { id: 'e1', t: 0, d: 960 },
+      { id: 'e2', t: 960, d: 960 },
+    ]);
+
+    // Case 6: Selecting one note in a stacked harmony chord changes duration of all chord siblings
+    s.tracks.harmony.notes = [
+      { id: 'h1', pitchMidi: 60, startTick: 0, durationTicks: 1920, velocity: 0.68 },
+      { id: 'h2', pitchMidi: 64, startTick: 0, durationTicks: 1920, velocity: 0.68 },
+      { id: 'h3', pitchMidi: 67, startTick: 0, durationTicks: 1920, velocity: 0.68 },
+    ];
+    const chordRes = applyScoreDurationMutation(new Set(['h2']), 'set', { baseTicks: 960, overflow: 'fit' }, s);
+    expect(chordRes.overflowedBars).toEqual([]);
+    expect(chordRes.changed).toBe(3);
+    expect(s.tracks.harmony.notes.map((n) => n.durationTicks)).toEqual([960, 960, 960]);
   });
 
   it('strips overflowing rests in 4/4 bars and packs notes from beat 1 without adding bogus leading rests', () => {
@@ -1557,5 +1710,39 @@ describe('Optional Core Tracks (Harmony / Bass / Drums)', () => {
 
     // clearBarChords is a safe no-op when already empty
     expect(clearBarChords(0, s2)).toBe(false);
+  });
+});
+
+describe('Stem, Tie & Slur Direction Engraving Rules', () => {
+  const midY = 56; // e.g., staffTop (38) + 18
+
+  it('uses the middle-line rule and farthest-note tie-break in single-voice bars even when voice=1 is stored', () => {
+    // Below middle line -> stem up
+    expect(resolveStemUp([midY + 9], midY, 1, false)).toBe(true);
+    // On middle line -> stem down
+    expect(resolveStemUp([midY], midY, 1, false)).toBe(false);
+    // Above middle line -> stem down (even though voice=1)
+    expect(resolveStemUp([midY - 13.5], midY, 1, false)).toBe(false);
+    // Group: farther above -> stem down
+    expect(resolveStemUp([midY + 9, midY - 13.5], midY, 1, false)).toBe(false);
+    // Group: farther below -> stem up
+    expect(resolveStemUp([midY + 18, midY - 9], midY, 1, false)).toBe(true);
+    // Group: equidistant from middle line -> stem down
+    expect(resolveStemUp([midY + 9, midY - 9], midY, 1, false)).toBe(false);
+  });
+
+  it('separates stems strictly by voice in two-voice polyphonic bars', () => {
+    expect(resolveStemUp([midY - 18], midY, 1, true)).toBe(true);
+    expect(resolveStemUp([midY + 18], midY, 2, true)).toBe(false);
+  });
+
+  it('places slurs and ties opposite the stems in single-voice bars and outward in two-voice bars', () => {
+    // Single-voice: stems up -> below (+1); stems down or mixed -> above (-1)
+    expect(resolveCurveDir([true, true], 1, false)).toBe(1);
+    expect(resolveCurveDir([false, false], 1, false)).toBe(-1);
+    expect(resolveCurveDir([true, false], 1, false)).toBe(-1);
+    // Two-voice: V1 above (-1), V2 below (+1)
+    expect(resolveCurveDir([true, true], 1, true)).toBe(-1);
+    expect(resolveCurveDir([false, false], 2, true)).toBe(1);
   });
 });

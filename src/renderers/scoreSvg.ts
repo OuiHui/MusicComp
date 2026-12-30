@@ -20,6 +20,7 @@ import {
   pruneSelection,
   selectedNoteIds,
   setSelection,
+  setSelectionSource,
   toggleSelection,
 } from '../core/selection';
 import {
@@ -281,6 +282,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       e.preventDefault();
       isInteracting = true;
       clearSelectedBarRange();
+      setSelectionSource('score');
       if (addMod) toggleSelection(hitId);
       else if (!isNoteSelected(hitId)) setSelection([hitId]);
 
@@ -366,6 +368,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       const x1 = Math.min(startX, curX), y1 = Math.min(startY, curY), x2 = Math.max(startX, curX), y2 = Math.max(startY, curY);
       const nextIds = new Set(baseSelected);
       renderedNotes.forEach((rn) => { if (rn.sysIdx === sysIdx && rn.x >= x1 && rn.x <= x2 && rn.y >= y1 && rn.y <= y2) nextIds.add(rn.id); });
+      setSelectionSource('score');
       setSelection(nextIds);
       renderScoreSVG();
       const liveSvg = document.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sysIdx}"]`);

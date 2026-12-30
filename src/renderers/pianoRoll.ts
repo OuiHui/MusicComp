@@ -33,6 +33,7 @@ import {
   selectedNoteIds,
   setSelectedBarRange,
   setSelection,
+  setSelectionSource,
   toggleSelection,
 } from '../core/selection';
 import {
@@ -543,6 +544,7 @@ export function renderPianoRoll(onChange: () => void): void {
       e.preventDefault();
       audioEngine.ensureInit();
       const addMod = e.shiftKey || e.ctrlKey || e.metaKey;
+      setSelectionSource('pr');
       if (addMod) toggleSelection(noteId);
       else if (!isNoteSelected(noteId)) setSelection([noteId]);
 
@@ -643,6 +645,7 @@ export function renderPianoRoll(onChange: () => void): void {
           const ny2 = ny1 + ROW_H;
           if (nx2 >= x1 && nx1 <= x2 && ny2 >= y1 && ny1 <= y2) nextIds.add(n.id);
         });
+        setSelectionSource('pr');
         setSelection(nextIds);
         container.querySelectorAll<HTMLDivElement>('.pr-note').forEach((el) => {
           el.classList.toggle('is-selected', isNoteSelected(el.dataset.noteId!));

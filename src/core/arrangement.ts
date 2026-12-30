@@ -1,5 +1,6 @@
 import { MAX_BARS, STEP_TICKS } from './constants';
 import {
+  getBarAtTick,
   getBarDurationTicks,
   getBarKeyMode,
   getBarStartTick,
@@ -7,6 +8,7 @@ import {
   getSongTotalTicks,
   timeSigEquals,
 } from './meter';
+import { getNextSequentialSlotInBar } from './scoreOps';
 import {
   clampIndicesAfterResize,
   getAllPitchedTracks,
@@ -484,6 +486,19 @@ export function buildFullSongArrangement(targetState: AppState = state): void {
 // Bar & Note Clipboard
 let barClipboard: BarSnapshot[] | null = null;
 let noteClipboard: Array<{ trackKey: string; note: NoteEvent; relTick: number }> = [];
+let lastClipboardKind: 'notes' | 'bars' | null = null;
+
+function cloneNoteData(n: NoteEvent): NoteEvent {
+  return {
+    ...n,
+    ...(n.tuplet ? { tuplet: { ...n.tuplet } } : {}),
+    ...(n.articulations ? { articulations: [...n.articulations] } : {}),
+  };
+}
+
+export function getLastClipboardKind(): 'notes' | 'bars' | null {
+  return lastClipboardKind;
+}
 
 export function hasNoteClipboard(): boolean {
   return noteClipboard.length > 0;
@@ -493,12 +508,17 @@ export function hasBarClipboard(): boolean {
   return barClipboard !== null && barClipboard.length > 0;
 }
 
+export function getNoteClipboardCount(): number {
+  return noteClipboard.length;
+}
+
 export function copyBarRange(startBar: number, endBar: number, targetState: AppState = state): number {
   const total = getTotalBars(targetState);
   const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
   const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
   const snaps = captureBarSnapshots(targetState);
   barClipboard = snaps.slice(sB, eB + 1).map(cloneBarSnapshot);
+  if (barClipboard.length > 0) lastClipboardKind = 'bars';
   return barClipboard.length;
 }
 
@@ -524,17 +544,64 @@ export function pasteBar(barIdx: number, targetState: AppState = state): boolean
   return pasteBarRange(barIdx, targetState);
 }
 
+function placeNoteItemsSequentially(
+  track: Track,
+  items: Array<{ note: NoteEvent; relTick: number }>,
+  startBar: number,
+  targetState: AppState
+): string[] {
+  const totalBars = getTotalBars(targetState);
+  const byRelTick = new Map<number, NoteEvent[]>();
+  items.forEach((it) => {
+    const list = byRelTick.get(it.relTick);
+    if (list) list.push(it.note);
+    else byRelTick.set(it.relTick, [it.note]);
+  });
+  const orderedGroups = [...byRelTick.entries()].sort((a, b) => a[0] - b[0]);
+  const createdIds: string[] = [];
+  let curBar = Math.max(0, Math.min(totalBars - 1, startBar));
+
+  for (const [, group] of orderedGroups) {
+    const groupDur = Math.max(20, ...group.map((n) => n.durationTicks));
+    const voice = (group[0].voice ?? 1) as 1 | 2;
+    let placedSlot: ReturnType<typeof getNextSequentialSlotInBar> = null;
+    while (curBar < totalBars) {
+      const slot = getNextSequentialSlotInBar(track, curBar, voice, targetState);
+      if (slot && (slot.maxDurationTicks >= groupDur || curBar === totalBars - 1)) {
+        placedSlot = slot;
+        break;
+      }
+      curBar++;
+    }
+    if (!placedSlot) break;
+    group.forEach((n) => {
+      const id = uid();
+      track.notes.push({
+        ...cloneNoteData(n),
+        id,
+        startTick: placedSlot!.startTick,
+        durationTicks: Math.max(20, Math.min(n.durationTicks, placedSlot!.maxDurationTicks)),
+        voice,
+      });
+      createdIds.push(id);
+    });
+  }
+  track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  return createdIds;
+}
+
 export function copyNotes(ids: Set<string>, targetState: AppState = state): number {
   const hits: Array<{ trackKey: string; note: NoteEvent }> = [];
   getAllTracks(targetState).forEach((t) => {
     const key = getTrackKey(t);
     t.notes.forEach((n) => {
-      if (ids.has(n.id)) hits.push({ trackKey: key, note: { ...n } });
+      if (ids.has(n.id)) hits.push({ trackKey: key, note: cloneNoteData(n) });
     });
   });
   if (!hits.length) return 0;
   const minTick = Math.min(...hits.map((h) => h.note.startTick));
   noteClipboard = hits.map((h) => ({ ...h, relTick: h.note.startTick - minTick }));
+  lastClipboardKind = 'notes';
   return noteClipboard.length;
 }
 
@@ -544,11 +611,47 @@ export function cutNotes(ids: Set<string>, targetState: AppState = state): numbe
   return count;
 }
 
-export function pasteNotes(targetTick: number, fallbackTrackKey?: string, targetState: AppState = state): string[] {
+export function pasteNotes(
+  targetTick: number,
+  fallbackTrackKey?: string,
+  targetState: AppState = state,
+  opts?: { scoreMode?: boolean }
+): string[] {
   if (!noteClipboard.length) return [];
   saveSnapshot(targetState);
   const totalTicks = getSongTotalTicks(targetState);
   const createdIds: string[] = [];
+
+  if (opts?.scoreMode) {
+    const byTrack = new Map<string, Array<{ note: NoteEvent; relTick: number }>>();
+    noteClipboard.forEach((item) => {
+      const tKey = fallbackTrackKey ?? item.trackKey;
+      const list = byTrack.get(tKey);
+      if (list) list.push({ note: item.note, relTick: item.relTick });
+      else byTrack.set(tKey, [{ note: item.note, relTick: item.relTick }]);
+    });
+    const targetBar = getBarAtTick(targetTick, targetState);
+    byTrack.forEach((items, tKey) => {
+      const track =
+        tKey === 'rhythm'
+          ? targetState.tracks.rhythm
+          : getAllPitchedTracks(targetState).find((tr) => getTrackKey(tr) === tKey) ?? getPitchedTrackById(tKey, targetState);
+      if (track.role === 'rhythm') {
+        items.forEach((item) => {
+          const startTick = Math.max(0, Math.min(totalTicks - 60, targetTick + item.relTick));
+          const exists = track.notes.some((n) => n.startTick === startTick && n.pitchMidi === item.note.pitchMidi);
+          if (exists) return;
+          const newId = uid();
+          track.notes.push({ ...cloneNoteData(item.note), id: newId, startTick });
+          createdIds.push(newId);
+        });
+      } else {
+        createdIds.push(...placeNoteItemsSequentially(track, items, targetBar, targetState));
+      }
+    });
+    return createdIds;
+  }
+
   noteClipboard.forEach((item) => {
     const tKey = fallbackTrackKey ?? item.trackKey;
     const track =
@@ -557,13 +660,17 @@ export function pasteNotes(targetTick: number, fallbackTrackKey?: string, target
         : getAllPitchedTracks(targetState).find((tr) => getTrackKey(tr) === tKey) ?? getPitchedTrackById(item.trackKey, targetState);
     const startTick = Math.max(0, Math.min(totalTicks - 60, targetTick + item.relTick));
     const newId = uid();
-    track.notes.push({ ...item.note, id: newId, startTick });
+    track.notes.push({ ...cloneNoteData(item.note), id: newId, startTick });
     createdIds.push(newId);
   });
   return createdIds;
 }
 
-export function duplicateNotes(ids: Set<string>, targetState: AppState = state): string[] {
+export function duplicateNotes(
+  ids: Set<string>,
+  targetState: AppState = state,
+  opts?: { scoreMode?: boolean }
+): string[] {
   if (!ids.size) return [];
   const hits: Array<{ track: Track; note: NoteEvent }> = [];
   getAllTracks(targetState).forEach((t) => {
@@ -573,6 +680,36 @@ export function duplicateNotes(ids: Set<string>, targetState: AppState = state):
   });
   if (!hits.length) return [];
   saveSnapshot(targetState);
+
+  if (opts?.scoreMode) {
+    const newIds: string[] = [];
+    const byTrack = new Map<Track, NoteEvent[]>();
+    hits.forEach(({ track, note }) => {
+      const list = byTrack.get(track);
+      if (list) list.push(note);
+      else byTrack.set(track, [note]);
+    });
+    const totalTicks = getSongTotalTicks(targetState);
+    byTrack.forEach((notes, track) => {
+      const minStart = Math.min(...notes.map((n) => n.startTick));
+      if (track.role === 'rhythm') {
+        const maxEnd = Math.max(...notes.map((n) => n.startTick + n.durationTicks));
+        const offset = Math.max(STEP_TICKS, maxEnd - minStart);
+        notes.forEach((note) => {
+          const startTick = Math.min(totalTicks - 60, note.startTick + offset);
+          const id = uid();
+          track.notes.push({ ...cloneNoteData(note), id, startTick });
+          newIds.push(id);
+        });
+      } else {
+        const maxBar = getBarAtTick(Math.max(...notes.map((n) => n.startTick)), targetState);
+        const items = notes.map((n) => ({ note: cloneNoteData(n), relTick: n.startTick - minStart }));
+        newIds.push(...placeNoteItemsSequentially(track, items, maxBar, targetState));
+      }
+    });
+    return newIds;
+  }
+
   const minStart = Math.min(...hits.map((h) => h.note.startTick));
   const maxEnd = Math.max(...hits.map((h) => h.note.startTick + h.note.durationTicks));
   const offset = Math.max(STEP_TICKS, maxEnd - minStart);
@@ -581,7 +718,7 @@ export function duplicateNotes(ids: Set<string>, targetState: AppState = state):
   hits.forEach(({ track, note }) => {
     const startTick = Math.min(totalTicks - 60, note.startTick + offset);
     const id = uid();
-    track.notes.push({ ...note, id, startTick });
+    track.notes.push({ ...cloneNoteData(note), id, startTick });
     newIds.push(id);
   });
   return newIds;
