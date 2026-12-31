@@ -1,0 +1,290 @@
+      <!-- VIEW 1: COMPOSE & LEARN SCORE STAGE -->
+      <section id="stage-score" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <!-- Learn / Example Songs Banner -->
+        <div id="decompose-bar"
+          class="hidden shrink-0 bg-[#101113] border-b border-[#2C2F35] px-3 py-2 flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="micro-label text-[#E8E4DA] mr-1">Example Songs:</span>
+              <button data-study="bright" class="study-btn hw-btn">Happy Pop</button>
+              <button data-study="bach" class="study-btn hw-btn">Classical Arp</button>
+              <button data-study="melancholic" class="study-btn hw-btn">Sad Minor</button>
+              <button data-study="dorian" class="study-btn hw-btn">Groovy Dorian</button>
+              <button data-study="lydian" class="study-btn hw-btn">Dreamy Lydian</button>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-clear-melody" class="hw-btn text-[#E5A23A]">Clear Melody</button>
+              <button id="btn-clear-harmony" class="hw-btn text-[#E5A23A]">Clear Chords</button>
+              <button id="btn-clear-rhythm" class="hw-btn text-[#E5A23A]">Clear Drums</button>
+            </div>
+          </div>
+          <p id="study-description" class="text-[12px] text-[#B8B3A8] leading-snug"></p>
+        </div>
+
+        <!-- Score Toolbar Row 1: Key, Tool, Voice & View Toggles -->
+        <div class="tb-row shrink-0 bg-[#1B1D20]">
+          <div class="tb-cluster">
+            <div class="tb-group">
+              <label for="select-key" class="micro-label">Key</label>
+              <select id="select-key" class="hw-select tb-select-compact max-w-[148px]"
+                title="Starting key (transposes whole song)"></select>
+              <button id="btn-key-modal" class="hw-btn tb-btn-compact text-[#FFD17A] border-[#F0A943]/45 font-mono-tech"
+                title="Add or edit a mid-piece key signature change at the selected bar">Change…</button>
+              <div class="hw-seg" role="group" aria-label="Transpose semitones">
+                <button id="btn-transpose-down" class="hw-btn" title="Transpose down 1 semitone">−st</button>
+                <button id="btn-transpose-up" class="hw-btn" title="Transpose up 1 semitone">+st</button>
+              </div>
+              <button id="btn-concert-pitch" class="hw-btn active tb-btn-compact"
+                title="Toggle Concert Pitch vs Transposing Score">Concert</button>
+            </div>
+            <div class="tb-group">
+              <div class="hw-seg" role="group" aria-label="Pointer tool">
+                <button data-tool="select"
+                  class="tool-btn font-semibold rounded-[3px] bg-[#E8E4DA] text-[#141517] cursor-pointer"
+                  title="Select tool (default) — hold Shift to temporarily draw">Select</button>
+                <button data-tool="draw"
+                  class="tool-btn font-semibold rounded-[3px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer"
+                  title="Draw tool — or hold Shift while in Select">Draw</button>
+              </div>
+              <button id="btn-select-all" class="hw-btn tb-btn-compact">All</button>
+            </div>
+            <div class="tb-group">
+              <span class="micro-label">Voice</span>
+              <div class="hw-seg" role="group" aria-label="Active voice">
+                <button data-voice="1" class="voice-btn hw-btn active">V1 ↑</button>
+                <button data-voice="2" class="voice-btn hw-btn">V2 ↓</button>
+              </div>
+            </div>
+          </div>
+          <div class="tb-group">
+            <div class="hw-seg" role="group" aria-label="Score display options">
+              <button id="btn-chord-row" class="hw-btn active"
+                title="Show or hide the optional Chord Symbols row above the score">Chords</button>
+              <button id="btn-note-names" class="hw-btn active">Labels</button>
+              <button id="btn-mentor-overlay" class="hw-btn"
+                title="Toggle theory color hints on Melody (blue = chord tone, white = passing tone in key, amber = non-chord on beat / out of key)">Melody
+                Hints</button>
+            </div>
+            <button id="btn-count-in" class="hw-btn tb-btn-compact"
+              title="1-bar metronome count-in before live recording">Count-in</button>
+          </div>
+        </div>
+
+        <!-- Score Toolbar Row 2: Rhythm, Accidentals, Articulations, Ornaments & Ties -->
+        <div class="tb-row shrink-0 bg-[#17191D]">
+          <div class="tb-cluster">
+            <div class="tb-group">
+              <span class="micro-label">Len</span>
+              <div class="hw-seg" role="group" aria-label="Note duration">
+                <button data-dur="1920" class="dur-btn hw-btn seg-glyph" title="Whole note (1)">1</button>
+                <button data-dur="960" class="dur-btn hw-btn seg-glyph" title="Half note (2)">½</button>
+                <button data-dur="480" class="dur-btn hw-btn seg-glyph active" title="Quarter note (3)">¼</button>
+                <button data-dur="240" class="dur-btn hw-btn seg-glyph" title="Eighth note (4)">⅛</button>
+                <button data-dur="120" class="dur-btn hw-btn" title="16th note (5)">1/16</button>
+                <button data-dur="60" class="dur-btn hw-btn" title="32nd note (6)">1/32</button>
+                <span class="seg-sep" aria-hidden="true"></span>
+                <button id="btn-entry-dot" class="hw-btn seg-glyph text-[13px] font-bold"
+                  title="Dotted note (.)">.</button>
+                <button id="btn-entry-triplet" class="hw-btn seg-glyph font-mono-tech" title="Triplet (T)">3</button>
+                <button id="btn-entry-rest" class="hw-btn" title="Rest entry mode (R)">Rest</button>
+              </div>
+            </div>
+            <div class="tb-group" title="Accidental entry (also applies to selected notes)">
+              <span class="micro-label">Acc</span>
+              <div class="hw-seg" role="group" aria-label="Accidental">
+                <button data-acc="auto" class="acc-btn hw-btn active">Auto</button>
+                <button data-acc="bb" class="acc-btn hw-btn seg-glyph text-[13px]" title="Double flat">𝄫</button>
+                <button data-acc="b" class="acc-btn hw-btn seg-glyph text-[13px]" title="Flat (-)">♭</button>
+                <button data-acc="n" class="acc-btn hw-btn seg-glyph text-[13px]" title="Natural (N)">♮</button>
+                <button data-acc="#" class="acc-btn hw-btn seg-glyph text-[13px]" title="Sharp (=)">♯</button>
+                <button data-acc="##" class="acc-btn hw-btn seg-glyph text-[13px]" title="Double sharp">𝄪</button>
+                <span class="seg-sep" aria-hidden="true"></span>
+                <button id="btn-enharmonic" class="hw-btn" title="Enharmonic respell (E)">♯↔♭</button>
+              </div>
+            </div>
+            <div class="tb-group">
+              <span class="micro-label">Artic</span>
+              <div class="hw-seg" role="group" aria-label="Articulation">
+                <button data-art="staccato" class="art-btn hw-btn seg-glyph text-[13px]" title="Staccato">•</button>
+                <button data-art="staccatissimo" class="art-btn hw-btn seg-glyph text-[13px]"
+                  title="Staccatissimo">▾</button>
+                <button data-art="tenuto" class="art-btn hw-btn seg-glyph text-[13px]" title="Tenuto">–</button>
+                <button data-art="accent" class="art-btn hw-btn seg-glyph text-[13px]" title="Accent">&gt;</button>
+                <button data-art="marcato" class="art-btn hw-btn seg-glyph text-[13px]" title="Marcato">^</button>
+                <button data-art="fermata" class="art-btn hw-btn seg-glyph text-[13px]" title="Fermata">𝄐</button>
+              </div>
+            </div>
+            <div class="tb-group">
+              <span class="micro-label">Orn</span>
+              <div class="hw-seg" role="group" aria-label="Ornament">
+                <button data-orn="trill" class="orn-btn hw-btn seg-glyph text-[12.5px] italic font-editorial"
+                  title="Trill">tr</button>
+                <button data-orn="mordent" class="orn-btn hw-btn" title="Mordent">Mord</button>
+                <button data-orn="turn" class="orn-btn hw-btn" title="Turn">Turn</button>
+                <button data-orn="grace" class="orn-btn hw-btn" title="Grace note">Grace</button>
+              </div>
+            </div>
+          </div>
+          <div class="hw-seg" role="group" aria-label="Tie and slur">
+            <button id="btn-toggle-tie" class="hw-btn" title="Tie selected notes (I)">⌒ Tie</button>
+            <button id="btn-toggle-slur" class="hw-btn" title="Slur selected notes (Shift+S)">Slur</button>
+          </div>
+        </div>
+
+        <!-- Score Toolbar Row 3: Arrangement (1-64 Bars), Loop Range, Section Tag & Zoom -->
+        <div class="tb-row shrink-0 bg-[#14161A]">
+          <div class="tb-cluster">
+            <div class="tb-group">
+              <span class="micro-label text-[#E8E4DA]">Song <span id="arr-bar-count"
+                  class="font-mono-tech text-[#5A9BD4]">4 Bars</span></span>
+              <div class="hw-seg" role="group" aria-label="Bar arrangement">
+                <button id="btn-add-1bar" class="hw-btn seg-pine" title="Append 1 bar">+1 Bar</button>
+                <button id="btn-add-4bars" class="hw-btn" title="Append 4 bars">+4</button>
+                <button id="btn-remove-bar" class="hw-btn seg-coral" title="Remove the last bar">−1 Bar</button>
+                <span class="seg-sep" aria-hidden="true"></span>
+                <button id="btn-insert-bar" class="hw-btn" title="Insert new bar at selected bar">Ins</button>
+                <button id="btn-dup-4bars" class="hw-btn" title="Duplicate the last 4 bars">Dup 4</button>
+                <button id="btn-del-bar" class="hw-btn" title="Delete the selected bar">Del</button>
+                <button id="btn-clear-bar" class="hw-btn" title="Clear all notes in selected bar">Clear</button>
+                <span class="seg-sep" aria-hidden="true"></span>
+                <button id="btn-build-song" class="hw-btn seg-pine-solid"
+                  title="Expand into a full 16-bar Intro / Verse / Chorus / Bridge song!">Build 16</button>
+              </div>
+            </div>
+            <select id="select-section-tag" class="hw-select tb-select-compact"
+              title="Tag the selected bar with a section marker">
+              <option value="">Tag Bar…</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="tb-group">
+              <span class="micro-label">Mix</span>
+              <div class="hw-seg" role="group" aria-label="Clear mute and solo">
+                <button id="btn-unmute-all" type="button" class="hw-btn" disabled
+                  title="Unmute all instruments (Alt+M)">Unmute all</button>
+                <button id="btn-unsolo-all" type="button" class="hw-btn" disabled
+                  title="Unsolo all instruments (Alt+S)">Unsolo all</button>
+              </div>
+            </div>
+            <div class="tb-group">
+              <span class="micro-label">Zoom</span>
+              <div class="hw-seg" role="group" aria-label="Score zoom">
+                <button id="btn-score-zoom-out" class="hw-btn seg-glyph text-[13px]" title="Zoom out (Ctrl −)">−</button>
+                <button id="btn-score-zoom-reset" class="hw-btn px-1.5 text-[10.5px] font-mono-tech min-w-[40px]" title="Reset zoom to 100% (Ctrl 0)">100%</button>
+                <button id="btn-score-zoom-in" class="hw-btn seg-glyph text-[13px]" title="Zoom in (Ctrl +)">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Signature Changes Overview Strip -->
+        <div id="sig-changes-strip"
+          class="hidden shrink-0 min-h-[30px] bg-[#14171D] border-b border-[#2A3240] px-3 py-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+        </div>
+
+        <!-- Bar Range Selection Action Bar -->
+        <div id="bar-selection-bar"
+          class="hidden shrink-0 min-h-[36px] bg-[#16222E] border-b border-[#2D4A66] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-[2px] bg-[#5A9BD4]"></span>
+            <span id="bar-selection-label" class="font-semibold text-[#D6EAFF]">Bar 1 selected</span>
+            <span
+              class="px-1.5 py-0.5 rounded-[2px] bg-[#4FA88B]/20 border border-[#4FA88B]/45 text-[10px] font-mono-tech text-[#9FE4CB]">Playback
+              locked to selection</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button data-barsel-act="ins-before" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">+
+              Before</button>
+            <button data-barsel-act="ins-after" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">+ After</button>
+            <button data-barsel-act="move-left" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]"
+              title="Move selected bars left">← Move</button>
+            <button data-barsel-act="move-right" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]"
+              title="Move selected bars right">Move →</button>
+            <button data-barsel-act="dup" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]"
+              title="Duplicate selected bars right after">Dup Here</button>
+            <button data-barsel-act="key"
+              class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#FFD17A] border-[#F0A943]/50">Key…</button>
+            <button data-barsel-act="meter"
+              class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/50">Meter…</button>
+            <button data-barsel-act="clear" class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px]">Clear</button>
+            <button data-barsel-act="delete"
+              class="hw-btn !min-h-[26px] !py-0.5 px-2 text-[11.5px] text-[#FFB4A2] border-[#E05A3A]/60">Delete</button>
+            <button data-barsel-act="done"
+              class="hw-btn !min-h-[26px] !py-0.5 px-2.5 text-[11.5px] bg-[#24384D] border-[#5A9BD4]/70 text-[#EAF4FF]"
+              title="Deselect bars (Esc) to play the full song">Deselect ×</button>
+          </div>
+        </div>
+
+        <!-- Live Guidance / Selection Action Bar -->
+        <div id="score-info-strip"
+          class="shrink-0 h-[36px] bg-[#131417] border-b border-[#25282F] px-3 flex flex-nowrap items-center justify-between gap-3 text-[11.5px] overflow-hidden">
+          <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] min-w-0 flex-1 truncate">
+            Click note: select · Click above/below note: stack chord · Shift+3/5/7: interval · Drag ↕/↔: pitch/move · Click gap: insert
+          </div>
+          <button id="btn-paste-notes" type="button"
+            class="hidden hw-btn !min-h-[24px] !py-0 !px-2 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/50 shrink-0"
+            title="Paste copied notes (Ctrl+V)">Paste</button>
+          <button id="btn-live-changes" type="button" class="changes-live-pill is-clean"
+            title="See exact changes made and compare with saved version">
+            <span id="live-changes-dot" class="w-1.5 h-1.5 rounded-full bg-[#4FA88B] shrink-0"></span>
+            <span id="live-changes-label">No changes</span>
+          </button>
+          <div id="score-legend" class="hidden sm:flex items-center gap-3 text-[#A6A196] shrink-0 whitespace-nowrap">
+            <span class="flex items-center gap-1.5"><span
+                class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>Chord</span>
+            <span class="flex items-center gap-1.5"><span
+                class="w-2.5 h-2.5 rounded-full bg-[#E8E4DA]"></span>Key</span>
+            <span class="flex items-center gap-1.5"><span
+                class="w-2.5 h-2.5 rounded-full border border-[#E5A23A] bg-[#17191C]"></span>Bold</span>
+            <span class="flex items-center gap-1.5"><span
+                class="w-2.5 h-2.5 rounded-full border border-dashed border-[#E05A3A]"></span>Out of Range</span>
+          </div>
+        </div>
+        <div id="selection-bar"
+          class="hidden shrink-0 h-[36px] bg-[#172330] border-b border-[#2D4A66] px-3 flex flex-nowrap items-center justify-between gap-2 text-[11.5px] overflow-x-auto">
+          <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>
+            <span id="selection-count-label" class="font-semibold text-[#D6EAFF]">0 notes selected</span>
+          </div>
+          <div class="flex flex-nowrap items-center gap-1 shrink-0 whitespace-nowrap">
+            <button data-sel-act="rest-before"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest before selected note (Shift+R)">←R</button>
+            <button data-sel-act="rest-after"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest after selected note (Alt+R)">R→</button>
+            <button data-sel-act="note-before"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note before selected note (Shift+N)">←N</button>
+            <button data-sel-act="note-after"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note after selected note (Alt+N)">N→</button>
+            <button data-sel-act="up" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]">↑</button>
+            <button data-sel-act="down" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]">↓</button>
+            <button data-sel-act="left" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]" title="Previous note on score / nudge left in Piano Roll (←)">←</button>
+            <button data-sel-act="right" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]" title="Next note on score / nudge right in Piano Roll (→)">→</button>
+            <button data-sel-act="copy" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]"
+              title="Copy (Ctrl+C)">Copy</button>
+            <button data-sel-act="cut" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]" title="Cut (Ctrl+X)">Cut</button>
+            <button data-sel-act="paste" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]" title="Paste (Ctrl+V)"
+              disabled>Paste</button>
+            <button data-sel-act="dup" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]"
+              title="Duplicate (Ctrl+D)">Dup</button>
+            <button data-sel-act="harm3" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
+              title="Add diatonic 3rd above">+3rd</button>
+            <button data-sel-act="rhy2" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
+              title="Double rhythm duration">×2</button>
+            <button data-sel-act="rhyHalf" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
+              title="Halve rhythm duration">÷2</button>
+            <button data-sel-act="delete"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px] text-[#FFB4A2] border-[#E05A3A]/60">Delete</button>
+            <button data-sel-act="clear" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]">Done</button>
+          </div>
+        </div>
+
+        <!-- Multi-System Wrapped Score -->
+        <div id="score-scroll" class="flex-1 overflow-y-auto overflow-x-auto p-2.5 bg-[#141517]">
+          <div id="score-systems" class="flex flex-col gap-3 w-full"></div>
+          <div id="score-track-actions" class="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5 pb-2"></div>
+        </div>
+      </section>

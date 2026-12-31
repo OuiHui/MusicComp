@@ -1,0 +1,321 @@
+    <!-- COLLAPSIBLE RIGHT INSPECTOR SIDEBAR -->
+    <aside id="right-sidebar"
+      class="w-[340px] shrink-0 bg-[#1B1D20] border-l border-[#2C2F35] flex flex-col min-h-0 overflow-hidden">
+      <div class="shrink-0 px-2.5 py-2 border-b border-[#2C2F35] bg-[#15171A] flex items-center justify-between gap-1">
+        <span class="micro-label text-[#E8E4DA]">Inspector</span>
+        <button id="btn-close-right-sidebar" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
+          title="Collapse Inspector sidebar" aria-label="Collapse Inspector sidebar" aria-controls="right-sidebar"
+          aria-expanded="true">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 4l4 4-4 4" />
+          </svg>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto divide-y divide-[#2C2F35]">
+        <!-- Optional Chord Symbol Editor + Progression Templates -->
+        <div class="p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="micro-label text-[#E8E4DA]">Bar <span id="insp-bar-num">1</span> Chord Symbol</span>
+            <span id="insp-roman" class="font-editorial font-semibold text-[15px] text-[#5A9BD4]">I</span>
+          </div>
+          <p id="insp-chord-mode-note" class="text-[11px] text-[#A6A196] -mt-1 leading-snug"></p>
+
+          <select id="insp-progression" class="hw-select w-full text-[12px]"
+            title="Apply a classic 4-bar chord progression starting at this bar">
+            <option value="">Apply Chord Progression Template…</option>
+          </select>
+
+          <div id="insp-chord-empty"
+            class="hidden bg-[#141517] border border-dashed border-[#3B3F47] rounded-[4px] p-2.5 flex items-center justify-between gap-2">
+            <span class="text-[11.5px] text-[#A6A196]">No chord symbol on this bar.</span>
+            <button id="btn-add-bar-chord" type="button"
+              class="hw-btn !min-h-[26px] !py-0.5 px-2.5 text-[11.5px] text-[#7CC4FA] border-[#5A9BD4]/50">+ Add
+              Chord</button>
+          </div>
+
+          <div id="insp-chord-fields" class="flex flex-col gap-2.5">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="insp-root" class="hw-select w-full">
+                <option value="C">C</option>
+                <option value="C#">C#</option>
+                <option value="D">D</option>
+                <option value="Eb">Eb</option>
+                <option value="E">E</option>
+                <option value="F">F</option>
+                <option value="F#">F#</option>
+                <option value="G">G</option>
+                <option value="Ab">Ab</option>
+                <option value="A">A</option>
+                <option value="Bb">Bb</option>
+                <option value="B">B</option>
+              </select>
+              <select id="insp-quality" class="hw-select w-full"></select>
+            </div>
+            <div class="flex items-center gap-1.5 text-[12px]">
+              <span class="micro-label shrink-0">Bass /</span>
+              <select id="insp-bass" class="hw-select flex-1 text-[12px]"></select>
+              <button id="btn-add-subchord" class="hw-btn px-2.5 text-[12px]"
+                title="Add a 2nd chord symbol halfway through this bar">+ Split</button>
+              <button id="btn-clear-bar-chord" type="button" class="hw-btn px-2 text-[12px] text-[#F2B3A4]"
+                title="Remove chord symbol from this bar">Clear</button>
+            </div>
+            <div id="insp-bar-chords" class="flex flex-wrap gap-1.5"></div>
+
+            <button id="btn-audition-chord" class="hw-btn w-full py-2 text-[12.5px]">Play This Chord</button>
+
+            <div class="bg-[#15171A] border border-[#2C2F35] rounded-[4px] overflow-hidden">
+              <button id="btn-toggle-chord-adv" type="button" aria-expanded="false" aria-controls="chord-adv-panel"
+                class="w-full px-2.5 py-2 flex items-center justify-between text-[12px] text-[#C8C3B8] hover:bg-[#1E2126] cursor-pointer">
+                <span class="flex items-center gap-1.5 font-medium"><svg
+                    class="collapsible-chevron w-3.5 h-3.5 opacity-80" viewBox="0 0 16 16" fill="none"
+                    stroke="currentColor" stroke-width="1.8">
+                    <path d="M6 4l4 4-4 4" />
+                  </svg>Voicing &amp; Strum</span>
+                <span id="chord-adv-summary" class="font-mono-tech text-[10.5px] text-[#8C8880]">Close · Root</span>
+              </button>
+              <div id="chord-adv-panel" class="hidden px-2.5 pb-2.5 pt-2 border-t border-[#262930] flex flex-col gap-2">
+                <div class="grid grid-cols-4 gap-1" id="insp-voicing">
+                  <button data-voicing="close" class="voicing-btn hw-btn px-1.5 text-[11.5px]">Close</button>
+                  <button data-voicing="open" class="voicing-btn hw-btn px-1.5 text-[11.5px]">Open</button>
+                  <button data-voicing="spread" class="voicing-btn hw-btn px-1.5 text-[11.5px]">Wide</button>
+                  <button data-voicing="drop2" class="voicing-btn hw-btn px-1.5 text-[11.5px]">Drop-2</button>
+                </div>
+                <div class="grid grid-cols-4 gap-1" id="insp-inversion">
+                  <button data-inv="0" class="inv-btn hw-btn px-1.5 text-[11.5px]">Root</button>
+                  <button data-inv="1" class="inv-btn hw-btn px-1.5 text-[11.5px]">1st</button>
+                  <button data-inv="2" class="inv-btn hw-btn px-1.5 text-[11.5px]">2nd</button>
+                  <button data-inv="3" class="inv-btn hw-btn px-1.5 text-[11.5px]">3rd</button>
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] text-[#A6A196]"><span>Strum Roll</span><span
+                      id="val-strum" class="font-mono-tech">18 ms</span></div><input id="insp-strum" type="range"
+                    min="0" max="40" value="18" class="hw-slider w-full" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <button id="btn-clear-all-chords" type="button"
+            class="hidden hw-btn !min-h-[26px] !py-0.5 text-[11px] text-[#A6A196] hover:text-[#F2B3A4]"
+            title="Remove all optional chord symbols from the score">Clear all chord symbols</button>
+        </div>
+
+        <!-- Measure Properties -->
+        <div class="p-3 flex flex-col gap-2">
+          <button id="btn-toggle-measure" type="button" aria-expanded="false" aria-controls="measure-panel"
+            class="w-full py-1 flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#E8E4DA] cursor-pointer">
+            <span class="flex items-center gap-1.5"><svg class="collapsible-chevron w-3.5 h-3.5 opacity-80"
+                viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M6 4l4 4-4 4" />
+              </svg>Measure <span id="meas-num">1</span> Settings</span>
+            <span id="meas-summary" class="font-mono-tech text-[10.5px] text-[#7CC4FA]">4/4</span>
+          </button>
+          <div id="measure-panel" class="hidden pt-1.5 flex flex-col gap-2 text-[11.5px]">
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Meter here</span><select id="meas-timesig"
+                  class="hw-select text-[11.5px]"></select></label>
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Key change</span><select
+                  id="meas-keychange" class="hw-select text-[11.5px]"></select></label>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Tempo</span><input id="meas-bpm"
+                  type="number" min="40" max="240" placeholder="—" class="bpm-input hw-select text-[11.5px]" /></label>
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Ramp</span><select id="meas-ramp"
+                  class="hw-select text-[11.5px]">
+                  <option value="">None</option>
+                  <option value="rit">rit.</option>
+                  <option value="accel">accel.</option>
+                </select></label>
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Volta</span><select id="meas-volta"
+                  class="hw-select text-[11.5px]">
+                  <option value="">None</option>
+                  <option value="1">1.</option>
+                  <option value="2">2.</option>
+                </select></label>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Right Barline</span>
+                <select id="meas-barline" class="hw-select text-[11.5px]">
+                  <option value="single">Single |</option>
+                  <option value="double">Double ||</option>
+                  <option value="final">Final |]</option>
+                  <option value="repeat-start">Repeat Start |:</option>
+                  <option value="repeat-end">Repeat End :|</option>
+                  <option value="repeat-both">Both :|:</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-0.5"><span class="micro-label">Navigation</span>
+                <select id="meas-nav" class="hw-select text-[11.5px]">
+                  <option value="">None</option>
+                  <option value="segno">Segno 𝄋</option>
+                  <option value="coda">Coda 𝄌</option>
+                  <option value="fine">Fine</option>
+                  <option value="dc-al-fine">D.C. al Fine</option>
+                  <option value="ds-al-coda">D.S. al Coda</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="btn-toggle-repstart" class="hw-btn px-2.5 text-[11.5px] flex-1">Toggle Start Repeat
+                |:</button>
+            </div>
+            <div class="flex items-center gap-1">
+              <input id="meas-text-input" type="text" placeholder="Rehearsal A / espressivo…"
+                class="hw-select text-[11.5px] flex-1" />
+              <button id="btn-add-rehearsal" class="hw-btn px-2 text-[11.5px]"
+                title="Add boxed rehearsal mark">[A]</button>
+              <button id="btn-add-expr" class="hw-btn px-2 text-[11.5px]"
+                title="Add italic expression text">Txt</button>
+            </div>
+            <div id="meas-text-list" class="flex flex-wrap gap-1"></div>
+          </div>
+        </div>
+
+        <!-- Dynamics & Hairpins -->
+        <div class="p-3 flex flex-col gap-2">
+          <button id="btn-toggle-dynamics" type="button" aria-expanded="false" aria-controls="dynamics-panel"
+            class="w-full py-1 flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#E8E4DA] cursor-pointer">
+            <span class="flex items-center gap-1.5"><svg class="collapsible-chevron w-3.5 h-3.5 opacity-80"
+                viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M6 4l4 4-4 4" />
+              </svg>Dynamics &amp; Hairpins</span>
+            <span id="dyn-count" class="font-mono-tech text-[10.5px] text-[#E5A23A]">0</span>
+          </button>
+          <div id="dynamics-panel" class="hidden pt-1.5 flex flex-col gap-2 text-[11.5px]">
+            <div class="grid grid-cols-4 gap-1" id="dyn-buttons"></div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-add-cresc" class="hw-btn text-[12px]">+ Cresc (&lt;)</button>
+              <button id="btn-add-dim" class="hw-btn text-[12px]">+ Dim (&gt;)</button>
+            </div>
+            <div id="dyn-list" class="flex flex-col gap-1"></div>
+          </div>
+        </div>
+
+        <!-- Selected Note Inspector -->
+        <div id="note-inspector-panel" class="hidden p-3 flex flex-col gap-2 bg-[#161C24]">
+          <div class="flex items-center justify-between">
+            <span class="micro-label text-[#7CC4FA]">Selected Note</span>
+            <span id="note-insp-pitch" class="font-mono-tech text-[11.5px] text-[#E8E4DA]">—</span>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="micro-label">Length</span>
+              <span id="note-insp-dur-label" class="font-mono-tech text-[10.5px] text-[#9ED1FF]">—</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1" role="group" aria-label="Selected note length">
+              <button type="button" data-note-dur="1920" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]"
+                title="Whole note (1)">1</button>
+              <button type="button" data-note-dur="960" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]"
+                title="Half note (2)">½</button>
+              <button type="button" data-note-dur="480" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]"
+                title="Quarter note (3)">¼</button>
+              <button type="button" data-note-dur="240" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]"
+                title="Eighth note (4)">⅛</button>
+              <button type="button" data-note-dur="120" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11px]"
+                title="16th note (5)">1/16</button>
+              <button type="button" data-note-dur="60" class="note-dur-btn hw-btn !min-h-[26px] !px-1 text-[11px]"
+                title="32nd note (6)">1/32</button>
+              <button type="button" id="note-insp-dot" class="hw-btn !min-h-[26px] !px-1 text-[12px] font-bold"
+                title="Dotted note (.)">.</button>
+              <button type="button" id="note-insp-triplet"
+                class="hw-btn !min-h-[26px] !px-1 text-[11.5px] font-mono-tech" title="Triplet (T)">3</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="micro-label">Accidental</span>
+              <span id="note-insp-acc-label" class="font-mono-tech text-[10.5px] text-[#9ED1FF]">—</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1" role="group" aria-label="Selected note accidental">
+              <button type="button" data-note-acc="auto" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[10.5px]"
+                title="Reset to key signature">Auto</button>
+              <button type="button" data-note-acc="bb" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Double flat">𝄫</button>
+              <button type="button" data-note-acc="b" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Flat (-)">♭</button>
+              <button type="button" data-note-acc="n" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Natural (N)">♮</button>
+              <button type="button" data-note-acc="#" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Sharp (=)">♯</button>
+              <button type="button" data-note-acc="##" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Double sharp">𝄪</button>
+              <button type="button" id="note-insp-enharmonic" class="hw-btn !min-h-[26px] !px-0.5 text-[10px]"
+                title="Enharmonic respell (E)">♯↔♭</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="micro-label">Insert Note / Rest</span>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" id="btn-insp-rest-before"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/45"
+                title="Insert rest before selected note (Shift+R)">← Rest Before</button>
+              <button type="button" id="btn-insp-note-before"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/45"
+                title="Insert note before selected note (Shift+N)">← Note Before</button>
+              <button type="button" id="btn-insp-rest-after"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9ED1FF] border-[#5A9BD4]/45"
+                title="Insert rest after selected note (Alt+R)">Rest After →</button>
+              <button type="button" id="btn-insp-note-after"
+                class="hw-btn !min-h-[26px] text-[11.5px] text-[#9FE4CB] border-[#4FA88B]/45"
+                title="Insert note after selected note (Alt+N)">Note After →</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="micro-label">Make Chord</span>
+            <div class="grid grid-cols-4 gap-1" role="group" aria-label="Build chord from selected note">
+              <button type="button" data-quick-chord="diatonic"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="In-key triad (1-3-5)">Key
+                3</button>
+              <button type="button" data-quick-chord="diatonic7"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="In-key seventh (1-3-5-7)">Key
+                7</button>
+              <button type="button" data-quick-chord="maj"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Major triad">Maj</button>
+              <button type="button" data-quick-chord="min"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Minor triad">Min</button>
+              <button type="button" data-quick-chord="maj7"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Major 7th chord">Maj7</button>
+              <button type="button" data-quick-chord="min7"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Minor 7th chord">m7</button>
+              <button type="button" data-quick-chord="dom7"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Dominant 7th chord">7</button>
+              <button type="button" data-quick-chord="5" class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]"
+                title="Power chord (root + 5th)">5th</button>
+              <button type="button" data-quick-chord="sus2"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Suspended 2nd">Sus2</button>
+              <button type="button" data-quick-chord="sus4"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Suspended 4th">Sus4</button>
+              <button type="button" data-quick-chord="dim"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Diminished triad">Dim</button>
+              <button type="button" data-quick-chord="aug"
+                class="quick-chord-btn hw-btn !min-h-[26px] !px-1 text-[11px]" title="Augmented triad">Aug</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="micro-label">Add Tone</span>
+            <div class="grid grid-cols-4 gap-1">
+              <button data-harm-iv="2" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+3rd</button>
+              <button data-harm-iv="4" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+5th</button>
+              <button data-harm-iv="5" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+6th</button>
+              <button data-harm-iv="7" class="harm-btn hw-btn !min-h-[26px] !px-1 text-[11.5px]">+8ve</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="note-lyric-input" type="text" placeholder="Lyric syllable…"
+              class="hw-select text-[12px] flex-1" />
+            <button id="btn-note-lyric-save" class="hw-btn px-2.5 text-[12px]">Set</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- REOPEN RAIL: RIGHT INSPECTOR SIDEBAR -->
+    <button id="right-sidebar-reopen" type="button" class="sidebar-reopen-rail sidebar-reopen-right hidden"
+      title="Open Inspector sidebar" aria-label="Open Inspector sidebar" aria-controls="right-sidebar"
+      aria-expanded="false">
+      <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 4L6 8l4 4" />
+      </svg>
+      <span class="sidebar-reopen-label">Inspector</span>
+    </button>

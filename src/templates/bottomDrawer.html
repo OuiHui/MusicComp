@@ -1,0 +1,147 @@
+  <!-- Drag Handle to Resize Bottom Drum / Piano Roll Panel -->
+  <div id="drawer-resizer" class="drawer-resizer shrink-0" role="separator" aria-orientation="horizontal"
+    aria-label="Drag to resize bottom drum and piano roll panel"
+    title="Drag up/down to resize · Double-click to reset height">
+    <span class="drawer-resizer-grip"></span>
+  </div>
+
+  <!-- BOTTOM RESIZABLE DOCKED DRAWER (8-VOICE DRUMS + EUCLIDEAN | PIANO ROLL + VELOCITY) -->
+  <footer id="bottom-drawer" style="height: 308px;"
+    class="shrink-0 bg-[#101113] border-t border-[#2C2F35] flex flex-col overflow-hidden">
+    <div
+      class="min-h-[46px] shrink-0 bg-[#141517] border-b border-[#2C2F35] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex bg-[#0D0E10] p-[3px] border border-[#2C2F35] rounded-[4px]">
+          <button id="drawer-tab-grid"
+            class="px-3.5 py-1.5 text-[12px] font-semibold rounded-[3px] bg-[#E8E4DA] text-[#141517] cursor-pointer">Drum
+            Beats</button>
+          <button id="drawer-tab-pr"
+            class="px-3.5 py-1.5 text-[12px] font-semibold rounded-[3px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer">Piano
+            Roll</button>
+        </div>
+
+        <div class="flex items-center gap-1" id="bar-tabs"></div>
+        <div class="hidden flex-wrap items-center gap-1" id="pr-lane-tabs"></div>
+      </div>
+
+      <!-- Drum Extra Controls -->
+      <div id="grid-extra-controls" class="flex flex-wrap items-center gap-1.5">
+        <select id="select-drum-kit" class="hw-select text-[12px]" title="Choose synthesized drum kit"></select>
+        <div class="flex items-center gap-1.5" title="Swing / bounce">
+          <span class="micro-label">Swing</span>
+          <input id="input-swing" type="range" min="0" max="60" value="12" class="hw-slider w-[64px]" />
+          <span id="val-swing-drawer" class="font-mono-tech text-[11.5px] w-[30px]">12%</span>
+        </div>
+        <button id="btn-toggle-euc" class="hw-btn text-[12px] text-[#7CC4FA]"
+          title="Euclidean rhythm generator">Euclidean</button>
+        <button id="btn-toggle-drumsynth" class="hw-btn text-[12px] text-[#F6CB7A]"
+          title="Per-pad Drum Synth Editor (tune, decay, tone, drive, gain)">Drum Synth</button>
+        <button id="btn-copy-bar" class="hw-btn text-[12px]" title="Copy current bar">Copy</button>
+        <button id="btn-paste-bar" class="hw-btn text-[12px]" title="Paste copied bar">Paste</button>
+        <button id="btn-gen-fill" class="hw-btn text-[12px] text-[#E05A3A] border-[#E05A3A]/55">Fill</button>
+        <button id="btn-clear-drum-bar" class="hw-btn text-[12px]">Clear</button>
+      </div>
+
+      <!-- Piano Roll Pro Controls -->
+      <div id="pr-extra-controls" class="hidden flex-wrap items-center gap-1.5">
+        <select id="pr-snap" class="hw-select text-[12px]" title="Snap / Quantize grid">
+          <option value="480">1/4</option>
+          <option value="240">1/8</option>
+          <option value="160">1/8T</option>
+          <option value="120" selected>1/16</option>
+          <option value="60">1/32</option>
+        </select>
+        <button id="btn-pr-quantize" class="hw-btn px-2.5 text-[12px]" title="Snap notes to grid">Q</button>
+        <button id="btn-pr-humanize" class="hw-btn px-2.5 text-[12px]"
+          title="Add natural velocity dynamics">Humanize</button>
+        <button id="btn-pr-legato" class="hw-btn px-2.5 text-[12px]"
+          title="Stretch each note to touch the next">Legato</button>
+        <button id="btn-pr-scalesnap" class="hw-btn px-2.5 text-[12px]"
+          title="Pull out-of-key notes onto active scale">Scale Lock</button>
+        <button id="btn-pr-oct-down" class="hw-btn px-2.5 text-[12px]">−Oct</button>
+        <button id="btn-pr-oct-up" class="hw-btn px-2.5 text-[12px]">+Oct</button>
+        <button id="btn-pr-zoom-out" class="hw-btn px-2.5 text-[14px] min-w-[30px]" title="Zoom out (Ctrl −)">−</button>
+        <button id="btn-pr-zoom-in" class="hw-btn px-2.5 text-[14px] min-w-[30px]" title="Zoom in (Ctrl +)">+</button>
+        <div id="pr-selection-controls" class="hidden items-center gap-1.5">
+          <span id="pr-selection-count" class="font-mono-tech text-[11.5px] text-[#7CC4FA] font-semibold">0 sel</span>
+          <button data-sel-act="delete"
+            class="sel-act-btn hw-btn px-2.5 text-[12px] text-[#FFB4A2] border-[#E05A3A]/60">Del</button>
+        </div>
+        <span id="pr-hint-text" class="hidden"></span>
+      </div>
+
+      <!-- Always-visible panel height / collapse controls -->
+      <div class="flex items-center gap-0.5 pl-1.5 border-l border-[#2C2F35] shrink-0">
+        <button id="btn-drawer-up" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[11px]"
+          title="Make bottom panel taller (move up)">↑</button>
+        <button id="btn-drawer-down" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[11px]"
+          title="Make bottom panel shorter (move down)">↓</button>
+        <button id="btn-drawer-collapse" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]"
+          title="Collapse / expand bottom panel">▾</button>
+      </div>
+    </div>
+
+    <!-- Collapsible Euclidean Rhythm Generator Bar -->
+    <div id="euc-bar"
+      class="hidden shrink-0 bg-[#141920] border-b border-[#2A3B4F] px-3 py-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
+      <span class="font-semibold text-[#7CC4FA]">Euclidean Generator:</span>
+      <select id="euc-drum" class="hw-select text-[11.5px]">
+        <option value="36">Kick</option>
+        <option value="38">Snare</option>
+        <option value="39">Clap</option>
+        <option value="42">Hi-Hat</option>
+        <option value="46">Open HH</option>
+        <option value="49">Crash</option>
+        <option value="51">Ride</option>
+        <option value="56">Cowbell</option>
+        <option value="70">Shaker</option>
+        <option value="37" selected>Rim/Perc</option>
+        <option value="50">Hi Tom</option>
+        <option value="45">Low Tom</option>
+      </select>
+      <label class="flex items-center gap-1">Hits <input id="euc-hits" type="number" min="0" max="16" value="5"
+          class="bpm-input w-[38px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-1" /></label>
+      <label class="flex items-center gap-1">Steps <input id="euc-steps" type="number" min="2" max="16" value="16"
+          class="bpm-input w-[38px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-1" /></label>
+      <label class="flex items-center gap-1">Rotate <input id="euc-rot" type="number" min="0" max="15" value="0"
+          class="bpm-input w-[38px] bg-[#0D0E10] border border-[#2C2F35] rounded text-center py-1" /></label>
+      <button id="btn-euc-apply" class="hw-btn px-3 text-[12px] border-[#5A9BD4]/60 text-[#C8E1F8]">Apply
+        Pattern</button>
+      <span class="text-[#8C8880]">Try: Bossa (5,16) · Tresillo (3,8) · House (4,16) · Afrobeat (7,16)</span>
+    </div>
+
+    <!-- Collapsible Per-Pad Drum Synth Editor Bar -->
+    <div id="drumsynth-bar"
+      class="hidden shrink-0 bg-[#1B1813] border-b border-[#4A3B23] px-3 py-1.5 flex flex-wrap items-center gap-2.5 text-[11.5px]">
+      <span class="font-semibold text-[#F6CB7A]">Drum Synth:</span>
+      <select id="ds-pad" class="hw-select text-[11.5px]"></select>
+      <label class="flex items-center gap-1">Tune <input id="ds-pitch" type="range" min="-12" max="12" step="1"
+          value="0" class="hw-slider w-[64px]" /><span id="val-ds-pitch"
+          class="font-mono-tech w-[30px]">0st</span></label>
+      <label class="flex items-center gap-1">Decay <input id="ds-decay" type="range" min="0.25" max="2.5" step="0.05"
+          value="1" class="hw-slider w-[64px]" /><span id="val-ds-decay"
+          class="font-mono-tech w-[30px]">1.0x</span></label>
+      <label class="flex items-center gap-1">Tone <input id="ds-tone" type="range" min="0.4" max="2.0" step="0.05"
+          value="1" class="hw-slider w-[64px]" /><span id="val-ds-tone"
+          class="font-mono-tech w-[30px]">1.0x</span></label>
+      <label class="flex items-center gap-1">Drive <input id="ds-drive" type="range" min="0" max="100" step="2"
+          value="0" class="hw-slider vermilion w-[60px]" /><span id="val-ds-drive"
+          class="font-mono-tech w-[30px]">0%</span></label>
+      <label class="flex items-center gap-1">Gain <input id="ds-gain" type="range" min="0.1" max="1.5" step="0.05"
+          value="1" class="hw-slider w-[60px]" /><span id="val-ds-gain"
+          class="font-mono-tech w-[36px]">100%</span></label>
+      <button id="btn-ds-test" type="button"
+        class="hw-btn px-2.5 text-[11.5px] border-[#E5A23A]/60 text-[#F6CB7A]">Test</button>
+      <button id="btn-ds-reset" type="button" class="hw-btn px-2.5 text-[11.5px]">Reset Pad</button>
+    </div>
+
+    <!-- Drawer Body: 8-Voice Drum Sequencer -->
+    <div id="panel-grid" class="flex-1 px-3 py-1.5 bg-[#0D0E10] overflow-auto flex flex-col gap-1">
+      <div id="step-sequencer" class="min-w-[760px] flex flex-col gap-1"></div>
+    </div>
+
+    <!-- Drawer Body: Multi-Bar Piano Roll + Velocity Lane -->
+    <div id="panel-pr" class="hidden flex-1 bg-[#17191C] overflow-auto relative">
+      <div id="pianoroll-container" class="relative"></div>
+    </div>
+  </footer>

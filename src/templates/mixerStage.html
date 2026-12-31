@@ -1,0 +1,27 @@
+      <!-- VIEW 3: PRO MIXER CONSOLE -->
+      <section id="stage-mixer" class="hidden flex-1 flex-col min-h-0 overflow-hidden bg-[#121316]">
+        <div
+          class="shrink-0 h-[46px] bg-[#1B1D20] border-b border-[#2C2F35] px-3 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="micro-label text-[#E8E4DA]">Mixing Console &amp; Master Bus</span>
+            <span class="text-[11.5px] text-[#8C8880]">Per-channel 3-band EQ, pan, drive, FX sends, glue compression
+              &amp; live VU meters</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <div class="hw-seg" role="group" aria-label="Clear mute and solo">
+              <button id="btn-mixer-unmute-all" type="button" class="hw-btn" disabled
+                title="Unmute all instruments (Alt+M)">Unmute all</button>
+              <button id="btn-mixer-unsolo-all" type="button" class="hw-btn" disabled
+                title="Unsolo all instruments (Alt+S)">Unsolo all</button>
+            </div>
+            <button id="btn-mixer-add-track" class="hw-btn px-3 text-[12px] text-[#7CC4FA]">+ Add Instrument
+              Layer</button>
+          </div>
+        </div>
+        <div class="flex-1 flex min-h-0 overflow-hidden p-2.5 gap-2.5">
+          <div id="mixer-strips" class="flex-1 flex gap-2 overflow-x-auto pb-1"></div>
+          <div id="mixer-master-strip"
+            class="w-[236px] shrink-0 bg-[#1B1D20] border border-[#E05A3A]/55 rounded-[4px] overflow-y-auto flex flex-col">
+          </div>
+        </div>
+      </section>

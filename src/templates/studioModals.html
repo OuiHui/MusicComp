@@ -1,0 +1,184 @@
+  <!-- SCORE METADATA MODAL -->
+  <div id="meta-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="meta-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-3 max-w-[420px]">
+      <div class="flex items-center justify-between border-b border-[#2C2F35] pb-2">
+        <h2 id="meta-modal-title" class="font-editorial font-semibold text-[18px] text-[#E8E4DA]">Score Information</h2>
+        <button id="btn-close-meta" class="hw-btn px-2 py-0.5 text-[11px]">✕</button>
+      </div>
+      <label class="flex flex-col gap-1"><span class="micro-label">Title</span><input id="meta-title" type="text"
+          class="hw-select w-full" placeholder="Untitled Composition" /></label>
+      <label class="flex flex-col gap-1"><span class="micro-label">Subtitle</span><input id="meta-subtitle" type="text"
+          class="hw-select w-full" placeholder="Op. 1" /></label>
+      <label class="flex flex-col gap-1"><span class="micro-label">Composer / Arranger</span><input id="meta-composer"
+          type="text" class="hw-select w-full" placeholder="Your Name" /></label>
+      <label class="flex flex-col gap-1"><span class="micro-label">Copyright</span><input id="meta-copyright"
+          type="text" class="hw-select w-full" placeholder="© 2026" /></label>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#2C2F35]">
+        <button id="btn-save-meta" class="hw-btn primary-active px-4 py-1">Save Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TIME SIGNATURE MODAL -->
+  <div id="meter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="meter-modal-title">
+    <div class="modal-card p-4 flex flex-col gap-3 max-w-[400px]">
+      <div class="flex items-center justify-between border-b border-[#2C2F35] pb-2">
+        <h2 id="meter-modal-title" class="font-editorial font-semibold text-[18px] text-[#E8E4DA]">Time Signature</h2>
+        <button id="btn-close-meter" class="hw-btn px-2 py-0.5 text-[11px]">✕</button>
+      </div>
+      <div class="grid grid-cols-5 gap-1.5" id="meter-presets"></div>
+      <div class="flex items-center gap-2 pt-2 border-t border-[#2C2F35]">
+        <span class="micro-label">Custom</span>
+        <input id="meter-custom-num" type="number" min="1" max="16" value="4"
+          class="bpm-input w-[44px] hw-select text-center" />
+        <span class="font-mono-tech text-[#A6A196]">/</span>
+        <select id="meter-custom-den" class="hw-select">
+          <option value="2">2</option>
+          <option value="4" selected>4</option>
+          <option value="8">8</option>
+          <option value="16">16</option>
+        </select>
+        <div class="flex-1"></div>
+        <button id="btn-meter-apply-global" class="hw-btn py-1.5 px-3 text-[12px]">All Bars</button>
+        <button id="btn-meter-apply-bar" class="hw-btn primary-active py-1.5 px-3 text-[12px]">From Bar <span
+            id="meter-target-bar">1</span></button>
+      </div>
+      <div id="meter-changes-list" class="hidden flex flex-col gap-1 pt-2 border-t border-[#2C2F35] text-[11px]"></div>
+    </div>
+  </div>
+
+  <!-- KEY SIGNATURE MODAL -->
+  <div id="key-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+    <div class="modal-card p-4 flex flex-col gap-3 max-w-[420px]">
+      <div class="flex items-center justify-between border-b border-[#2C2F35] pb-2">
+        <h2 id="key-modal-title" class="font-editorial font-semibold text-[18px] text-[#E8E4DA]">Key Signature</h2>
+        <button id="btn-close-key" class="hw-btn px-2 py-0.5 text-[11px]">✕</button>
+      </div>
+      <label class="flex flex-col gap-1">
+        <span class="micro-label">New Key / Mode</span>
+        <select id="key-modal-select" class="hw-select w-full"></select>
+      </label>
+      <label class="flex items-center gap-2 text-[12px] text-[#C8C3B8] cursor-pointer">
+        <input id="key-modal-transpose" type="checkbox" class="accent-[#F0A943]" />
+        <span>Also transpose chords &amp; notes from Bar <span id="key-transpose-bar">1</span> onward</span>
+      </label>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#2C2F35]">
+        <button id="btn-key-clear-bar" class="hw-btn py-1.5 px-3 text-[12px] text-[#F2B3A4] hidden">Clear
+          Change</button>
+        <div class="flex-1"></div>
+        <button id="btn-key-apply-global" class="hw-btn py-1.5 px-3 text-[12px]">All Bars</button>
+        <button id="btn-key-apply-bar" class="hw-btn primary-active py-1.5 px-3 text-[12px]">From Bar <span
+            id="key-target-bar">1</span></button>
+      </div>
+      <div id="key-changes-list" class="hidden flex flex-col gap-1 pt-2 border-t border-[#2C2F35] text-[11px]"></div>
+    </div>
+  </div>
+
+  <!-- BEGINNER GUIDE / HELP MODAL -->
+  <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-3">
+        <div>
+          <h2 id="help-modal-title" class="font-editorial font-semibold text-[21px] text-[#E8E4DA] leading-tight">
+            Welcome to CadenceLab</h2>
+          <p class="text-[12px] text-[#A6A196] mt-0.5">Full multi-bar composition, 6 synth engines, 56 instruments,
+            mixing console, arpeggiator &amp; WAV/MIDI export.</p>
+        </div>
+        <button id="btn-close-help" class="hw-btn px-2.5 py-1 text-[12px]" aria-label="Close guide">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+          <div class="text-[11px] font-semibold text-[#4FA88B]">1. Arrange 1–64 Bars</div>
+          <p class="text-[11px] text-[#A6A196] mt-0.5">Use <strong class="text-[#E8E4DA]">+1 / +4 / Dup 4 / Build
+              16</strong> above the score to expand your loop, tag sections, and set Loop Braces.</p>
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+          <div class="text-[11px] font-semibold text-[#5A9BD4]">2. Explore 6 Synth Engines</div>
+          <p class="text-[11px] text-[#A6A196] mt-0.5">Open <strong class="text-[#E8E4DA]">Sounds</strong> to sculpt
+            Analog, FM, Additive Organ, Physical Pluck, Vocal Formant &amp; Shimmer Pads — plus an Arpeggiator &amp;
+            Randomizer.</p>
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-2.5">
+          <div class="text-[11px] font-semibold text-[#E05A3A]">3. Mix &amp; Export</div>
+          <p class="text-[11px] text-[#A6A196] mt-0.5">Use <strong class="text-[#E8E4DA]">Mixer</strong> for EQ, pan,
+            drive, FX &amp; comp, then export <strong class="text-[#E8E4DA]">.wav</strong>, <strong
+              class="text-[#E8E4DA]">.mid</strong>, <strong class="text-[#E8E4DA]">.musicxml</strong>, <strong
+              class="text-[#E8E4DA]">.svg</strong>, or <strong class="text-[#E8E4DA]">PDF</strong>.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-[#C8C3B8]">
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Space</kbd> — Play / Stop · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">A–K</kbd> Play &amp; live-record
+          notes</div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">↑ ↓ ← →</kbd> — Nudge selected
+          notes (<kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Shift</kbd> = fine)
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+C / X / V / D</kbd> — Copy,
+          Cut, Paste, Duplicate notes or bars · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Del</kbd> / <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Shift+Del</kbd> Delete
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+Z / Y</kbd> — Undo / Redo ·
+          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Ctrl+A</kbd> Select all ·
+          <kbd class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">E</kbd> ♯↔♭
+        </div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><strong class="text-[#E8E4DA]">4/4
+            Button</strong> Change meter globally or mid-piece · <strong class="text-[#E8E4DA]">MusicXML &amp;
+            MIDI</strong> import/export · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">1–6 . T R = - N I</kbd></div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Alt+M</kbd> — Unmute all · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Alt+S</kbd> — Unsolo all · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Esc</kbd> — Deselect</div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
+        <div class="flex items-center gap-2">
+          <button id="btn-show-quickstart" class="hw-btn">Show Quick Start Bar</button>
+          <button id="btn-help-reset-song" class="hw-btn">Starter Templates…</button>
+        </div>
+        <button id="btn-help-done" class="hw-btn primary-active px-4 py-1.5">Start Making Music</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STARTER TEMPLATES MODAL -->
+  <div id="templates-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="templates-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-3 max-w-[460px]">
+      <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-2.5">
+        <div>
+          <h2 id="templates-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">
+            Starter Templates</h2>
+          <p class="text-[11.5px] text-[#A6A196] mt-0.5">Load a 4-bar mood template to jumpstart a new piece (Undo
+            restores your current song).</p>
+        </div>
+        <button id="btn-close-templates" class="hw-btn px-2.5 py-1 text-[12px]"
+          aria-label="Close starter templates">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button data-bp="bright" class="bp-btn hw-btn flex-col items-start py-2.5 px-3 gap-0.5 text-left"><span
+            class="font-semibold text-[12.5px]">Bright Pop</span><span
+            class="text-[10.5px] opacity-75">I–V–vi–IV</span></button>
+        <button data-bp="melancholic" class="bp-btn hw-btn flex-col items-start py-2.5 px-3 gap-0.5 text-left"><span
+            class="font-semibold text-[12.5px]">Sad Minor</span><span class="text-[10.5px] opacity-75">Slow &amp;
+            soft</span></button>
+        <button data-bp="dorian" class="bp-btn hw-btn flex-col items-start py-2.5 px-3 gap-0.5 text-left"><span
+            class="font-semibold text-[12.5px]">Groovy Dorian</span><span class="text-[10.5px] opacity-75">Funk
+            pulse</span></button>
+        <button data-bp="lydian" class="bp-btn hw-btn flex-col items-start py-2.5 px-3 gap-0.5 text-left"><span
+            class="font-semibold text-[12.5px]">Dreamy</span><span class="text-[10.5px] opacity-75">Floating
+            Lydian</span></button>
+        <button data-bp="bach" class="bp-btn hw-btn col-span-2 flex-col items-start py-2.5 px-3 gap-0.5 text-left"><span
+            class="font-semibold text-[12.5px]">Classical Arp</span><span class="text-[10.5px] opacity-75">Flowing
+            arpeggiated etude</span></button>
+      </div>
+    </div>
+  </div>

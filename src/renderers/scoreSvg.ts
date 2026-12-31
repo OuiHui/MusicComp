@@ -5,7 +5,6 @@ import {
   classifyDurationTicks,
   formatTimeSig,
   getBarAtTick,
-  getBarDurationTicks,
   getBarKeyMode,
   getBarStartTick,
   getBarTimeSig,
@@ -30,40 +29,38 @@ import {
   toggleSelection,
 } from '../core/selection';
 import {
-  buildChordOnSelectedNotes,
-  copyNotes,
-  copyTrackBarRange,
   deleteNotesOnScore,
   getAllTracks,
   getChordsForBar,
   getNextSequentialSlotInBar,
-  getNoteClipboardCount,
-  getTrackBarClipboardInfo,
   getTrackClef,
   getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
-  harmonizeSelectedNotes,
-  hasNoteClipboard,
-  insertEventAfterNote,
   insertEventBeforeNote,
   moveEventsToSlot,
-  pasteNotes,
-  pasteTrackBarRange,
   placeSequentialNoteInBar,
   saveSnapshot,
   stackNoteOnTick,
   state,
 } from '../core/state';
-import { classifyMelodyNote, diatonicStepToMidiInKey, formatChordSymbol, getKeySigAlter, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
-import type { ClefType, NoteEvent, Track } from '../core/types';
+import {
+  classifyMelodyNote,
+  diatonicStepToMidiInKey,
+  formatChordSymbol,
+  getKeySigAlter,
+  getScoreTranspositionOffset,
+  midiToName,
+  spellMidiForKey,
+  uid,
+} from '../core/theory';
 import { markGuideStep } from '../ui/guide';
 import { showToast } from '../ui/toast';
+import { openNoteContextMenu, openStaffContextMenu } from './scoreContextMenu';
 import {
   ROW_STRIDE,
   SCORE_LEFT,
   STEP_PX,
-  findNoteAtSvgPoint,
   getBarCenterX,
   getScoreSystems,
   getShowNoteNames,
@@ -73,14 +70,25 @@ import {
   staffTopForIndex,
   tickForXInLayout,
   updateScorePlayhead,
-  xForBarNoteTick,
   xForTickInBar,
   xForTickInLayout,
   yForPitch,
-  yToMidi,
-  type BarGeometry,
-  type ScoreSystem,
 } from './scoreDraw';
+import {
+  DEFAULT_READOUT,
+  computeDropTarget,
+  detectInsertGapInBar,
+  detectStackTargetInBar,
+  findHitNoteId,
+  findNoteById,
+  formatAnchorLabel,
+  getSvgCoords,
+  getSvgFromEvent,
+  hideAllGhosts,
+  resolveEntryMidi,
+  updateInsertCaret,
+  type DropTargetInfo,
+} from './scoreTargets';
 
 export { getShowNoteNames, renderScoreSVG, updateScorePlayhead };
 
@@ -91,673 +99,12 @@ export function toggleNoteNames(): boolean {
   return next;
 }
 
-function getSvgFromEvent(target: EventTarget | null): { svg: SVGSVGElement; sysIdx: number; sys: ScoreSystem } | null {
-  if (!(target instanceof Element)) return null;
-  const svg = target.closest<SVGSVGElement>('.score-system-svg');
-  if (!svg) return null;
-  const sysIdx = Number(svg.dataset.sysIdx);
-  const systems = getScoreSystems();
-  const sys = systems[sysIdx];
-  if (!sys) return null;
-  return { svg, sysIdx, sys };
-}
-
-function getSvgCoords(svg: SVGSVGElement, sys: ScoreSystem, e: MouseEvent): { sx: number; sy: number } {
-  const rect = svg.getBoundingClientRect();
-  return {
-    sx: ((e.clientX - rect.left) / Math.max(1, rect.width)) * sys.viewW,
-    sy: ((e.clientY - rect.top) / Math.max(1, rect.height)) * sys.viewH,
-  };
-}
-
-function findNoteById(id: string): { track: Track; trackKey: string; note: NoteEvent } | null {
-  for (const track of getAllTracks(state)) {
-    const note = track.notes.find((n) => n.id === id);
-    if (note) return { track, trackKey: getTrackKey(track), note };
-  }
-  return null;
-}
-
-function findHitNoteId(target: EventTarget | null, sysIdx: number, sx: number, sy: number, generous: boolean): string | null {
-  if (target instanceof Element) {
-    const direct = target.closest('[data-note-id]')?.getAttribute('data-note-id');
-    if (direct) return direct;
-  }
-  return findNoteAtSvgPoint(renderedNotes, sysIdx, sx, sy, generous);
-}
-
-function resolveEntryMidi(
-  sy: number,
-  staffTop: number,
-  clef: ClefType,
-  barKey: string,
-  altKey: boolean
-): number {
-  let m = yToMidi(
-    sy,
-    staffTop,
-    clef,
-    barKey,
-    clef === 'bass' ? 28 : 45,
-    clef === 'bass' ? 60 : 88,
-    altKey || state.entryAccidental !== 'auto'
-  );
-  if (state.entryAccidental === '#') m = Math.min(108, m + 1);
-  else if (state.entryAccidental === '##') m = Math.min(108, m + 2);
-  else if (state.entryAccidental === 'b') m = Math.max(21, m - 1);
-  else if (state.entryAccidental === 'bb') m = Math.max(21, m - 2);
-  return m;
-}
-
-const DEFAULT_READOUT = 'Click note: select · Click above/below note: stack chord · Shift+3/5/7: interval · Drag ↕/↔: pitch/move · Click gap: insert';
-
-interface StackTarget {
-  startTick: number;
-  x: number;
-  anchorLabel: string;
-  anchorPitches: number[];
-}
-
-/**
- * Detects when the cursor sits vertically above/below an existing non-rest note column
- * inside a bar/voice so clicking stacks a new chord tone at the exact same startTick.
- */
-function detectStackTargetInBar(
-  track: Track,
-  barIdx: number,
-  voice: 1 | 2,
-  sx: number,
-  bg: BarGeometry
-): StackTarget | null {
-  if (track.role === 'rhythm') return null;
-  const barStart = bg.startTick;
-  const barEnd = bg.startTick + bg.durTicks;
-  const bvNotes = track.notes.filter(
-    (n) => !n.isRest && (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd
-  );
-  if (!bvNotes.length) return null;
-
-  const byTick = new Map<number, NoteEvent[]>();
-  for (const n of bvNotes) {
-    const list = byTick.get(n.startTick);
-    if (list) list.push(n);
-    else byTick.set(n.startTick, [n]);
-  }
-
-  const barAllNotes = track.notes.filter((n) => n.startTick >= barStart && n.startTick < barEnd);
-  let best: { startTick: number; x: number; dx: number; notes: NoteEvent[] } | null = null;
-  for (const [startTick, notes] of byTick.entries()) {
-    const x = xForBarNoteTick(startTick, bg, barAllNotes);
-    const dx = Math.abs(sx - x);
-    if (dx <= 9.5 && (!best || dx < best.dx)) {
-      best = { startTick, x, dx, notes };
-    }
-  }
-  if (!best) return null;
-  const barKey = getBarKeyMode(barIdx, state);
-  const sorted = [...best.notes].sort((a, b) => a.pitchMidi - b.pitchMidi);
-  return {
-    startTick: best.startTick,
-    x: best.x,
-    anchorLabel: sorted.map((n) => formatAnchorLabel(n, barKey)).join('+'),
-    anchorPitches: sorted.map((n) => n.pitchMidi),
-  };
-}
-
-interface InsertGapTarget {
-  anchorNote: NoteEvent;
-  insertX: number;
-  anchorLabel: string;
-  willTrim: boolean;
-}
-
-function formatAnchorLabel(note: NoteEvent, barKey: string): string {
-  if (note.isRest) return 'Rest';
-  const scale = SCALES[barKey] ?? SCALES['C Major'];
-  return midiToName(note.pitchMidi, note.preferredSpelling ? note.preferredSpelling === 'flat' : scale.preferFlats);
-}
-
-/**
- * Detects when the cursor sits before the first event or between two existing events
- * in a bar/voice so clicking directly inserts a note/rest there (shifting later notes right).
- * Returns null when hovering after the last event (normal sequential append).
- */
-function detectInsertGapInBar(
-  track: Track,
-  barIdx: number,
-  voice: 1 | 2,
-  sx: number,
-  bg: BarGeometry,
-  effDur: number
-): InsertGapTarget | null {
-  if (track.role === 'rhythm') return null;
-  const barStart = bg.startTick;
-  const barEnd = bg.startTick + bg.durTicks;
-  const bvNotes = track.notes.filter(
-    (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd
-  );
-  if (!bvNotes.length) return null;
-
-  const byTick = new Map<number, NoteEvent[]>();
-  for (const n of bvNotes) {
-    const list = byTick.get(n.startTick);
-    if (list) list.push(n);
-    else byTick.set(n.startTick, [n]);
-  }
-  const barAllNotes = track.notes.filter((n) => n.startTick >= barStart && n.startTick < barEnd);
-  const groups = [...byTick.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([startTick, notes]) => ({
-      startTick,
-      durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
-      allRests: notes.every((n) => n.isRest),
-      anchor: notes[0],
-      x: xForBarNoteTick(startTick, bg, barAllNotes),
-    }));
-
-  // Compute whether inserting effDur will require trimming non-rest notes at the bar end
-  let totalDur = groups.reduce((s, g) => s + g.durationTicks, 0);
-  let trailingRestDur = 0;
-  for (let i = groups.length - 1; i >= 0 && groups[i].allRests; i--) {
-    trailingRestDur += groups[i].durationTicks;
-  }
-  const willTrim = totalDur + Math.min(effDur, bg.durTicks) - trailingRestDur > bg.durTicks;
-  const barKey = getBarKeyMode(barIdx, state);
-
-  // Leading edge: before the first event in the bar
-  const first = groups[0];
-  if (sx >= bg.x + 2 && sx < first.x - 5) {
-    const insertX = Math.max(bg.x + 6, first.x - Math.min(13, Math.max(6, (first.x - bg.x) * 0.45)));
-    return { anchorNote: first.anchor, insertX, anchorLabel: formatAnchorLabel(first.anchor, barKey), willTrim };
-  }
-
-  // Interior gap between consecutive events
-  for (let i = 0; i < groups.length - 1; i++) {
-    const prev = groups[i];
-    const next = groups[i + 1];
-    const gapPx = next.x - prev.x;
-    const dead = Math.min(7, Math.max(3, gapPx * 0.2));
-    if (sx > prev.x + dead && sx < next.x - dead) {
-      return {
-        anchorNote: next.anchor,
-        insertX: (prev.x + next.x) / 2,
-        anchorLabel: formatAnchorLabel(next.anchor, barKey),
-        willTrim,
-      };
-    }
-  }
-
-  return null;
-}
-
-interface DropTargetInfo {
-  barIdx: number;
-  beforeNoteId: string | null;
-  afterNoteId: string | null;
-  caretX: number;
-  label: string;
-  willTrim: boolean;
-}
-
-/**
- * Computes the exact drop slot for horizontally dragging pitched note(s)/rest(s)
- * inside a target bar (same bar reorder or cross-bar move). Zero dead zones.
- */
-function computeDropTarget(
-  track: Track,
-  barIdx: number,
-  voice: 1 | 2,
-  sx: number,
-  bg: BarGeometry,
-  movingIds: Set<string>,
-  movingDur: number,
-  sameBar: boolean
-): DropTargetInfo {
-  const barKey = getBarKeyMode(barIdx, state);
-  const barStart = bg.startTick;
-  const barEnd = bg.startTick + bg.durTicks;
-  const remainingNotes = track.notes.filter(
-    (n) => (n.voice ?? 1) === voice && n.startTick >= barStart && n.startTick < barEnd && !movingIds.has(n.id)
-  );
-  const byTick = new Map<number, NoteEvent[]>();
-  for (const n of remainingNotes) {
-    const list = byTick.get(n.startTick);
-    if (list) list.push(n);
-    else byTick.set(n.startTick, [n]);
-  }
-  const remAllNotes = track.notes.filter(
-    (n) => n.startTick >= barStart && n.startTick < barEnd && !movingIds.has(n.id)
-  );
-  const groups = [...byTick.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([startTick, notes]) => ({
-      startTick,
-      durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
-      allRests: notes.every((n) => n.isRest),
-      anchor: notes[0],
-      x: xForBarNoteTick(startTick, bg, remAllNotes),
-    }));
-
-  let willTrim = false;
-  if (!sameBar) {
-    const remDur = groups.reduce((s, g) => s + g.durationTicks, 0);
-    let trailingRestDur = 0;
-    for (let i = groups.length - 1; i >= 0 && groups[i].allRests; i--) {
-      trailingRestDur += groups[i].durationTicks;
-    }
-    willTrim = remDur + Math.min(movingDur, bg.durTicks) - trailingRestDur > bg.durTicks;
-  }
-
-  if (!groups.length) {
-    return {
-      barIdx,
-      beforeNoteId: null,
-      afterNoteId: null,
-      caretX: xForTickInBar(barStart, bg),
-      label: `Bar ${barIdx + 1}, Beat 1`,
-      willTrim,
-    };
-  }
-
-  const first = groups[0];
-  if (sx < first.x) {
-    return {
-      barIdx,
-      beforeNoteId: first.anchor.id,
-      afterNoteId: null,
-      caretX: Math.max(bg.x + 6, first.x - Math.min(13, Math.max(6, (first.x - bg.x) * 0.45))),
-      label: `before ${formatAnchorLabel(first.anchor, barKey)} (Bar ${barIdx + 1})`,
-      willTrim,
-    };
-  }
-
-  for (let i = 1; i < groups.length; i++) {
-    const prev = groups[i - 1];
-    const next = groups[i];
-    if (sx < next.x) {
-      return {
-        barIdx,
-        beforeNoteId: next.anchor.id,
-        afterNoteId: null,
-        caretX: (prev.x + next.x) / 2,
-        label: `before ${formatAnchorLabel(next.anchor, barKey)} (Bar ${barIdx + 1})`,
-        willTrim,
-      };
-    }
-  }
-
-  const last = groups[groups.length - 1];
-  return {
-    barIdx,
-    beforeNoteId: null,
-    afterNoteId: last.anchor.id,
-    caretX: Math.min(bg.x + bg.w - 7, last.x + 14),
-    label: `end of Bar ${barIdx + 1}`,
-    willTrim,
-  };
-}
-
-function updateInsertCaret(
-  svg: SVGSVGElement,
-  show: boolean,
-  x = 0,
-  staffTop = 0,
-  headY = 0,
-  isRest = false,
-  mode: 'insert' | 'move' | 'stack' = 'insert'
-): void {
-  const caret = svg.querySelector('.svg-insert-caret');
-  if (!caret) return;
-  if (!show) {
-    caret.setAttribute('opacity', '0');
-    return;
-  }
-  const color = mode === 'move' ? '#E5A23A' : mode === 'stack' ? '#A78BFA' : isRest ? '#5A9BD4' : '#4FA88B';
-  const txtColor = mode === 'move' ? '#FFE2A8' : mode === 'stack' ? '#DDD6FE' : isRest ? '#9ED1FF' : '#9FE4CB';
-  const topY = staffTop - 10;
-  const botY = staffTop + 46;
-  const line = caret.querySelector('.svg-insert-line');
-  const triTop = caret.querySelector('.svg-insert-top');
-  const triBot = caret.querySelector('.svg-insert-bot');
-  const head = caret.querySelector('.svg-insert-head');
-  const pillBg = caret.querySelector('.svg-insert-pill-bg');
-  const pillTxt = caret.querySelector('.svg-insert-pill-txt');
-
-  line?.setAttribute('x1', String(x));
-  line?.setAttribute('x2', String(x));
-  line?.setAttribute('y1', String(topY));
-  line?.setAttribute('y2', String(botY));
-  line?.setAttribute('stroke', color);
-  triTop?.setAttribute('points', `${x},${topY} ${x - 3.6},${topY - 5.2} ${x + 3.6},${topY - 5.2}`);
-  triTop?.setAttribute('fill', color);
-  triBot?.setAttribute('points', `${x},${botY} ${x - 3.6},${botY + 5.2} ${x + 3.6},${botY + 5.2}`);
-  triBot?.setAttribute('fill', color);
-  head?.setAttribute('cx', String(x));
-  head?.setAttribute('cy', String(headY));
-  head?.setAttribute('fill', color);
-  pillBg?.setAttribute('x', String(x - 10));
-  pillBg?.setAttribute('y', String(topY - 19));
-  pillBg?.setAttribute('stroke', color);
-  pillTxt?.setAttribute('x', String(x));
-  pillTxt?.setAttribute('y', String(topY - 10.5));
-  pillTxt?.setAttribute('fill', txtColor);
-  if (pillTxt) pillTxt.textContent = mode === 'move' ? '⇄' : mode === 'stack' ? '+C' : isRest ? '+R' : '+N';
-  caret.setAttribute('opacity', '1');
-}
-
-function hideAllGhosts(): void {
-  document.querySelectorAll('.svg-hover-ghost').forEach((g) => g.setAttribute('opacity', '0'));
-  document.querySelectorAll('.svg-insert-caret').forEach((c) => c.setAttribute('opacity', '0'));
-  document.querySelectorAll('.svg-hover-lane').forEach((l) => l.setAttribute('opacity', '0'));
-}
-
 export function syncScorePointerCursor(): void {
   const isSelect = getEffectivePointerTool() === 'select';
   document.querySelectorAll<SVGSVGElement>('.score-system-svg').forEach((svg) => {
     svg.style.cursor = isSelect ? 'default' : 'crosshair';
   });
   if (isSelect) hideAllGhosts();
-}
-
-let activeNoteMenu: HTMLDivElement | null = null;
-
-function closeNoteContextMenu(): void {
-  if (activeNoteMenu) {
-    activeNoteMenu.remove();
-    activeNoteMenu = null;
-  }
-}
-
-function openNoteContextMenu(
-  clientX: number,
-  clientY: number,
-  noteId: string,
-  track: Track,
-  note: NoteEvent,
-  onChange: () => void
-): void {
-  closeNoteContextMenu();
-  const barIdx = getBarAtTick(note.startTick, state);
-  const barKey = getBarKeyMode(barIdx, state);
-  const beat = ((note.startTick - getBarStartTick(barIdx, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
-  const titleLabel = `${formatAnchorLabel(note, barKey)} · Bar ${barIdx + 1}, Beat ${beat}`;
-
-  const menu = document.createElement('div');
-  menu.className = 'bar-ctx-menu';
-  menu.style.left = `${Math.min(window.innerWidth - 228, Math.max(8, clientX))}px`;
-  menu.style.top = `${Math.min(window.innerHeight - 250, Math.max(8, clientY))}px`;
-
-  const doInsert = (side: 'before' | 'after', isRest: boolean) => {
-    const dur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
-    const fn = side === 'after' ? insertEventAfterNote : insertEventBeforeNote;
-    const res = fn(noteId, {
-      isRest,
-      durationTicks: dur,
-      pitchMidi: note.pitchMidi,
-      tuplet: state.entryTriplet ? { actual: 3, normal: 2 } : null,
-      overflow: 'fit',
-    });
-    if (res.overflowedBar !== null) {
-      showToast(`Not enough room in Bar ${res.overflowedBar} — shorten or delete a note first.`, true);
-      return;
-    }
-    if (res.note) {
-      setSelectionSource('score');
-      setSelection([res.note.id]);
-      if (!isRest && res.track) {
-        audioEngine.ensureInit();
-        audioEngine.triggerTrackNote(res.track, res.note.pitchMidi, audioEngine.audioContext!.currentTime, 0.28, 0.8);
-      }
-      markGuideStep('edit');
-      onChange();
-      const trimNote = res.trimmed ? ' (trimmed bar end — Undo to revert)' : '';
-      showToast(`Inserted ${isRest ? 'rest' : 'note'} ${side}${trimNote}.`);
-    }
-  };
-
-  const addItem = (label: string, shortcut: string, fn: () => void, danger = false) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `bar-ctx-item${danger ? ' is-danger' : ''}`;
-    btn.innerHTML = `<span>${label}</span><span class="font-mono-tech text-[10px] text-[#8C93A0]">${shortcut}</span>`;
-    btn.addEventListener('click', () => {
-      closeNoteContextMenu();
-      fn();
-    });
-    menu.appendChild(btn);
-  };
-
-  const title = document.createElement('div');
-  title.className = 'bar-ctx-title';
-  title.textContent = `${getTrackDisplayName(track, state)} · ${titleLabel}`;
-  menu.appendChild(title);
-
-  addItem('Insert Note Before', 'Shift+N', () => doInsert('before', false));
-  addItem('Insert Rest Before', 'Shift+R', () => doInsert('before', true));
-  addItem('Insert Note After', 'Alt+N', () => doInsert('after', false));
-  addItem('Insert Rest After', 'Alt+R', () => doInsert('after', true));
-
-  const sep = document.createElement('div');
-  sep.className = 'bar-ctx-sep';
-  menu.appendChild(sep);
-
-  const trackKey = getTrackKey(track);
-  const trackName = getTrackDisplayName(track, state);
-  const selBarRange = getSelectedBarRange();
-  const rangeStart = selBarRange && barIdx >= selBarRange.start && barIdx <= selBarRange.end ? selBarRange.start : barIdx;
-  const rangeEnd = selBarRange && barIdx >= selBarRange.start && barIdx <= selBarRange.end ? selBarRange.end : barIdx;
-  const rangeLbl = rangeStart === rangeEnd ? `Bar ${rangeStart + 1}` : `Bars ${rangeStart + 1}–${rangeEnd + 1}`;
-  const tbClip = getTrackBarClipboardInfo();
-
-  if (!note.isRest) {
-    const chordIds = selectedNoteIds.size > 0 && isNoteSelected(noteId) ? new Set(selectedNoteIds) : new Set([noteId]);
-    addItem('Stack 3rd Above', 'Shift+3', () => {
-      const added = harmonizeSelectedNotes(chordIds, 2);
-      if (!added.length) { showToast('That 3rd is already in the chord.'); return; }
-      onChange();
-      showToast(`Added ${added.length} 3rd${added.length === 1 ? '' : 's'} above.`);
-    });
-    addItem('Stack 5th Above', 'Shift+5', () => {
-      const added = harmonizeSelectedNotes(chordIds, 4);
-      if (!added.length) { showToast('That 5th is already in the chord.'); return; }
-      onChange();
-      showToast(`Added ${added.length} 5th${added.length === 1 ? '' : 's'} above.`);
-    });
-    addItem('Build Key Triad (1-3-5)', '', () => {
-      const res = buildChordOnSelectedNotes(chordIds, 'diatonic');
-      if (!res.chordNoteIds.length) return;
-      setSelection(res.chordNoteIds);
-      if (res.track && res.rootPitches.length) {
-        audioEngine.ensureInit();
-        const now = audioEngine.audioContext!.currentTime;
-        res.rootPitches.slice(0, 6).forEach((m, i) => audioEngine.triggerTrackNote(res.track!, m, now + i * 0.015, 0.5, 0.72));
-      }
-      onChange();
-    });
-    const sepChord = document.createElement('div');
-    sepChord.className = 'bar-ctx-sep';
-    menu.appendChild(sepChord);
-  }
-
-  addItem('Copy Note(s)', 'Ctrl+C', () => {
-    const ids = selectedNoteIds.size > 0 && isNoteSelected(noteId) ? new Set(selectedNoteIds) : new Set([noteId]);
-    const n = copyNotes(ids);
-    showToast(`Copied ${n} note${n === 1 ? '' : 's'} — click any instrument and press Ctrl+V.`);
-    onChange();
-  });
-  addItem(`Copy ${trackName} ${rangeLbl}`, '', () => {
-    const n = copyTrackBarRange(trackKey, rangeStart, rangeEnd);
-    showToast(`Copied ${trackName} ${rangeLbl} (${n} note${n === 1 ? '' : 's'}) — paste onto any instrument.`);
-  });
-  if (tbClip) {
-    const compatible = tbClip.isRhythm === (track.role === 'rhythm');
-    if (compatible) {
-      addItem(`Paste ${tbClip.sourceTrackName} (${tbClip.barCount}b) Here`, '', () => {
-        const res = pasteTrackBarRange(trackKey, barIdx);
-        if (res.blockedReason) { showToast(res.blockedReason, true); return; }
-        onChange();
-        showToast(`Pasted ${res.pastedNotes} note${res.pastedNotes === 1 ? '' : 's'} into ${trackName} from Bar ${barIdx + 1}.`);
-      });
-    }
-  }
-  if (hasNoteClipboard()) {
-    addItem(`Paste ${getNoteClipboardCount()} Note(s) into ${trackName}`, 'Ctrl+V', () => {
-      const created = pasteNotes(getBarStartTick(barIdx, state), trackKey, state, { scoreMode: true });
-      if (!created.length) { showToast(`Could not paste those notes into ${trackName}.`, true); return; }
-      setSelectionSource('score');
-      setSelection(created);
-      onChange();
-      showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} into ${trackName} from Bar ${barIdx + 1}.`);
-    });
-  }
-
-  const sep2 = document.createElement('div');
-  sep2.className = 'bar-ctx-sep';
-  menu.appendChild(sep2);
-
-  if (!note.isRest) {
-    addItem('Replace with Rest', 'Del', () => {
-      deleteNotesOnScore(new Set([noteId]), state, { collapse: false });
-      pruneSelection();
-      markGuideStep('edit');
-      onChange();
-    });
-  }
-  addItem(note.isRest ? 'Remove Rest & Close Gap' : 'Delete & Close Gap', 'Shift+Del', () => {
-    deleteNotesOnScore(new Set([noteId]), state, { collapse: true });
-    pruneSelection();
-    markGuideStep('edit');
-    onChange();
-  }, true);
-
-  document.body.appendChild(menu);
-  activeNoteMenu = menu;
-
-  const dismiss = (ev: MouseEvent) => {
-    if (!menu.contains(ev.target as Node)) {
-      closeNoteContextMenu();
-      window.removeEventListener('mousedown', dismiss, true);
-    }
-  };
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      ev.stopPropagation();
-      closeNoteContextMenu();
-      window.removeEventListener('keydown', onKey, true);
-    }
-  };
-  window.setTimeout(() => {
-    window.addEventListener('mousedown', dismiss, true);
-    window.addEventListener('keydown', onKey, true);
-  }, 0);
-}
-
-function openStaffContextMenu(
-  clientX: number,
-  clientY: number,
-  track: Track,
-  barIdx: number,
-  onChange: () => void
-): void {
-  closeNoteContextMenu();
-  const trackKey = getTrackKey(track);
-  const trackName = getTrackDisplayName(track, state);
-  const isRhythm = track.role === 'rhythm';
-  const selBarRange = getSelectedBarRange();
-  const rangeStart = selBarRange && barIdx >= selBarRange.start && barIdx <= selBarRange.end ? selBarRange.start : barIdx;
-  const rangeEnd = selBarRange && barIdx >= selBarRange.start && barIdx <= selBarRange.end ? selBarRange.end : barIdx;
-  const rangeLbl = rangeStart === rangeEnd ? `Bar ${rangeStart + 1}` : `Bars ${rangeStart + 1}–${rangeEnd + 1}`;
-  const tbClip = getTrackBarClipboardInfo();
-
-  const menu = document.createElement('div');
-  menu.className = 'bar-ctx-menu';
-  menu.style.left = `${Math.min(window.innerWidth - 246, Math.max(8, clientX))}px`;
-  menu.style.top = `${Math.min(window.innerHeight - 230, Math.max(8, clientY))}px`;
-
-  const addItem = (label: string, shortcut: string, fn: () => void, danger = false, disabled = false) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.disabled = disabled;
-    btn.className = `bar-ctx-item${danger ? ' is-danger' : ''}`;
-    btn.innerHTML = `<span>${label}</span><span class="font-mono-tech text-[10px] text-[#8C93A0]">${shortcut}</span>`;
-    btn.addEventListener('click', () => {
-      closeNoteContextMenu();
-      fn();
-    });
-    menu.appendChild(btn);
-  };
-
-  const title = document.createElement('div');
-  title.className = 'bar-ctx-title';
-  title.textContent = `${trackName} · ${rangeLbl}`;
-  menu.appendChild(title);
-
-  addItem(`Copy ${trackName} ${rangeLbl}`, '', () => {
-    const n = copyTrackBarRange(trackKey, rangeStart, rangeEnd);
-    showToast(`Copied ${trackName} ${rangeLbl} (${n} note${n === 1 ? '' : 's'}) — right-click any instrument to paste.`);
-  });
-
-  if (tbClip) {
-    const compatible = tbClip.isRhythm === isRhythm;
-    addItem(
-      `Paste ${tbClip.sourceTrackName} (${tbClip.barCount}b) Here`,
-      compatible ? '' : 'Type mismatch',
-      () => {
-        const res = pasteTrackBarRange(trackKey, barIdx);
-        if (res.blockedReason) { showToast(res.blockedReason, true); return; }
-        onChange();
-        showToast(`Pasted ${res.pastedNotes} note${res.pastedNotes === 1 ? '' : 's'} into ${trackName} from Bar ${barIdx + 1}.`);
-      },
-      false,
-      !compatible
-    );
-  }
-
-  if (hasNoteClipboard()) {
-    addItem(`Paste ${getNoteClipboardCount()} Copied Note(s) Here`, 'Ctrl+V', () => {
-      const created = pasteNotes(getBarStartTick(barIdx, state), trackKey, state, { scoreMode: true });
-      if (!created.length) { showToast(`Could not paste those notes into ${trackName}.`, true); return; }
-      setSelectionSource('score');
-      setSelection(created);
-      onChange();
-      showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} into ${trackName} from Bar ${barIdx + 1}.`);
-    });
-  }
-
-  const sep = document.createElement('div');
-  sep.className = 'bar-ctx-sep';
-  menu.appendChild(sep);
-
-  addItem(`Clear ${trackName} ${rangeLbl}`, '', () => {
-    const startTick = getBarStartTick(rangeStart, state);
-    const endTick = getBarStartTick(rangeEnd, state) + getBarDurationTicks(rangeEnd, state);
-    saveSnapshot();
-    track.notes = track.notes.filter((n) => n.startTick < startTick || n.startTick >= endTick);
-    pruneSelection();
-    onChange();
-    showToast(`Cleared ${trackName} ${rangeLbl}.`);
-  }, true);
-
-  document.body.appendChild(menu);
-  activeNoteMenu = menu;
-
-  const dismiss = (ev: MouseEvent) => {
-    if (!menu.contains(ev.target as Node)) {
-      closeNoteContextMenu();
-      window.removeEventListener('mousedown', dismiss, true);
-    }
-  };
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      ev.stopPropagation();
-      closeNoteContextMenu();
-      window.removeEventListener('keydown', onKey, true);
-    }
-  };
-  window.setTimeout(() => {
-    window.addEventListener('mousedown', dismiss, true);
-    window.addEventListener('keydown', onKey, true);
-  }, 0);
 }
 
 export function bindScoreInteractions(onChange: () => void): void {
@@ -774,7 +121,6 @@ export function bindScoreInteractions(onChange: () => void): void {
       return;
     }
     const { svg, sys } = hitCtx;
-    // Hide ghosts on other systems
     document.querySelectorAll<SVGSVGElement>('.score-system-svg').forEach((other) => {
       if (other !== svg) {
         other.querySelector('.svg-hover-ghost')?.setAttribute('opacity', '0');
@@ -899,7 +245,6 @@ export function bindScoreInteractions(onChange: () => void): void {
       const barBg = sys.bars.find((b) => b.bar === bar);
       const effDur = getEffectiveEntryDuration(state.drawDuration, state.entryDotted, state.entryTriplet);
 
-      // Direct chord stacking: hovering above or below an existing note column (not in Rest mode)
       const stackTarget = !state.entryRest && barBg ? detectStackTargetInBar(track, bar, state.entryVoice, sx, barBg) : null;
       if (stackTarget) {
         ghost.setAttribute('opacity', '0');
@@ -1101,7 +446,6 @@ export function bindScoreInteractions(onChange: () => void): void {
         const dy = curY - startY;
         const dist = Math.hypot(dx, dy);
 
-        // Rhythm track: free 2D drag as before
         if (!isPitchedAnchor) {
           if (!dragged && dist > 4) {
             dragged = true;
@@ -1127,7 +471,6 @@ export function bindScoreInteractions(onChange: () => void): void {
           return;
         }
 
-        // Pitched track: distinguish horizontal move/reorder vs. vertical pitch drag
         const absX = Math.abs(dx);
         const absY = Math.abs(dy);
         const isRestAnchor = Boolean(anchor?.note.isRest);
@@ -1145,7 +488,6 @@ export function bindScoreInteractions(onChange: () => void): void {
             dragMode = 'pitch';
           }
         } else if (dragMode === 'pitch' && (onOtherSys || (absX >= 22 && absX > absY * 1.35))) {
-          // User clearly pulled horizontally -> revert temporary pitch change and switch to move mode
           dragItems.forEach((d) => { d.note.pitchMidi = d.origMidi; });
           if (saved) {
             state.history.pop();
@@ -1186,7 +528,6 @@ export function bindScoreInteractions(onChange: () => void): void {
           return;
         }
 
-        // Pitch drag mode
         if (!saved) { saveSnapshot(); saved = true; }
         const dSteps = Math.round((startY - curY) / STEP_PX);
         dragItems.forEach((d) => {
@@ -1339,7 +680,6 @@ export function bindScoreInteractions(onChange: () => void): void {
         track.notes.push({ id: uid(), pitchMidi: row.midi, startTick: stepTick, durationTicks: STEP_TICKS, velocity: 0.85, isGhostNote: false });
         audioEngine.triggerTrackNote(track, row.midi, audioEngine.audioContext!.currentTime, 0.2, 0.85);
       } else {
-        // Direct chord stacking: clicking above or below an existing note column adds a chord tone
         const stackTarget = !state.entryRest && barBg ? detectStackTargetInBar(track, barIdx, state.entryVoice, startX, barBg) : null;
         if (stackTarget) {
           const clef = getTrackClef(track);

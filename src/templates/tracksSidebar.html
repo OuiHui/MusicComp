@@ -1,0 +1,72 @@
+    <!-- REOPEN RAIL: LEFT SAVED TRACKS SIDEBAR -->
+    <button id="tracks-sidebar-reopen" type="button" class="sidebar-reopen-rail sidebar-reopen-left flex"
+      title="Open Saved Tracks sidebar" aria-label="Open Saved Tracks sidebar" aria-controls="tracks-sidebar"
+      aria-expanded="false">
+      <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 4l4 4-4 4" />
+      </svg>
+      <span class="sidebar-reopen-label">Tracks</span>
+    </button>
+
+    <!-- COLLAPSIBLE LEFT SAVED TRACKS SIDEBAR -->
+    <aside id="tracks-sidebar"
+      class="hidden w-[224px] shrink-0 bg-[#15171A] border-r border-[#2C2F35] flex-col min-h-0 overflow-hidden">
+      <div class="px-2.5 py-2 border-b border-[#2C2F35] flex items-center justify-between gap-1">
+        <span class="micro-label text-[#E8E4DA]">Saved Tracks</span>
+        <div class="flex items-center gap-0.5">
+          <button id="btn-sidebar-refresh" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
+            title="Refresh from MongoDB">↻</button>
+          <button id="btn-close-sidebar" type="button" class="hw-btn !min-h-[24px] !py-0.5 !px-1.5 text-[11px]"
+            title="Collapse Saved Tracks sidebar" aria-label="Collapse Saved Tracks sidebar"
+            aria-controls="tracks-sidebar" aria-expanded="false">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 4L6 8l4 4" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="p-2 border-b border-[#2C2F35] flex flex-col gap-1.5 bg-[#121417]">
+        <div class="flex items-center justify-between gap-1.5 min-w-0">
+          <div id="sidebar-active-info" class="text-[11.5px] font-medium text-[#E8E4DA] truncate">Not saved yet</div>
+          <span id="sidebar-dirty-pill" class="save-state-pill is-untracked">Local</span>
+        </div>
+        <div id="sidebar-version-picker" class="hidden flex items-center gap-1">
+          <select id="sidebar-version-select"
+            class="hw-select !min-h-[26px] !py-0.5 text-[10.5px] flex-1 min-w-0 font-mono-tech"
+            aria-label="Select track version to view"></select>
+          <button id="btn-sidebar-latest" type="button"
+            class="hidden hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[10px] text-[#9ED1FF] border-[#5A9BD4]/55 shrink-0"
+            title="Switch back to the latest saved version">Latest</button>
+        </div>
+        <div id="sidebar-version-hint"
+          class="flex items-center gap-1.5 text-[10px] font-mono-tech text-[#9A958B] px-1.5 py-1 rounded-[3px] bg-[#161920] border border-[#252A34]">
+          <span id="sidebar-version-flow" class="text-[#8AC4F7] font-semibold shrink-0">New v1</span>
+          <span id="sidebar-version-text" class="truncate">Creates a new track</span>
+        </div>
+        <button id="btn-sidebar-changes" type="button"
+          class="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-[3px] bg-[#14171D] hover:bg-[#1C222B] border border-[#2A313E] text-[10px] font-mono-tech text-[#B8C4D4] cursor-pointer transition-colors"
+          title="Inspect exact bar, note, and setting changes">
+          <span id="sidebar-changes-text" class="truncate">No unsaved changes</span>
+          <span class="text-[#8AC4F7] shrink-0">Diff</span>
+        </button>
+        <input id="sidebar-save-note" type="text" maxlength="160"
+          class="hw-select !min-h-[26px] !py-0.5 text-[11px] w-full" placeholder="Version note (optional)"
+          aria-label="Save version note" />
+        <div class="grid grid-cols-3 gap-1">
+          <button id="btn-sidebar-save" type="button"
+            class="hw-btn primary-active !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]"
+            title="Save new version (Ctrl+S)">Save v1</button>
+          <button id="btn-sidebar-history" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]"
+            title="Open version history" disabled>Hist</button>
+          <button id="btn-sidebar-new" type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-1.5 text-[10.5px]"
+            title="Start a new track">+ New</button>
+        </div>
+      </div>
+      <div class="p-2 border-b border-[#25282F]">
+        <input id="sidebar-search" type="search" class="hw-select !min-h-[26px] !py-0.5 text-[11px] w-full"
+          placeholder="Filter tracks…" aria-label="Filter saved tracks" />
+      </div>
+      <div id="sidebar-track-list" class="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5"></div>
+    </aside>
