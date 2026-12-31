@@ -22,6 +22,7 @@ import {
 import {
   clearSelectedBarRange,
   clearSelection,
+  getActiveScoreTrackKey,
   getPointerTool,
   getSelectedBarRange,
   getSelectedNotes,
@@ -29,6 +30,7 @@ import {
   pruneBarSelection,
   pruneSelection,
   selectedNoteIds,
+  setActiveScoreTrackKey,
   setPointerTool,
   setSelectedBarRange,
   setSelection,
@@ -43,9 +45,11 @@ import {
   changeProjectKey,
   clearBarRange,
   clearRhythmBar,
+  clearTrackBarRange,
   copyBar,
   copyBarRange,
   copyNotes,
+  copyTrackBarRange,
   deleteBarRange,
   deleteNotesByIds,
   deleteNotesOnScore,
@@ -54,14 +58,18 @@ import {
   duplicateNotes,
   generateBar4Fill,
   getAdjacentNoteId,
+  getAllTracks,
   getLastClipboardKind,
   getNoteClipboardCount,
   getPitchedTrackById,
   getTotalBars,
+  getTrackBarClipboardInfo,
   getTrackDisplayName,
+  getTrackKey,
   harmonizeSelectedNotes,
   hasBarClipboard,
   hasNoteClipboard,
+  hasTrackBarClipboard,
   humanizeTrackNotes,
   insertBarAt,
   insertEventAfterNote,
@@ -73,6 +81,7 @@ import {
   pasteBar,
   pasteBarRange,
   pasteNotes,
+  pasteTrackBarRange,
   persistToLocalStorage,
   serializeState,
   quantizeTrackNotes,
@@ -372,6 +381,7 @@ function syncSelectionUI(): void {
   const prC = document.getElementById('pr-selection-count');
   if (prC) prC.textContent = `${count} sel`;
   const hasClip = hasNoteClipboard();
+  const tbClip = getTrackBarClipboardInfo();
   const pasteBtn = document.querySelector<HTMLButtonElement>('[data-sel-act="paste"]');
   if (pasteBtn) {
     pasteBtn.disabled = !hasClip;
@@ -379,30 +389,51 @@ function syncSelectionUI(): void {
   }
   const stripPasteBtn = document.getElementById('btn-paste-notes');
   if (stripPasteBtn) {
-    stripPasteBtn.classList.toggle('hidden', !hasClip || hasSel);
-    stripPasteBtn.textContent = `Paste ${getNoteClipboardCount()}`;
+    const showTb = getLastClipboardKind() === 'track-bars' && Boolean(tbClip);
+    stripPasteBtn.classList.toggle('hidden', (!hasClip && !showTb) || hasSel);
+    stripPasteBtn.textContent = showTb && tbClip
+      ? `Paste ${tbClip.sourceTrackName} (${tbClip.barCount}b)`
+      : `Paste ${getNoteClipboardCount()}`;
   }
 }
 
 function pasteCopiedNotes(): void {
+  if (getLastClipboardKind() === 'track-bars' && hasTrackBarClipboard()) {
+    const targetTrackKey = getActiveScoreTrackKey() ?? 'melody';
+    const targetBar = getSelectedBarRange()?.start ?? state.selectedChordBar;
+    const res = pasteTrackBarRange(targetTrackKey, targetBar);
+    if (res.blockedReason) {
+      showToast(res.blockedReason, true);
+      return;
+    }
+    const targetTrack = getAllTracks(state).find((t) => getTrackKey(t) === targetTrackKey);
+    const destLabel = targetTrack ? getTrackDisplayName(targetTrack, state) : targetTrackKey;
+    markGuideStep('edit');
+    renderAll();
+    showToast(`Pasted ${res.pastedNotes} note${res.pastedNotes === 1 ? '' : 's'} into ${destLabel} from Bar ${targetBar + 1}.`);
+    return;
+  }
   if (!hasNoteClipboard()) return;
   const fromPr = state.drawerTab === 'pr' && getSelectionSource() === 'pr';
+  const targetTrackKey = fromPr ? state.activePrLane : (getActiveScoreTrackKey() ?? undefined);
   const targetTick = getBarStartTick(state.selectedChordBar, state);
   const created = pasteNotes(
     targetTick,
-    fromPr ? state.activePrLane : undefined,
+    targetTrackKey,
     state,
     { scoreMode: !fromPr }
   );
   if (!created.length) {
-    showToast('No room left to paste notes from this bar.', true);
+    showToast(targetTrackKey ? 'Could not paste those notes onto the selected instrument (or bar is full).' : 'No room left to paste notes from this bar.', true);
     return;
   }
   setSelectionSource(fromPr ? 'pr' : 'score');
   setSelection(created);
   markGuideStep('edit');
   renderAll();
-  showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} from Bar ${state.selectedChordBar + 1}.`);
+  const destTrack = targetTrackKey ? getAllTracks(state).find((t) => getTrackKey(t) === targetTrackKey) : null;
+  const destTxt = destTrack ? ` into ${getTrackDisplayName(destTrack, state)}` : '';
+  showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'}${destTxt} from Bar ${state.selectedChordBar + 1}.`);
 }
 
 function selectAllActiveNotes(): void {
@@ -585,9 +616,14 @@ function syncBarSelectionUI(): void {
     const lbl = document.getElementById('bar-selection-label');
     if (lbl) {
       const count = range.end - range.start + 1;
-      lbl.textContent = count === 1
-        ? `Bar ${range.start + 1} selected`
-        : `Bars ${range.start + 1}–${range.end + 1} (${count} bars) selected`;
+      const activeKey = getActiveScoreTrackKey();
+      const activeTrack = activeKey ? getAllTracks(state).find((t) => getTrackKey(t) === activeKey) : null;
+      const barTxt = count === 1
+        ? `Bar ${range.start + 1}`
+        : `Bars ${range.start + 1}–${range.end + 1} (${count} bars)`;
+      lbl.textContent = activeTrack
+        ? `${getTrackDisplayName(activeTrack, state)} · ${barTxt} selected`
+        : `${barTxt} selected (all lines)`;
     }
   }
 }
@@ -791,7 +827,16 @@ function bindGlobalControls(): void {
       } else if (act === 'meter') {
         state.selectedChordBar = sel.start; openMeterModal(sel.start);
       } else if (act === 'clear') {
-        clearBarRange(sel.start, sel.end); renderAll(); showToast(`Cleared notes in ${lbl}.`);
+        const activeKey = getActiveScoreTrackKey();
+        if (activeKey) {
+          const activeTrack = getAllTracks(state).find((t) => getTrackKey(t) === activeKey);
+          const name = activeTrack ? getTrackDisplayName(activeTrack, state) : activeKey;
+          clearTrackBarRange(activeKey, sel.start, sel.end);
+          renderAll();
+          showToast(`Cleared ${name} in ${lbl}.`);
+        } else {
+          clearBarRange(sel.start, sel.end); renderAll(); showToast(`Cleared notes in ${lbl}.`);
+        }
       } else if (act === 'delete') {
         if (total <= 1) return;
         const rm = deleteBarRange(sel.start, sel.end);
@@ -846,21 +891,24 @@ function bindGlobalControls(): void {
   // Clicking anywhere off interactive controls/selections deselects both bars and notes
   document.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    if (!getSelectedBarRange() && selectedNoteIds.size === 0) return;
+    if (!getSelectedBarRange() && selectedNoteIds.size === 0 && !getActiveScoreTrackKey()) return;
     const t = e.target as HTMLElement | null;
-    if (!t) return;
+    // Ignore targets detached mid-event by an inner re-render (e.g. clicking a note triggers renderScoreSVG)
+    if (!t || !t.isConnected) return;
     if (
       t.closest(
-        '.sec-bar-cell, .chord-cell, .score-system-svg, #bar-selection-bar, #selection-bar, #note-inspector-panel, #sig-changes-strip, .tb-row, header, #panel-pr, #panel-grid, #pr-selection-controls, button, input, select, textarea, label, a, [role="button"], .cs-wrap, .cs-menu, .bar-ctx-menu, .modal-card, .dropdown-menu'
+        '.sec-bar-cell, .chord-cell, .score-system-svg, [data-lane-row], #bar-selection-bar, #selection-bar, #note-inspector-panel, #sig-changes-strip, .tb-row, header, #panel-pr, #panel-grid, #pr-selection-controls, button, input, select, textarea, label, a, [role="button"], .cs-wrap, .cs-menu, .bar-ctx-menu, .modal-card, .dropdown-menu'
       )
     ) {
       return;
     }
     const hadNotes = selectedNoteIds.size > 0;
     const hadBars = Boolean(getSelectedBarRange());
+    const hadTrack = Boolean(getActiveScoreTrackKey());
     if (hadNotes) clearSelection();
     if (hadBars) clearSelectedBarRange();
-    if (hadNotes || hadBars) renderAll();
+    if (hadTrack) setActiveScoreTrackKey(null);
+    if (hadNotes || hadBars || hadTrack) renderAll();
   });
 
   // Re-wrap score systems cleanly when the viewport / sidebar resizes
@@ -1188,8 +1236,18 @@ function bindGlobalControls(): void {
       if (selectedNoteIds.size > 0) { e.preventDefault(); runSelectionAction('copy'); return; }
       if (barSel) {
         e.preventDefault();
-        const count = copyBarRange(barSel.start, barSel.end);
-        showToast(`Copied ${count} bar${count === 1 ? '' : 's'} — Ctrl+V to paste.`);
+        const activeKey = getActiveScoreTrackKey();
+        if (activeKey) {
+          const activeTrack = getAllTracks(state).find((t) => getTrackKey(t) === activeKey);
+          const name = activeTrack ? getTrackDisplayName(activeTrack, state) : activeKey;
+          const n = copyTrackBarRange(activeKey, barSel.start, barSel.end);
+          const lbl = barSel.start === barSel.end ? `Bar ${barSel.start + 1}` : `Bars ${barSel.start + 1}–${barSel.end + 1}`;
+          showToast(`Copied ${name} ${lbl} (${n} note${n === 1 ? '' : 's'}) — Ctrl+V to paste.`);
+          renderAll();
+        } else {
+          const count = copyBarRange(barSel.start, barSel.end);
+          showToast(`Copied ${count} full bar${count === 1 ? '' : 's'} (all lines) — Ctrl+V to paste.`);
+        }
         return;
       }
     }
@@ -1197,14 +1255,30 @@ function bindGlobalControls(): void {
       if (selectedNoteIds.size > 0) { e.preventDefault(); runSelectionAction('cut', e.shiftKey); return; }
       if (barSel) {
         e.preventDefault();
-        const count = copyBarRange(barSel.start, barSel.end);
-        clearBarRange(barSel.start, barSel.end);
-        renderAll();
-        showToast(`Cut ${count} bar${count === 1 ? '' : 's'} — Ctrl+V to paste.`);
+        const activeKey = getActiveScoreTrackKey();
+        if (activeKey) {
+          const activeTrack = getAllTracks(state).find((t) => getTrackKey(t) === activeKey);
+          const name = activeTrack ? getTrackDisplayName(activeTrack, state) : activeKey;
+          const n = copyTrackBarRange(activeKey, barSel.start, barSel.end);
+          clearTrackBarRange(activeKey, barSel.start, barSel.end);
+          const lbl = barSel.start === barSel.end ? `Bar ${barSel.start + 1}` : `Bars ${barSel.start + 1}–${barSel.end + 1}`;
+          renderAll();
+          showToast(`Cut ${name} ${lbl} (${n} note${n === 1 ? '' : 's'}) — Ctrl+V to paste.`);
+        } else {
+          const count = copyBarRange(barSel.start, barSel.end);
+          clearBarRange(barSel.start, barSel.end);
+          renderAll();
+          showToast(`Cut ${count} full bar${count === 1 ? '' : 's'} (all lines) — Ctrl+V to paste.`);
+        }
         return;
       }
     }
     if (mod && e.key.toLowerCase() === 'v') {
+      if (getLastClipboardKind() === 'track-bars' && hasTrackBarClipboard()) {
+        e.preventDefault();
+        pasteCopiedNotes();
+        return;
+      }
       if (getLastClipboardKind() === 'bars' && barSel && hasBarClipboard()) {
         e.preventDefault();
         if (pasteBarRange(barSel.start)) {
@@ -1262,10 +1336,19 @@ function bindGlobalControls(): void {
           showToast(`Deleted ${rm} bar${rm === 1 ? '' : 's'}.`);
         }
       } else {
-        clearBarRange(barSel.start, barSel.end);
-        renderAll();
+        const activeKey = getActiveScoreTrackKey();
         const lbl = barSel.start === barSel.end ? `Bar ${barSel.start + 1}` : `Bars ${barSel.start + 1}–${barSel.end + 1}`;
-        showToast(`Cleared notes in ${lbl} (Shift+Del deletes bar).`);
+        if (activeKey) {
+          const activeTrack = getAllTracks(state).find((t) => getTrackKey(t) === activeKey);
+          const name = activeTrack ? getTrackDisplayName(activeTrack, state) : activeKey;
+          clearTrackBarRange(activeKey, barSel.start, barSel.end);
+          renderAll();
+          showToast(`Cleared ${name} in ${lbl} (Shift+Del deletes full bar).`);
+        } else {
+          clearBarRange(barSel.start, barSel.end);
+          renderAll();
+          showToast(`Cleared notes in ${lbl} (Shift+Del deletes bar).`);
+        }
       }
       return;
     }
@@ -1274,6 +1357,44 @@ function bindGlobalControls(): void {
     if (!mod && e.altKey && state.mode !== 'soundlab' && selectedNoteIds.size > 0) {
       if (e.code === 'KeyN') { e.preventDefault(); runSelectionAction('note-after'); return; }
       if (e.code === 'KeyR') { e.preventDefault(); runSelectionAction('rest-after'); return; }
+    }
+
+    // Shift+2..8: stack diatonic interval above selected pitched note(s) to build chords fast
+    if (!mod && !e.altKey && e.shiftKey && state.mode !== 'soundlab' && selectedNoteIds.size > 0) {
+      const ivMap: Record<string, { steps: number; label: string }> = {
+        Digit2: { steps: 1, label: '2nd' },
+        Digit3: { steps: 2, label: '3rd' },
+        Digit4: { steps: 3, label: '4th' },
+        Digit5: { steps: 4, label: '5th' },
+        Digit6: { steps: 5, label: '6th' },
+        Digit7: { steps: 6, label: '7th' },
+        Digit8: { steps: 7, label: 'octave' },
+      };
+      const iv = ivMap[e.code];
+      if (iv) {
+        e.preventDefault();
+        const added = harmonizeSelectedNotes(selectedNoteIds, iv.steps);
+        if (added.length) {
+          audioEngine.ensureInit();
+          const selAll = [...selectedNoteIds, ...added];
+          const first = getSelectedNotes().find((i) => i.role !== 'rhythm' && !i.note.isRest);
+          if (first) {
+            const tr = getPitchedTrackById(first.trackId);
+            const chordNotes = tr.notes
+              .filter((n) => !n.isRest && n.startTick === first.note.startTick && (n.voice ?? 1) === (first.note.voice ?? 1))
+              .sort((a, b) => a.pitchMidi - b.pitchMidi);
+            const now = audioEngine.audioContext!.currentTime;
+            chordNotes.slice(0, 6).forEach((n, idx) => audioEngine.triggerTrackNote(tr, n.pitchMidi, now + idx * 0.015, 0.45, 0.72));
+          }
+          setSelection(selAll);
+          markGuideStep('edit');
+          renderAll();
+          showToast(`Stacked +${iv.label} (${added.length} tone${added.length === 1 ? '' : 's'}).`);
+        } else {
+          showToast(`That ${iv.label} is already in the chord.`);
+        }
+        return;
+      }
     }
 
     // Notation shortcuts when not in Sound Lab

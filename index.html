@@ -899,14 +899,14 @@
           </div>
         </div>
 
-        <!-- Live Guidance / Selection Action Bar -->
+        <!-- Live Guidance / Selection Action Bar (locked to same height so score never jumps) -->
         <div id="score-info-strip"
-          class="shrink-0 h-[28px] bg-[#131417] border-b border-[#25282F] px-3 flex flex-nowrap items-center justify-between gap-3 text-[11.5px] overflow-hidden">
+          class="shrink-0 h-[36px] bg-[#131417] border-b border-[#25282F] px-3 flex flex-nowrap items-center justify-between gap-3 text-[11.5px] overflow-hidden">
           <div id="score-hover-readout" class="font-mono-tech text-[#C9C4B8] min-w-0 flex-1 truncate">
-            Drag note ↕: pitch · Drag note ↔: move/reorder · Click gap: insert · Right-click: menu · Click off: deselect
+            Click note: select · Click above/below note: stack chord · Shift+3/5/7: interval · Drag ↕/↔: pitch/move · Click gap: insert
           </div>
           <button id="btn-paste-notes" type="button"
-            class="hidden hw-btn !min-h-[22px] !py-0 !px-2 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/50 shrink-0"
+            class="hidden hw-btn !min-h-[24px] !py-0 !px-2 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/50 shrink-0"
             title="Paste copied notes (Ctrl+V)">Paste</button>
           <button id="btn-live-changes" type="button" class="changes-live-pill is-clean"
             title="See exact changes made and compare with saved version">
@@ -925,44 +925,44 @@
           </div>
         </div>
         <div id="selection-bar"
-          class="hidden shrink-0 min-h-[38px] bg-[#172330] border-b border-[#2D4A66] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-          <div class="flex items-center gap-2">
+          class="hidden shrink-0 h-[36px] bg-[#172330] border-b border-[#2D4A66] px-3 flex flex-nowrap items-center justify-between gap-2 text-[11.5px] overflow-x-auto">
+          <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <span class="w-2.5 h-2.5 rounded-full bg-[#5A9BD4]"></span>
             <span id="selection-count-label" class="font-semibold text-[#D6EAFF]">0 notes selected</span>
           </div>
-          <div class="flex flex-wrap items-center gap-1">
+          <div class="flex flex-nowrap items-center gap-1 shrink-0 whitespace-nowrap">
             <button data-sel-act="rest-before"
-              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9ED1FF] border-[#5A9BD4]/45"
-              title="Insert rest before selected note (Shift+R)">← Rest</button>
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest before selected note (Shift+R)">←R</button>
             <button data-sel-act="rest-after"
-              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9ED1FF] border-[#5A9BD4]/45"
-              title="Insert rest after selected note (Alt+R)">Rest →</button>
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9ED1FF] border-[#5A9BD4]/45"
+              title="Insert rest after selected note (Alt+R)">R→</button>
             <button data-sel-act="note-before"
-              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9FE4CB] border-[#4FA88B]/45"
-              title="Insert note before selected note (Shift+N)">← Note</button>
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note before selected note (Shift+N)">←N</button>
             <button data-sel-act="note-after"
-              class="sel-act-btn hw-btn px-2 text-[12px] text-[#9FE4CB] border-[#4FA88B]/45"
-              title="Insert note after selected note (Alt+N)">Note →</button>
-            <button data-sel-act="up" class="sel-act-btn hw-btn px-2.5 text-[12px]">↑ Key</button>
-            <button data-sel-act="down" class="sel-act-btn hw-btn px-2.5 text-[12px]">↓ Key</button>
-            <button data-sel-act="left" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Previous note on score / nudge left in Piano Roll (←)">←</button>
-            <button data-sel-act="right" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Next note on score / nudge right in Piano Roll (→)">→</button>
-            <button data-sel-act="copy" class="sel-act-btn hw-btn px-2.5 text-[12px]"
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px] text-[#9FE4CB] border-[#4FA88B]/45"
+              title="Insert note after selected note (Alt+N)">N→</button>
+            <button data-sel-act="up" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]">↑</button>
+            <button data-sel-act="down" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]">↓</button>
+            <button data-sel-act="left" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]" title="Previous note on score / nudge left in Piano Roll (←)">←</button>
+            <button data-sel-act="right" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]" title="Next note on score / nudge right in Piano Roll (→)">→</button>
+            <button data-sel-act="copy" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]"
               title="Copy (Ctrl+C)">Copy</button>
-            <button data-sel-act="cut" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Cut (Ctrl+X)">Cut</button>
-            <button data-sel-act="paste" class="sel-act-btn hw-btn px-2.5 text-[12px]" title="Paste (Ctrl+V)"
+            <button data-sel-act="cut" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]" title="Cut (Ctrl+X)">Cut</button>
+            <button data-sel-act="paste" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]" title="Paste (Ctrl+V)"
               disabled>Paste</button>
-            <button data-sel-act="dup" class="sel-act-btn hw-btn px-2.5 text-[12px]"
+            <button data-sel-act="dup" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]"
               title="Duplicate (Ctrl+D)">Dup</button>
-            <button data-sel-act="harm3" class="sel-act-btn hw-btn px-2.5 text-[12px]"
-              title="Add diatonic 3rd above">Harm +3</button>
-            <button data-sel-act="rhy2" class="sel-act-btn hw-btn px-2.5 text-[12px]"
+            <button data-sel-act="harm3" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
+              title="Add diatonic 3rd above">+3rd</button>
+            <button data-sel-act="rhy2" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
               title="Double rhythm duration">×2</button>
-            <button data-sel-act="rhyHalf" class="sel-act-btn hw-btn px-2.5 text-[12px]"
+            <button data-sel-act="rhyHalf" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-1.5 text-[11px]"
               title="Halve rhythm duration">÷2</button>
             <button data-sel-act="delete"
-              class="sel-act-btn hw-btn px-2.5 text-[12px] text-[#FFB4A2] border-[#E05A3A]/60">Delete</button>
-            <button data-sel-act="clear" class="sel-act-btn hw-btn px-2.5 text-[12px]">Done</button>
+              class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px] text-[#FFB4A2] border-[#E05A3A]/60">Delete</button>
+            <button data-sel-act="clear" class="sel-act-btn hw-btn !min-h-[25px] !py-0 px-2 text-[11px]">Done</button>
           </div>
         </div>
 

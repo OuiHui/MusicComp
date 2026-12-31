@@ -1665,6 +1665,58 @@ export function harmonizeSelectedNotes(ids: Set<string>, scaleSteps: number, tar
   return newIds;
 }
 
+export interface StackNoteOptions {
+  pitchMidi: number;
+  velocity?: number;
+  accidental?: AccidentalType;
+  preferredSpelling?: 'sharp' | 'flat';
+  articulations?: ArticulationType[];
+}
+
+/**
+ * Stacks a new chord tone directly onto an existing pitched note group at (startTick, voice),
+ * matching the group's duration and tuplet. Returns alreadyExists=true without mutating or
+ * adding an undo snapshot if that exact pitch is already present at the same tick & voice.
+ */
+export function stackNoteOnTick(
+  track: Track,
+  startTick: number,
+  voice: 1 | 2,
+  opts: StackNoteOptions,
+  targetState: AppState = state,
+  pushHistory = true
+): { note: NoteEvent | null; chordPitches: number[]; alreadyExists: boolean } {
+  if (track.role === 'rhythm') return { note: null, chordPitches: [], alreadyExists: false };
+  const existing = track.notes.filter(
+    (n) => !n.isRest && n.startTick === startTick && (n.voice ?? 1) === voice
+  );
+  if (!existing.length) return { note: null, chordPitches: [], alreadyExists: false };
+  const pitchMidi = Math.max(21, Math.min(108, Math.round(opts.pitchMidi)));
+  if (existing.some((n) => n.pitchMidi === pitchMidi)) {
+    return { note: null, chordPitches: existing.map((n) => n.pitchMidi).sort((a, b) => a - b), alreadyExists: true };
+  }
+  const durationTicks = Math.max(20, ...existing.map((n) => n.durationTicks));
+  const tupletSource = existing.find((n) => n.tuplet)?.tuplet ?? null;
+  const baseVel = existing[0].velocity || 0.82;
+  if (pushHistory) saveSnapshot(targetState);
+  const note: NoteEvent = {
+    id: uid(),
+    pitchMidi,
+    startTick,
+    durationTicks,
+    velocity: opts.velocity ?? Math.max(0.25, +(baseVel * 0.94).toFixed(2)),
+    ...(opts.accidental && opts.accidental !== 'auto' ? { accidental: opts.accidental } : {}),
+    ...(opts.preferredSpelling ? { preferredSpelling: opts.preferredSpelling } : {}),
+    ...(opts.articulations?.length ? { articulations: [...opts.articulations] } : {}),
+    tuplet: tupletSource ? { ...tupletSource } : null,
+    voice,
+  };
+  track.notes.push(note);
+  track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  const chordPitches = [...existing.map((n) => n.pitchMidi), pitchMidi].sort((a, b) => a - b);
+  return { note, chordPitches, alreadyExists: false };
+}
+
 export function scaleSelectedRhythm(ids: Set<string>, factor: number, targetState: AppState = state): number {
   const hits: NoteEvent[] = [];
   getAllTracks(targetState).forEach((t) => t.notes.forEach((n) => { if (ids.has(n.id)) hits.push(n); }));

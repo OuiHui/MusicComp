@@ -115,12 +115,12 @@ export function drawLedgerLines(x: number, y: number, top: number, bot: number, 
   let out = '';
   if (y < top - 3) {
     for (let ly = top - lineGap; ly >= y - 1; ly -= lineGap) {
-      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" />`;
+      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" pointer-events="none" />`;
     }
   }
   if (y > bot + 3) {
     for (let ly = bot + lineGap; ly <= y + 1; ly += lineGap) {
-      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" />`;
+      out += `<line x1="${x - 7}" y1="${ly}" x2="${x + 7}" y2="${ly}" stroke="#737882" stroke-width="0.9" pointer-events="none" />`;
     }
   }
   return out;

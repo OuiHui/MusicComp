@@ -11,26 +11,34 @@ import {
 } from '../core/meter';
 import {
   clearSelectedBarRange,
+  getActiveScoreTrackKey,
   getBarSelectionAnchor,
   getSelectedBarRange,
   isBarSelected,
+  setActiveScoreTrackKey,
   setSelectedBarRange,
+  setSelection,
+  setSelectionSource,
 } from '../core/selection';
 import {
   addCoreTrack,
   addExtraTrack,
   clearBarRange,
   copyBarRange,
+  copyNotes,
+  copyTrackBarRange,
   deleteBarAt,
   deleteBarRange,
   duplicateBarRangeAt,
   fitTrackNotesToRange,
   getAllTracks,
   getChordsForBar,
+  getNoteClipboardCount,
   getPitchedTrackById,
   getPrimaryChordForBar,
   getRemovedCoreTracks,
   getTotalBars,
+  getTrackBarClipboardInfo,
   getTrackClef,
   getTrackCustomName,
   getTrackDisplayName,
@@ -40,10 +48,13 @@ import {
   getTrackSubLabel,
   hasActiveChordTrack,
   hasBarClipboard,
+  hasNoteClipboard,
   insertBarAt,
   moveBarRange,
   moveTrackInOrder,
   pasteBarRange,
+  pasteNotes,
+  pasteTrackBarRange,
   removeChordById,
   removeCoreTrack,
   removeExtraTrack,
@@ -53,6 +64,7 @@ import {
   setTrackInstrument,
   state,
 } from '../core/state';
+import { getBarStartTick } from '../core/meter';
 import { buildChordPitches, computeRoman, formatChordSymbol } from '../core/theory';
 import type { ClefType, CoreRemovableTrackKey } from '../core/types';
 import { showToast } from '../ui/toast';
@@ -64,6 +76,7 @@ import {
   getScoreSystems,
   getShowChordSymbols,
   markTrackAddedForAnim,
+  renderScoreSVG,
   setShowChordSymbols,
   type ScoreSystem,
 } from './scoreDraw';
@@ -764,6 +777,7 @@ export function renderSectionStrip(onChange: () => void): void {
       }
 
       const anchor = e.shiftKey ? (getBarSelectionAnchor() ?? state.selectedChordBar) : bar;
+      setActiveScoreTrackKey(null);
       setSelectedBarRange(anchor, bar, anchor);
       state.selectedChordBar = bar;
       if (state.activeBar >= 0) state.activeBar = bar;
@@ -903,6 +917,7 @@ export function renderChordTrack(onChange: () => void): void {
       if (e.shiftKey) {
         e.preventDefault();
         const anchor = getBarSelectionAnchor() ?? state.selectedChordBar;
+        setActiveScoreTrackKey(null);
         setSelectedBarRange(anchor, bar, anchor);
         state.selectedChordBar = bar;
         state.selectedChordId = chip?.dataset.cid ?? getPrimaryChordForBar(bar)?.id;
@@ -916,6 +931,7 @@ export function renderChordTrack(onChange: () => void): void {
       const onMove = (me: MouseEvent) => {
         if (!sweepActive && Math.hypot(me.clientX - startX, me.clientY - startY) > 10) {
           sweepActive = true;
+          setActiveScoreTrackKey(null);
           setSelectedBarRange(bar, bar, bar);
         }
         if (!sweepActive) return;
@@ -932,12 +948,13 @@ export function renderChordTrack(onChange: () => void): void {
           return;
         }
         const curSel = getSelectedBarRange();
-        const isOnlySelected = Boolean(curSel && curSel.start === bar && curSel.end === bar);
+        const isOnlySelected = Boolean(curSel && curSel.start === bar && curSel.end === bar && !getActiveScoreTrackKey());
         if (isOnlySelected && !chip) {
           clearSelectedBarRange();
           onChange();
           return;
         }
+        setActiveScoreTrackKey(null);
         state.selectedChordBar = bar;
         state.selectedChordId = chip?.dataset.cid ?? getPrimaryChordForBar(bar)?.id;
         if (state.activeBar >= 0) state.activeBar = bar;
@@ -967,6 +984,8 @@ export function renderLaneHeaders(onChange?: () => void): void {
     el.innerHTML = tracks
       .map((t) => {
         const key = getTrackKey(t);
+        const isActiveTarget = getActiveScoreTrackKey() === key;
+        const activeCls = isActiveTarget ? ' is-lane-active' : '';
         const isRhythm = t.role === 'rhythm';
         const isRemovable = key !== 'melody';
         const accent = getTrackColor(t);
@@ -982,7 +1001,7 @@ export function renderLaneHeaders(onChange?: () => void): void {
         if (!isPrimary) {
           const clef = getTrackClef(t);
           return `
-          <div data-lane-row="${key}" class="h-[104px] px-2 py-2 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
+          <div data-lane-row="${key}" class="h-[104px] px-2 py-2 flex flex-col justify-between border-l-[3px]${animCls}${activeCls}" style="border-left-color:${accent}">
             <div class="min-w-0">
               <div class="flex items-center justify-between gap-1">
                 <div class="flex items-center gap-0.5 min-w-0 flex-1">
@@ -1072,7 +1091,7 @@ export function renderLaneHeaders(onChange?: () => void): void {
         }
 
         return `
-        <div data-lane-row="${key}" class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]${animCls}" style="border-left-color:${accent}">
+        <div data-lane-row="${key}" class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]${animCls}${activeCls}" style="border-left-color:${accent}">
           <div class="min-w-0 flex flex-col gap-1">
             ${headerTopHtml}
           </div>
@@ -1092,15 +1111,103 @@ export function renderLaneHeaders(onChange?: () => void): void {
   root.querySelectorAll<HTMLSelectElement>('[data-lane-inst]').forEach((sel) =>
     sel.addEventListener('change', () => {
       const key = sel.dataset.laneInst!;
+      const prevClef = getTrackClef(getPitchedTrackById(key));
       const inst = setTrackInstrument(key, sel.value, true);
       audioEngine.syncChannelStrip(key);
       const t = findTrack(key);
       const custom = t ? getTrackCustomName(t) : '';
-      showToast(`${custom ? `${custom} → ` : ''}${inst.name} (${formatRangeLabel(inst, preferFlats)})`);
+      const clefInfo = CLEF_OPTIONS.find((c) => c.id === inst.clef)?.short ?? inst.clef;
+      const clefSuffix = inst.clef !== prevClef ? ` · ${clefInfo} clef` : '';
+      showToast(`${custom ? `${custom} → ` : ''}${inst.name} (${formatRangeLabel(inst, preferFlats)})${clefSuffix}`);
       if (onChange) onChange(); else renderLaneHeaders();
       auditionTrackSample(key);
     })
   );
+
+  // Clicking a lane header targets it for Ctrl+V paste; right-clicking opens track copy/paste menu
+  root.querySelectorAll<HTMLElement>('[data-lane-row]').forEach((row) => {
+    const key = row.dataset.laneRow!;
+    row.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('button, select, input, .lane-drag-grip, .cs-wrap, .cs-menu')) return;
+      setActiveScoreTrackKey(key);
+      root.querySelectorAll<HTMLElement>('[data-lane-row]').forEach((r) => {
+        r.classList.toggle('is-lane-active', r.dataset.laneRow === key);
+      });
+      renderScoreSVG();
+    });
+    row.addEventListener('contextmenu', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('input')) return;
+      e.preventDefault();
+      closeBarContextMenu();
+      const tr = findTrack(key);
+      if (!tr) return;
+      setActiveScoreTrackKey(key);
+      root.querySelectorAll<HTMLElement>('[data-lane-row]').forEach((r) => {
+        r.classList.toggle('is-lane-active', r.dataset.laneRow === key);
+      });
+      renderScoreSVG();
+      const trackName = getTrackDisplayName(tr, state);
+      const isRhythm = tr.role === 'rhythm';
+      const selBar = getSelectedBarRange();
+      const startBar = selBar ? selBar.start : state.selectedChordBar;
+      const endBar = selBar ? selBar.end : state.selectedChordBar;
+      const rangeLbl = startBar === endBar ? `Bar ${startBar + 1}` : `Bars ${startBar + 1}–${endBar + 1}`;
+      const tbClip = getTrackBarClipboardInfo();
+
+      const menu = document.createElement('div');
+      menu.className = 'bar-ctx-menu';
+      const items: Array<{ id: string; text: string; disabled?: boolean } | 'sep'> = [
+        { id: 'copy-range', text: `Copy ${trackName} ${rangeLbl}` },
+        { id: 'copy-all', text: `Copy All Notes (${tr.notes.length})`, disabled: tr.notes.length === 0 },
+        'sep',
+        {
+          id: 'paste-bars',
+          text: tbClip ? `Paste ${tbClip.sourceTrackName} (${tbClip.barCount}b) at Bar ${startBar + 1}` : 'Paste Measures (empty)',
+          disabled: !tbClip || tbClip.isRhythm !== isRhythm,
+        },
+        {
+          id: 'paste-notes',
+          text: hasNoteClipboard() ? `Paste ${getNoteClipboardCount()} Note(s) at Bar ${startBar + 1}` : 'Paste Notes (empty)',
+          disabled: !hasNoteClipboard(),
+        },
+      ];
+      menu.innerHTML = `<div class="bar-ctx-title">${escHtml(trackName)}</div>` + items.map((it) => {
+        if (it === 'sep') return `<div class="bar-ctx-sep"></div>`;
+        return `<button type="button" data-lane-act="${it.id}" ${it.disabled ? 'disabled' : ''} class="bar-ctx-item"><span>${escHtml(it.text)}</span></button>`;
+      }).join('');
+      document.body.appendChild(menu);
+      menu.style.left = `${Math.min(window.innerWidth - (menu.offsetWidth || 230) - 8, Math.max(8, e.clientX))}px`;
+      menu.style.top = `${Math.min(window.innerHeight - (menu.offsetHeight || 190) - 8, Math.max(8, e.clientY))}px`;
+      activeBarMenu = menu;
+      menu.querySelectorAll<HTMLButtonElement>('[data-lane-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.laneAct!;
+          closeBarContextMenu();
+          if (act === 'copy-range') {
+            const n = copyTrackBarRange(key, startBar, endBar);
+            showToast(`Copied ${trackName} ${rangeLbl} (${n} note${n === 1 ? '' : 's'}) — paste onto any instrument.`);
+          } else if (act === 'copy-all') {
+            const n = copyNotes(new Set(tr.notes.map((n2) => n2.id)));
+            showToast(`Copied ${n} note${n === 1 ? '' : 's'} from ${trackName} — click any instrument and press Ctrl+V.`);
+          } else if (act === 'paste-bars') {
+            const res = pasteTrackBarRange(key, startBar);
+            if (res.blockedReason) { showToast(res.blockedReason, true); return; }
+            if (onChange) onChange();
+            showToast(`Pasted ${res.pastedNotes} note${res.pastedNotes === 1 ? '' : 's'} into ${trackName} from Bar ${startBar + 1}.`);
+          } else if (act === 'paste-notes') {
+            const created = pasteNotes(getBarStartTick(startBar, state), key, state, { scoreMode: true });
+            if (!created.length) { showToast(`Could not paste those notes into ${trackName}.`, true); return; }
+            setSelectionSource('score');
+            setSelection(created);
+            if (onChange) onChange();
+            showToast(`Pasted ${created.length} note${created.length === 1 ? '' : 's'} into ${trackName} from Bar ${startBar + 1}.`);
+          }
+        });
+      });
+    });
+  });
   root.querySelectorAll<HTMLSelectElement>('[data-lane-clef]').forEach((sel) =>
     sel.addEventListener('change', () => { setTrackClef(sel.dataset.laneClef!, sel.value as ClefType); if (onChange) onChange(); })
   );

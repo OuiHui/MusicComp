@@ -13,14 +13,17 @@ import {
   getBeamGroupTicks,
   getTimeSigBeatTicks,
 } from '../core/meter';
-import { getSelectedBarRange, isNoteSelected } from '../core/selection';
+import { getActiveScoreTrackKey, getSelectedBarRange, isNoteSelected } from '../core/selection';
 import {
   getAllTracks,
+  getLastClipboardKind,
   getTotalBars,
+  getTrackBarClipboardInfo,
   getTrackClef,
   getTrackDisplayName,
   getTrackInstrument,
   getTrackKey,
+  hasNoteClipboard,
   splitDurationIntoRestTicks,
   state,
 } from '../core/state';
@@ -110,9 +113,62 @@ export interface RenderedNotePos {
   x: number;
   y: number;
   sysIdx: number;
+  isRest?: boolean;
+  yMin?: number;
+  yMax?: number;
 }
 
 export let renderedNotes: RenderedNotePos[] = [];
+
+/**
+ * Finds the best matching note or rest near an SVG coordinate (handles noteheads,
+ * stems, and full vertical height of rest glyphs so clicking directly always selects).
+ */
+export function findNoteAtSvgPoint(
+  notes: RenderedNotePos[],
+  sysIdx: number,
+  sx: number,
+  sy: number,
+  generous = false
+): string | null {
+  let bestId: string | null = null;
+  let bestScore = Infinity;
+  const headHalfW = generous ? 13 : 7.5;
+  const headHalfH = generous ? 12 : 4.2;
+  const stemHalfW = 7;
+  const restHalfW = generous ? 13 : 11;
+
+  for (const rn of notes) {
+    if (rn.sysIdx !== sysIdx) continue;
+    const dx = Math.abs(sx - rn.x);
+    const dy = Math.abs(sy - rn.y);
+
+    if (rn.isRest) {
+      const yMin = rn.yMin ?? rn.y - 16;
+      const yMax = rn.yMax ?? rn.y + 16;
+      if (dx <= restHalfW && sy >= yMin - 3 && sy <= yMax + 3) {
+        const score = Math.hypot(dx, dy * 0.4);
+        if (score < bestScore) { bestScore = score; bestId = rn.id; }
+      }
+      continue;
+    }
+
+    // Tight notehead hit box in Draw mode (generous=false) leaves adjacent 3rds (9px away)
+    // free for click-to-stack chord entry.
+    if (generous ? Math.hypot(dx, dy) <= headHalfW : (dx <= headHalfW && dy <= headHalfH)) {
+      const dist = Math.hypot(dx, dy);
+      if (dist < bestScore) { bestScore = dist; bestId = rn.id; }
+      continue;
+    }
+
+    // Stem hit matching only in Select mode (generous=true) so Draw mode can stack tones above/below
+    if (generous && rn.yMin !== undefined && rn.yMax !== undefined && dx <= stemHalfW && sy >= rn.yMin - 2 && sy <= rn.yMax + 2) {
+      const score = dx + 6;
+      if (score < bestScore) { bestScore = score; bestId = rn.id; }
+    }
+  }
+  return bestId;
+}
 
 // Lightweight state-diff tracker so we only animate genuine add/remove changes
 let lastKnownContainerW = 1080;
@@ -524,8 +580,8 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
         group.forEach((n) => {
           if (n.isRest) {
             parts.push(drawRestGlyph(baseX, staffTop, n.durationTicks, baseColor));
-            renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18, sysIdx });
-            parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${baseX}" cy="${staffTop + 18}" r="8" fill="transparent" />`);
+            renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18, sysIdx, isRest: true, yMin: staffTop + 2, yMax: staffTop + 34 });
+            parts.push(`<rect class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" x="${baseX - 11}" y="${staffTop + 2}" width="22" height="32" fill="transparent" pointer-events="all" />`);
             return;
           }
           const spelled = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
@@ -550,7 +606,7 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
           const rot = cls.type === 'whole' ? '' : ` transform="rotate(-18 ${x} ${y})"`;
           parts.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"${rot} fill="${hollow ? '#111316' : baseColor}" stroke="${baseColor}" stroke-width="${hollow ? '1.3' : '1.2'}" pointer-events="none" />`);
           if (cls.dotted) parts.push(`<circle cx="${x + 10.6}" cy="${y - 1}" r="1.6" fill="${baseColor}" pointer-events="none"/>`);
-          parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8" fill="transparent" />`);
+          parts.push(`<ellipse class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" rx="7.5" ry="4.2" fill="transparent" pointer-events="all" />`);
           prevStep = spelled.diatonicStep;
           prevShifted = shifted;
         });
@@ -708,14 +764,15 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
         const ink = isNoteSelected(n.id) ? '#5A9BD4' : '#B8B3A8';
         if (isNoteSelected(n.id)) parts.push(drawSelectionRing(baseX, staffTop + 18));
         parts.push(drawRestGlyph(baseX, staffTop, n.durationTicks, ink));
-        renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18, sysIdx });
-        parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${baseX}" cy="${staffTop + 18}" r="8.5" fill="transparent" />`);
+        renderedNotes.push({ id: n.id, trackKey: key, x: baseX, y: staffTop + 18, sysIdx, isRest: true, yMin: staffTop + 2, yMax: staffTop + 34 });
+        parts.push(`<rect class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" x="${baseX - 11}" y="${staffTop + 2}" width="22" height="32" fill="transparent" pointer-events="all" />`);
         return;
       }
 
       const sp = spellMidiForKey(n.pitchMidi + transOff, barKey, { explicitAccidental: n.accidental, preferredSpelling: n.preferredSpelling, barAlterations: barAlts });
       const y = staffTop + 36 - (sp.diatonicStep - ref) * STEP_PX;
-      renderedNotes.push({ id: n.id, trackKey: key, x, y, sysIdx });
+      const rnPos: RenderedNotePos = { id: n.id, trackKey: key, x, y, sysIdx, isRest: false };
+      renderedNotes.push(rnPos);
       parts.push(drawLedgerLines(x, y, staffTop, staffTop + 36));
 
       const melClass = key === 'melody' && state.mentorOverlay
@@ -750,6 +807,12 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
       const shared = chordSharedStem.get(n.id);
       const up = shared ? shared.stemUp : (beamedStemDir.get(n.id) ?? resolveStemUp([y], midY, n.voice, hasTwoVoices));
       noteCoords.set(n.id, { x, y, stemUp: up });
+      if (cls.type !== 'whole') {
+        const sTop = shared ? Math.min(shared.sy1, shared.sy2) : Math.min(y, up ? y - 21 : y + 21);
+        const sBot = shared ? Math.max(shared.sy1, shared.sy2) : Math.max(y, up ? y - 21 : y + 21);
+        rnPos.yMin = sTop;
+        rnPos.yMax = sBot;
+      }
 
       if (shared) {
         if (shared.drawStem) {
@@ -786,7 +849,7 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
         }
       }
       if (n.lyric && (!shared || shared.labelAnchorId === n.id)) parts.push(`<text x="${baseX}" y="${staffTop + 56}" text-anchor="middle" font-family="Newsreader, Georgia, serif" font-size="9.5" fill="#E8E4DA" pointer-events="none">${n.lyric}</text>`);
-      parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" r="8.5" fill="transparent" />`);
+      parts.push(`<ellipse class="svg-note-hit" data-note-id="${n.id}" data-track-key="${key}" cx="${x}" cy="${y}" rx="7.5" ry="4.2" fill="transparent" pointer-events="all" />`);
     });
   });
 
@@ -904,7 +967,7 @@ function drawRhythmStaffNotes(track: Track, staffTop: number, sys: ScoreSystem):
       ? `<path d="M${x - 3} ${y - 3} L${x + 3} ${y + 3} M${x + 3} ${y - 3} L${x - 3} ${y + 3}" stroke="${ink}" stroke-width="1.3" pointer-events="none" />`
       : `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="2.8" fill="${ink}" pointer-events="none" />`);
     parts.push(`<line x1="${x + 3.4}" y1="${y}" x2="${x + 3.4}" y2="${y - 13}" stroke="${ink}" stroke-width="1" pointer-events="none" />`);
-    parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="rhythm" cx="${x}" cy="${y}" r="7.5" fill="transparent" />`);
+    parts.push(`<circle class="svg-note-hit" data-note-id="${n.id}" data-track-key="rhythm" cx="${x}" cy="${y}" r="9.5" fill="transparent" pointer-events="all" />`);
   });
   return parts.join('');
 }
@@ -914,264 +977,301 @@ function renderSystemSvgMarkup(sys: ScoreSystem, tracks: Track[], totalBars: num
   const p: string[] = [];
 
   const selRange = getSelectedBarRange();
-  if (selRange) {
-    const sStart = Math.max(sys.startBar, Math.min(totalBars - 1, selRange.start));
-    const sEnd = Math.min(sys.endBar, Math.min(totalBars - 1, selRange.end));
-    if (sStart <= sEnd) {
-      const sb = bars.find((x) => x.bar === sStart);
-      const eb = bars.find((x) => x.bar === sEnd);
-      if (sb && eb) {
-        const sx = sb.x;
-        const sw = eb.x + eb.w - sb.x;
-        p.push(`<rect x="${sx}" y="2" width="${sw}" height="${viewH - 4}" fill="rgba(90,155,212,0.09)" pointer-events="none" />`);
-        if (selRange.start >= sys.startBar) p.push(`<line x1="${sx}" y1="2" x2="${sx}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
-        if (selRange.end <= sys.endBar) p.push(`<line x1="${sx + sw}" y1="2" x2="${sx + sw}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+    const activeTrackKey = getActiveScoreTrackKey();
+    const activeTrackIdx = activeTrackKey ? tracks.findIndex((tr) => getTrackKey(tr) === activeTrackKey) : -1;
+
+    // Draw full-column bar selection ONLY when no single track line is focused;
+    // when a specific track line is focused, draw only that track's measure box below.
+    if (selRange && activeTrackIdx < 0) {
+      const sStart = Math.max(sys.startBar, Math.min(totalBars - 1, selRange.start));
+      const sEnd = Math.min(sys.endBar, Math.min(totalBars - 1, selRange.end));
+      if (sStart <= sEnd) {
+        const sb = bars.find((x) => x.bar === sStart);
+        const eb = bars.find((x) => x.bar === sEnd);
+        if (sb && eb) {
+          const sx = sb.x;
+          const sw = eb.x + eb.w - sb.x;
+          p.push(`<rect x="${sx}" y="2" width="${sw}" height="${viewH - 4}" fill="rgba(90,155,212,0.09)" pointer-events="none" />`);
+          if (selRange.start >= sys.startBar) p.push(`<line x1="${sx}" y1="2" x2="${sx}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+          if (selRange.end <= sys.endBar) p.push(`<line x1="${sx + sw}" y1="2" x2="${sx + sw}" y2="${viewH - 2}" stroke="#5A9BD4" stroke-width="1.6" stroke-opacity="0.7" pointer-events="none" />`);
+        }
       }
-    }
-  } else {
-    const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
-    const hlBg = bars.find((x) => x.bar === hlBar);
-    if (hlBg) p.push(`<rect x="${hlBg.x}" y="8" width="${hlBg.w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" pointer-events="none" />`);
-  }
-
-  // Highlight pulse for newly added bars
-  if (newlyAddedBarStart >= 0) {
-    bars.forEach((bg) => {
-      if (bg.bar >= newlyAddedBarStart) {
-        p.push(`<rect class="anim-bar-svg-flash" x="${bg.x}" y="2" width="${bg.w}" height="${viewH - 4}" fill="rgba(79,168,139,0.22)" pointer-events="none" />`);
-      }
-    });
-  }
-
-  p.push(`<rect class="svg-hover-lane" x="${SCORE_LEFT}" y="12" width="${scoreW}" height="90" fill="#FFFFFF" opacity="0" pointer-events="none" />`);
-
-  bars.forEach((bg) => {
-    const b = bg.bar;
-    const beatTicks = getTimeSigBeatTicks(getBarTimeSig(b, state));
-    const metrics = getBarChangeHeaderMetrics(b, state);
-    p.push(`<text x="${bg.x + 5}" y="15" font-family="IBM Plex Mono, monospace" font-size="8.6" fill="#8C8880">${b + 1}</text>`);
-    if (b === 0 || state.tempoChanges?.[b]) {
-      const tc = state.tempoChanges?.[b];
-      const lbl = tc?.ramp === 'rit' ? 'rit.' : tc?.ramp === 'accel' ? 'accel.' : (tc?.label ?? '');
-      p.push(`<text x="${bg.x + 22}" y="15" font-family="Newsreader, Georgia, serif" font-size="9.5" font-style="italic" font-weight="600" fill="#E8E4DA">♩=${getBarTempo(b, state)}${lbl ? ' ' + lbl : ''}</text>`);
+    } else if (!selRange) {
+      const hlBar = state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar);
+      const hlBg = bars.find((x) => x.bar === hlBar);
+      if (hlBg) p.push(`<rect x="${hlBg.x}" y="8" width="${hlBg.w}" height="${viewH - 16}" fill="#23262C" opacity="0.58" pointer-events="none" />`);
     }
 
-    let badgeX = bg.x + (b === 0 || state.tempoChanges?.[b] ? 64 : 20);
-    if (metrics.hasKeyChange && b > 0) {
-      const kLbl = formatKeyShort(metrics.currKey);
-      const kw = Math.max(30, kLbl.length * 5.6 + 10);
-      p.push(`<rect x="${badgeX}" y="5" width="${kw}" height="13" rx="2.5" fill="rgba(240,169,67,0.22)" stroke="#F0A943" stroke-width="0.9" pointer-events="none"/>`);
-      p.push(`<text x="${badgeX + kw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#FFD17A" pointer-events="none">${kLbl}</text>`);
-      badgeX += kw + 3;
-    }
-    if (metrics.hasTimeChange && b > 0) {
-      const tLbl = formatTimeSig(getBarTimeSig(b, state));
-      const tw = Math.max(24, tLbl.length * 5.8 + 8);
-      p.push(`<rect x="${badgeX}" y="5" width="${tw}" height="13" rx="2.5" fill="rgba(90,155,212,0.22)" stroke="#5A9BD4" stroke-width="0.9" pointer-events="none"/>`);
-      p.push(`<text x="${badgeX + tw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#9ED1FF" pointer-events="none">${tLbl}</text>`);
+    // Highlight pulse for newly added bars
+    if (newlyAddedBarStart >= 0) {
+      bars.forEach((bg) => {
+        if (bg.bar >= newlyAddedBarStart) {
+          p.push(`<rect class="anim-bar-svg-flash" x="${bg.x}" y="2" width="${bg.w}" height="${viewH - 4}" fill="rgba(79,168,139,0.22)" pointer-events="none" />`);
+        }
+      });
     }
 
-    const volta = state.voltas?.[b];
-    if (volta) {
-      p.push(`<path d="M${bg.x + 2} 28 L${bg.x + 2} 20 L${bg.x + bg.w - 2} 20" fill="none" stroke="#E5A23A" stroke-width="1.3"/>`);
-      p.push(`<text x="${bg.x + 6}" y="29" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="700" fill="#E5A23A">${volta}.</text>`);
-    }
-    const nav = state.navMarkers?.[b];
-    if (nav) {
-      const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
-      p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
-    }
-    for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
-      const bx = xForTickInBar(bg.startTick + bt, bg);
-      p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
-    }
-  });
+    p.push(`<rect class="svg-hover-lane" x="${SCORE_LEFT}" y="12" width="${scoreW}" height="90" fill="#FFFFFF" opacity="0" pointer-events="none" />`);
 
-  (state.textMarks ?? [])
-    .filter((tm) => tm.bar >= sys.startBar && tm.bar <= sys.endBar)
-    .forEach((tm) => {
-      const bg = bars.find((x) => x.bar === tm.bar);
-      if (!bg) return;
-      const tx = bg.x + 12 + ((tm.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
-      if (tm.kind === 'rehearsal') {
-        p.push(`<rect x="${tx - 5}" y="18" width="${Math.max(16, tm.text.length * 7 + 8)}" height="14" rx="2" fill="none" stroke="#5A9BD4" stroke-width="1.3"/><text x="${tx + 2}" y="28.5" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700" fill="#7CC4FA">${tm.text}</text>`);
-      } else {
-        p.push(`<text x="${tx}" y="29" font-family="Newsreader, Georgia, serif" font-style="italic" font-size="10" fill="#D8D4CA">${tm.text}</text>`);
-      }
-    });
-
-  // Render each track inside its own group so add/remove animations target cleanly
-  const sysStartTs = getBarTimeSig(sys.startBar, state);
-  const sysStartKey = getBarKeyMode(sys.startBar, state);
-  const repStarts = new Set(state.repeatStarts ?? []);
-
-  tracks.forEach((t, idx) => {
-    const tKey = getTrackKey(t);
-    const isAdded = newlyAddedTrackKeys.has(tKey);
-    const top = staffTopForIndex(idx);
-    const bot = top + 36;
-    const clef = getTrackClef(t);
-
-    p.push(`<g class="score-staff-group${isAdded ? ' anim-staff-enter' : ''}" data-staff-key="${tKey}">`);
-
-    // Staff lines + clef + courtesy key & time signature at start of every wrapped line
-    for (let i = 0; i < 5; i++) {
-      p.push(`<line x1="8" y1="${top + i * LINE_GAP}" x2="${SCORE_LEFT + scoreW}" y2="${top + i * LINE_GAP}" stroke="#3F444E" stroke-width="0.85" />`);
-    }
-    p.push(drawClef(clef, 10, top));
-    if (clef !== 'perc') p.push(drawKeySignature(sysStartKey, clef === 'bass' ? 38 : 34, top, clef));
-    p.push(drawTimeSignature(74, top, sysStartTs.numerator, sysStartTs.denominator));
-
-    // Barlines & mid-system signature changes
-    bars.forEach((bg, localIdx) => {
-      const b = bg.bar;
-      const bl = state.barlines?.[b];
-      const hasRepStart = repStarts.has(b) || bl === 'repeat-start';
-      const metrics = getBarChangeHeaderMetrics(b, state);
-      const curTs = getBarTimeSig(b, state);
-      const nextMetrics = b < totalBars - 1 ? getBarChangeHeaderMetrics(b + 1, state) : null;
-
-      if (localIdx === 0) {
-        p.push(`<line x1="${bg.x}" y1="${top}" x2="${bg.x}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
-      }
-      if (hasRepStart) {
-        p.push(`<line x1="${bg.x + 1}" y1="${top}" x2="${bg.x + 1}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.6"/><line x1="${bg.x + 5}" y1="${top}" x2="${bg.x + 5}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><circle cx="${bg.x + 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${bg.x + 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
-      }
-      if (b > sys.startBar && metrics.hasKeyChange && clef !== 'perc') {
-        p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bg.x + metrics.keyOffsetX, top, clef, '#F0A943'));
-      }
-      if (b > sys.startBar && metrics.hasTimeChange) {
-        p.push(drawTimeSignature(bg.x + metrics.timeOffsetX, top, curTs.numerator, curTs.denominator, true));
+        // Highlight the active (track, measure) cell so users always know which single line & bar copy/paste affects
+        if (activeTrackIdx >= 0) {
+          const targetBarStart = selRange ? Math.max(sys.startBar, selRange.start) : (state.activeBar >= 0 ? Math.min(totalBars - 1, state.activeBar) : Math.min(totalBars - 1, state.selectedChordBar));
+          const targetBarEnd = selRange ? Math.min(sys.endBar, selRange.end) : targetBarStart;
+          if (targetBarStart <= targetBarEnd) {
+            const sb = bars.find((x) => x.bar === targetBarStart);
+            const eb = bars.find((x) => x.bar === targetBarEnd);
+            if (sb && eb) {
+              const top = staffTopForIndex(activeTrackIdx) - 18;
+              const cellH = 74;
+              const sx = sb.x + 1;
+              const sw = eb.x + eb.w - sb.x - 2;
+              const tbClip = getTrackBarClipboardInfo();
+              const lastKind = getLastClipboardKind();
+              const hasPaste = (lastKind === 'track-bars' && Boolean(tbClip)) || hasNoteClipboard();
+              const strokeCol = hasPaste ? '#4FA88B' : '#5A9BD4';
+              const fillCol = hasPaste ? 'rgba(79,168,139,0.12)' : 'rgba(90,155,212,0.11)';
+              p.push(`<rect x="${sx}" y="${top}" width="${sw}" height="${cellH}" rx="3" fill="${fillCol}" stroke="${strokeCol}" stroke-width="1.6" stroke-opacity="0.88" pointer-events="none" />`);
+              if (hasPaste) {
+                const pillTxt = lastKind === 'track-bars' && tbClip ? `Ctrl+V · ${tbClip.barCount}b` : 'Ctrl+V';
+                const pw = Math.max(38, pillTxt.length * 4.8 + 10);
+                const px = sx + sw - pw - 4;
+                const py = top + 3;
+                if (sw > pw + 12) {
+                  p.push(`<rect x="${px}" y="${py}" width="${pw}" height="12" rx="2.5" fill="#101816" stroke="#4FA88B" stroke-width="0.85" pointer-events="none" />`);
+                  p.push(`<text x="${px + pw / 2}" y="${py + 8.6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.2" font-weight="700" fill="#9FE4CB" pointer-events="none">${pillTxt}</text>`);
+                }
+              }
+            }
+          }
       }
 
-      const rx = bg.x + bg.w;
-      const autoDouble = !bl && b < totalBars - 1 && Boolean(nextMetrics && (nextMetrics.hasKeyChange || nextMetrics.hasTimeChange));
-      if (bl === 'double' || autoDouble) {
-        const lineInk = bl === 'double' ? '#E8E4DA' : (nextMetrics?.hasKeyChange ? '#F0A943' : '#7CC4FA');
-        p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/>`);
-      } else if (bl === 'final' || (b === totalBars - 1 && !bl)) {
-        p.push(`<line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
-      } else if (bl === 'repeat-end' || bl === 'repeat-both') {
-        p.push(`<circle cx="${rx - 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx - 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/><line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
-        if (bl === 'repeat-both') p.push(`<circle cx="${rx + 5}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx + 5}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
-      } else {
-        p.push(`<line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
+      bars.forEach((bg) => {
+        const b = bg.bar;
+        const beatTicks = getTimeSigBeatTicks(getBarTimeSig(b, state));
+        const metrics = getBarChangeHeaderMetrics(b, state);
+        p.push(`<text x="${bg.x + 5}" y="15" font-family="IBM Plex Mono, monospace" font-size="8.6" fill="#8C8880">${b + 1}</text>`);
+        if (b === 0 || state.tempoChanges?.[b]) {
+          const tc = state.tempoChanges?.[b];
+          const lbl = tc?.ramp === 'rit' ? 'rit.' : tc?.ramp === 'accel' ? 'accel.' : (tc?.label ?? '');
+          p.push(`<text x="${bg.x + 22}" y="15" font-family="Newsreader, Georgia, serif" font-size="9.5" font-style="italic" font-weight="600" fill="#E8E4DA">♩=${getBarTempo(b, state)}${lbl ? ' ' + lbl : ''}</text>`);
+        }
+
+        let badgeX = bg.x + (b === 0 || state.tempoChanges?.[b] ? 64 : 20);
+        if (metrics.hasKeyChange && b > 0) {
+          const kLbl = formatKeyShort(metrics.currKey);
+          const kw = Math.max(30, kLbl.length * 5.6 + 10);
+          p.push(`<rect x="${badgeX}" y="5" width="${kw}" height="13" rx="2.5" fill="rgba(240,169,67,0.22)" stroke="#F0A943" stroke-width="0.9" pointer-events="none"/>`);
+          p.push(`<text x="${badgeX + kw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#FFD17A" pointer-events="none">${kLbl}</text>`);
+          badgeX += kw + 3;
+        }
+        if (metrics.hasTimeChange && b > 0) {
+          const tLbl = formatTimeSig(getBarTimeSig(b, state));
+          const tw = Math.max(24, tLbl.length * 5.8 + 8);
+          p.push(`<rect x="${badgeX}" y="5" width="${tw}" height="13" rx="2.5" fill="rgba(90,155,212,0.22)" stroke="#5A9BD4" stroke-width="0.9" pointer-events="none"/>`);
+          p.push(`<text x="${badgeX + tw / 2}" y="14.2" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="700" fill="#9ED1FF" pointer-events="none">${tLbl}</text>`);
+        }
+
+        const volta = state.voltas?.[b];
+        if (volta) {
+          p.push(`<path d="M${bg.x + 2} 28 L${bg.x + 2} 20 L${bg.x + bg.w - 2} 20" fill="none" stroke="#E5A23A" stroke-width="1.3"/>`);
+          p.push(`<text x="${bg.x + 6}" y="29" font-family="IBM Plex Mono, monospace" font-size="8.5" font-weight="700" fill="#E5A23A">${volta}.</text>`);
+        }
+        const nav = state.navMarkers?.[b];
+        if (nav) {
+          const navText = nav === 'segno' ? '𝄋' : nav === 'coda' ? '𝄌' : nav === 'fine' ? 'Fine' : nav === 'dc-al-fine' ? 'D.C. al Fine' : 'D.S. al Coda';
+          p.push(`<text x="${bg.x + bg.w - 6}" y="28" text-anchor="end" font-family="Newsreader, Georgia, serif" font-style="italic" font-weight="600" font-size="10.5" fill="#F0A943">${navText}</text>`);
+        }
+        for (let bt = beatTicks; bt < bg.durTicks; bt += beatTicks) {
+          const bx = xForTickInBar(bg.startTick + bt, bg);
+          p.push(`<line x1="${bx}" y1="24" x2="${bx}" y2="${viewH - 12}" stroke="#282B31" stroke-width="0.7" stroke-dasharray="2 3" />`);
+        }
+      });
+
+      (state.textMarks ?? [])
+        .filter((tm) => tm.bar >= sys.startBar && tm.bar <= sys.endBar)
+        .forEach((tm) => {
+          const bg = bars.find((x) => x.bar === tm.bar);
+          if (!bg) return;
+          const tx = bg.x + 12 + ((tm.beat * PPQ) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - 20);
+          if (tm.kind === 'rehearsal') {
+            p.push(`<rect x="${tx - 5}" y="18" width="${Math.max(16, tm.text.length * 7 + 8)}" height="14" rx="2" fill="none" stroke="#5A9BD4" stroke-width="1.3"/><text x="${tx + 2}" y="28.5" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700" fill="#7CC4FA">${tm.text}</text>`);
+          } else {
+            p.push(`<text x="${tx}" y="29" font-family="Newsreader, Georgia, serif" font-style="italic" font-size="10" fill="#D8D4CA">${tm.text}</text>`);
+          }
+        });
+
+      // Render each track inside its own group so add/remove animations target cleanly
+      const sysStartTs = getBarTimeSig(sys.startBar, state);
+      const sysStartKey = getBarKeyMode(sys.startBar, state);
+      const repStarts = new Set(state.repeatStarts ?? []);
+
+      tracks.forEach((t, idx) => {
+        const tKey = getTrackKey(t);
+        const isAdded = newlyAddedTrackKeys.has(tKey);
+        const top = staffTopForIndex(idx);
+        const bot = top + 36;
+        const clef = getTrackClef(t);
+
+        p.push(`<g class="score-staff-group${isAdded ? ' anim-staff-enter' : ''}" data-staff-key="${tKey}">`);
+
+        // Staff lines + clef + courtesy key & time signature at start of every wrapped line
+        for (let i = 0; i < 5; i++) {
+          p.push(`<line x1="8" y1="${top + i * LINE_GAP}" x2="${SCORE_LEFT + scoreW}" y2="${top + i * LINE_GAP}" stroke="#3F444E" stroke-width="0.85" />`);
+        }
+        p.push(drawClef(clef, 10, top));
+        if (clef !== 'perc') p.push(drawKeySignature(sysStartKey, clef === 'bass' ? 38 : 34, top, clef));
+        p.push(drawTimeSignature(74, top, sysStartTs.numerator, sysStartTs.denominator));
+
+        // Barlines & mid-system signature changes
+        bars.forEach((bg, localIdx) => {
+          const b = bg.bar;
+          const bl = state.barlines?.[b];
+          const hasRepStart = repStarts.has(b) || bl === 'repeat-start';
+          const metrics = getBarChangeHeaderMetrics(b, state);
+          const curTs = getBarTimeSig(b, state);
+          const nextMetrics = b < totalBars - 1 ? getBarChangeHeaderMetrics(b + 1, state) : null;
+
+          if (localIdx === 0) {
+            p.push(`<line x1="${bg.x}" y1="${top}" x2="${bg.x}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
+          }
+          if (hasRepStart) {
+            p.push(`<line x1="${bg.x + 1}" y1="${top}" x2="${bg.x + 1}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.6"/><line x1="${bg.x + 5}" y1="${top}" x2="${bg.x + 5}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><circle cx="${bg.x + 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${bg.x + 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
+          }
+          if (b > sys.startBar && metrics.hasKeyChange && clef !== 'perc') {
+            p.push(drawKeySignatureChange(metrics.prevKey, metrics.currKey, bg.x + metrics.keyOffsetX, top, clef, '#F0A943'));
+          }
+          if (b > sys.startBar && metrics.hasTimeChange) {
+            p.push(drawTimeSignature(bg.x + metrics.timeOffsetX, top, curTs.numerator, curTs.denominator, true));
+          }
+
+          const rx = bg.x + bg.w;
+          const autoDouble = !bl && b < totalBars - 1 && Boolean(nextMetrics && (nextMetrics.hasKeyChange || nextMetrics.hasTimeChange));
+          if (bl === 'double' || autoDouble) {
+            const lineInk = bl === 'double' ? '#E8E4DA' : (nextMetrics?.hasKeyChange ? '#F0A943' : '#7CC4FA');
+            p.push(`<line x1="${rx - 3}" y1="${top}" x2="${rx - 3}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="${lineInk}" stroke-width="1"/>`);
+          } else if (bl === 'final' || (b === totalBars - 1 && !bl)) {
+            p.push(`<line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
+          } else if (bl === 'repeat-end' || bl === 'repeat-both') {
+            p.push(`<circle cx="${rx - 9}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx - 9}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/><line x1="${rx - 4}" y1="${top}" x2="${rx - 4}" y2="${bot}" stroke="#E8E4DA" stroke-width="1"/><line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#E8E4DA" stroke-width="2.8"/>`);
+            if (bl === 'repeat-both') p.push(`<circle cx="${rx + 5}" cy="${top + 13.5}" r="1.6" fill="#E8E4DA"/><circle cx="${rx + 5}" cy="${top + 22.5}" r="1.6" fill="#E8E4DA"/>`);
+          } else {
+            p.push(`<line x1="${rx}" y1="${top}" x2="${rx}" y2="${bot}" stroke="#7A7F89" stroke-width="1"/>`);
+          }
+        });
+
+        p.push(t.role === 'rhythm' ? drawRhythmStaffNotes(t, top, sys) : drawPitchedStaffNotes(t, top, sys));
+        p.push(`</g>`);
+      });
+
+      // Subtle vertical dashed line for mid-system changes
+      bars.forEach((bg) => {
+        if (bg.bar <= sys.startBar) return;
+        const metrics = getBarChangeHeaderMetrics(bg.bar, state);
+        if (metrics.hasKeyChange || metrics.hasTimeChange) {
+          const accentColor = metrics.hasKeyChange ? '#F0A943' : '#5A9BD4';
+          p.push(`<line x1="${bg.x}" y1="18" x2="${bg.x}" y2="${viewH - 10}" stroke="${accentColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.42" pointer-events="none"/>`);
+        }
+      });
+
+      p.push(`<rect class="svg-marquee" x="0" y="0" width="0" height="0" fill="rgba(90,155,212,0.18)" stroke="#5A9BD4" stroke-width="1.2" opacity="0" pointer-events="none" />`);
+      p.push(`<g class="svg-hover-ghost" opacity="0" pointer-events="none"><ellipse class="svg-ghost-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" opacity="0.58" /><line class="svg-ghost-line" x1="0" y1="8" x2="0" y2="${viewH - 8}" stroke="#5A9BD4" stroke-width="0.65" stroke-dasharray="2 2" opacity="0.4" /></g>`);
+      p.push(`<g class="svg-insert-caret" opacity="0" pointer-events="none"><line class="svg-insert-line" x1="0" y1="0" x2="0" y2="56" stroke="#4FA88B" stroke-width="1.8" stroke-dasharray="3 2" /><polygon class="svg-insert-top" points="0,0 -3.5,-5 3.5,-5" fill="#4FA88B" /><polygon class="svg-insert-bot" points="0,56 -3.5,61 3.5,61" fill="#4FA88B" /><ellipse class="svg-insert-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" fill-opacity="0.72" stroke="#111316" stroke-width="0.9" /><rect class="svg-insert-pill-bg" x="0" y="0" width="20" height="12" rx="3" fill="#0F141A" stroke="#4FA88B" stroke-width="0.9" /><text class="svg-insert-pill-txt" x="0" y="0" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" font-weight="700" fill="#9FE4CB">+N</text></g>`);
+      p.push(`<line id="svg-playhead-${sysIdx}" class="svg-playhead" x1="${SCORE_LEFT}" y1="6" x2="${SCORE_LEFT}" y2="${viewH - 6}" stroke="#E05A3A" stroke-width="1.8" opacity="0" pointer-events="none" />`);
+      return p.join('');
+    }
+
+    export function computeAnimationDiff(): void {
+      const tracks = getAllTracks(state);
+      const trackKeys = tracks.map((t) => getTrackKey(t));
+      const systems = getScoreSystems();
+      const totalBars = getTotalBars(state);
+
+      if (prevTrackKeysForAnim !== null) {
+        trackKeys.forEach((k) => {
+          if (!prevTrackKeysForAnim!.includes(k)) newlyAddedTrackKeys.add(k);
+        });
       }
-    });
+      newlyAddedBarStart = prevBarCountForAnim !== null && totalBars > prevBarCountForAnim ? prevBarCountForAnim : -1;
+      newlyAddedSysStart = prevSysCountForAnim !== null && systems.length > prevSysCountForAnim ? prevSysCountForAnim : -1;
 
-    p.push(t.role === 'rhythm' ? drawRhythmStaffNotes(t, top, sys) : drawPitchedStaffNotes(t, top, sys));
-    p.push(`</g>`);
-  });
+      prevTrackKeysForAnim = trackKeys;
+      prevBarCountForAnim = totalBars;
+      prevSysCountForAnim = systems.length;
 
-  // Subtle vertical dashed line for mid-system changes
-  bars.forEach((bg) => {
-    if (bg.bar <= sys.startBar) return;
-    const metrics = getBarChangeHeaderMetrics(bg.bar, state);
-    if (metrics.hasKeyChange || metrics.hasTimeChange) {
-      const accentColor = metrics.hasKeyChange ? '#F0A943' : '#5A9BD4';
-      p.push(`<line x1="${bg.x}" y1="18" x2="${bg.x}" y2="${viewH - 10}" stroke="${accentColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.42" pointer-events="none"/>`);
-    }
-  });
-
-  p.push(`<rect class="svg-marquee" x="0" y="0" width="0" height="0" fill="rgba(90,155,212,0.18)" stroke="#5A9BD4" stroke-width="1.2" opacity="0" pointer-events="none" />`);
-  p.push(`<g class="svg-hover-ghost" opacity="0" pointer-events="none"><ellipse class="svg-ghost-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" opacity="0.58" /><line class="svg-ghost-line" x1="0" y1="8" x2="0" y2="${viewH - 8}" stroke="#5A9BD4" stroke-width="0.65" stroke-dasharray="2 2" opacity="0.4" /></g>`);
-  p.push(`<g class="svg-insert-caret" opacity="0" pointer-events="none"><line class="svg-insert-line" x1="0" y1="0" x2="0" y2="56" stroke="#4FA88B" stroke-width="1.8" stroke-dasharray="3 2" /><polygon class="svg-insert-top" points="0,0 -3.5,-5 3.5,-5" fill="#4FA88B" /><polygon class="svg-insert-bot" points="0,56 -3.5,61 3.5,61" fill="#4FA88B" /><ellipse class="svg-insert-head" cx="0" cy="0" rx="4.9" ry="3.5" fill="#4FA88B" fill-opacity="0.72" stroke="#111316" stroke-width="0.9" /><rect class="svg-insert-pill-bg" x="0" y="0" width="20" height="12" rx="3" fill="#0F141A" stroke="#4FA88B" stroke-width="0.9" /><text class="svg-insert-pill-txt" x="0" y="0" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" font-weight="700" fill="#9FE4CB">+N</text></g>`);
-  p.push(`<line id="svg-playhead-${sysIdx}" class="svg-playhead" x1="${SCORE_LEFT}" y1="6" x2="${SCORE_LEFT}" y2="${viewH - 6}" stroke="#E05A3A" stroke-width="1.8" opacity="0" />`);
-  return p.join('');
-}
-
-export function computeAnimationDiff(): void {
-  const tracks = getAllTracks(state);
-  const trackKeys = tracks.map((t) => getTrackKey(t));
-  const systems = getScoreSystems();
-  const totalBars = getTotalBars(state);
-
-  if (prevTrackKeysForAnim !== null) {
-    trackKeys.forEach((k) => {
-      if (!prevTrackKeysForAnim!.includes(k)) newlyAddedTrackKeys.add(k);
-    });
-  }
-  newlyAddedBarStart = prevBarCountForAnim !== null && totalBars > prevBarCountForAnim ? prevBarCountForAnim : -1;
-  newlyAddedSysStart = prevSysCountForAnim !== null && systems.length > prevSysCountForAnim ? prevSysCountForAnim : -1;
-
-  prevTrackKeysForAnim = trackKeys;
-  prevBarCountForAnim = totalBars;
-  prevSysCountForAnim = systems.length;
-
-  if (typeof window !== 'undefined' && (newlyAddedTrackKeys.size > 0 || newlyAddedBarStart >= 0 || newlyAddedSysStart >= 0)) {
-    if (animClearTimer) window.clearTimeout(animClearTimer);
-    animClearTimer = window.setTimeout(() => {
-      newlyAddedTrackKeys.clear();
-      newlyAddedBarStart = -1;
-      newlyAddedSysStart = -1;
-      animClearTimer = null;
-    }, 360);
-  }
-}
-
-export function renderScoreSVG(): void {
-  if (typeof document === 'undefined') return;
-  const container = document.getElementById('score-systems');
-  if (!container) return;
-
-  const { systems, totalBars, tracks } = getScoreLayout();
-  renderedNotes = [];
-
-  systems.forEach((sys) => {
-    const svg = container.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sys.sysIdx}"]`);
-    if (!svg) return;
-    svg.setAttribute('viewBox', `0 0 ${sys.viewW} ${sys.viewH}`);
-    svg.style.width = `${sys.viewW}px`;
-    svg.style.height = `${sys.viewH}px`;
-    svg.innerHTML = renderSystemSvgMarkup(sys, tracks, totalBars);
-  });
-}
-
-let lastScrolledPlayheadSys = -1;
-
-export function updateScorePlayhead(progress01: number, visible: boolean): void {
-  if (typeof document === 'undefined') return;
-  const { systems, totalTicks } = getScoreLayout();
-  const tick = Math.max(0, Math.min(totalTicks, progress01 * totalTicks));
-
-  let activeSysIdx = 0;
-  for (const sys of systems) {
-    if (tick >= sys.startTick && tick < sys.endTick) {
-      activeSysIdx = sys.sysIdx;
-      break;
-    }
-    if (sys.sysIdx === systems.length - 1) activeSysIdx = sys.sysIdx;
-  }
-
-  systems.forEach((sys) => {
-    const el = document.getElementById(`svg-playhead-${sys.sysIdx}`);
-    if (!el) return;
-    if (!visible || sys.sysIdx !== activeSysIdx) {
-      el.setAttribute('opacity', '0');
-      return;
-    }
-    const x = xForTickInLayout(tick, sys.bars);
-    el.setAttribute('opacity', '1');
-    el.setAttribute('x1', String(x));
-    el.setAttribute('x2', String(x));
-  });
-
-  if (!visible) {
-    lastScrolledPlayheadSys = -1;
-    return;
-  }
-
-  // Gently follow playhead across wrapped systems during playback
-  if (activeSysIdx !== lastScrolledPlayheadSys) {
-    lastScrolledPlayheadSys = activeSysIdx;
-    const sysCard = document.querySelector<HTMLElement>(`.score-system[data-sys-idx="${activeSysIdx}"]`);
-    const scroller = document.getElementById('score-scroll');
-    if (sysCard && scroller) {
-      const sRect = scroller.getBoundingClientRect();
-      const cRect = sysCard.getBoundingClientRect();
-      if (cRect.top < sRect.top || cRect.bottom > sRect.bottom) {
-        sysCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (typeof window !== 'undefined' && (newlyAddedTrackKeys.size > 0 || newlyAddedBarStart >= 0 || newlyAddedSysStart >= 0)) {
+        if (animClearTimer) window.clearTimeout(animClearTimer);
+        animClearTimer = window.setTimeout(() => {
+          newlyAddedTrackKeys.clear();
+          newlyAddedBarStart = -1;
+          newlyAddedSysStart = -1;
+          animClearTimer = null;
+        }, 360);
       }
     }
-  }
-}
+
+    export function renderScoreSVG(): void {
+      if (typeof document === 'undefined') return;
+      const container = document.getElementById('score-systems');
+      if (!container) return;
+
+      const { systems, totalBars, tracks } = getScoreLayout();
+      renderedNotes = [];
+
+      systems.forEach((sys) => {
+        const svg = container.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sys.sysIdx}"]`);
+        if (!svg) return;
+        svg.setAttribute('viewBox', `0 0 ${sys.viewW} ${sys.viewH}`);
+        svg.style.width = `${sys.viewW}px`;
+        svg.style.height = `${sys.viewH}px`;
+        svg.innerHTML = renderSystemSvgMarkup(sys, tracks, totalBars);
+      });
+    }
+
+    let lastScrolledPlayheadSys = -1;
+
+    export function updateScorePlayhead(progress01: number, visible: boolean): void {
+      if (typeof document === 'undefined') return;
+      const { systems, totalTicks } = getScoreLayout();
+      const tick = Math.max(0, Math.min(totalTicks, progress01 * totalTicks));
+
+      let activeSysIdx = 0;
+      for (const sys of systems) {
+        if (tick >= sys.startTick && tick < sys.endTick) {
+          activeSysIdx = sys.sysIdx;
+          break;
+        }
+        if (sys.sysIdx === systems.length - 1) activeSysIdx = sys.sysIdx;
+      }
+
+      systems.forEach((sys) => {
+        const el = document.getElementById(`svg-playhead-${sys.sysIdx}`);
+        if (!el) return;
+        if (!visible || sys.sysIdx !== activeSysIdx) {
+          el.setAttribute('opacity', '0');
+          return;
+        }
+        const x = xForTickInLayout(tick, sys.bars);
+        el.setAttribute('opacity', '1');
+        el.setAttribute('x1', String(x));
+        el.setAttribute('x2', String(x));
+      });
+
+      if (!visible) {
+        lastScrolledPlayheadSys = -1;
+        return;
+      }
+
+      // Gently follow playhead across wrapped systems during playback
+      if (activeSysIdx !== lastScrolledPlayheadSys) {
+        lastScrolledPlayheadSys = activeSysIdx;
+        const sysCard = document.querySelector<HTMLElement>(`.score-system[data-sys-idx="${activeSysIdx}"]`);
+        const scroller = document.getElementById('score-scroll');
+        if (sysCard && scroller) {
+          const sRect = scroller.getBoundingClientRect();
+          const cRect = sysCard.getBoundingClientRect();
+          if (cRect.top < sRect.top || cRect.bottom > sRect.bottom) {
+            sysCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        }
+      }
+    }

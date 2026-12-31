@@ -13,8 +13,17 @@ export interface BarRange {
 export const selectedNoteIds = new Set<string>();
 let pointerTool: PointerTool = 'draw';
 let selectionSource: SelectionSource = 'score';
+let activeScoreTrackKey: string | null = null;
 let selectedBarRange: BarRange | null = null;
 let barSelectionAnchor: number | null = null;
+
+export function getActiveScoreTrackKey(): string | null {
+  return activeScoreTrackKey;
+}
+
+export function setActiveScoreTrackKey(key: string | null): void {
+  activeScoreTrackKey = key;
+}
 
 export function getSelectionSource(): SelectionSource {
   return selectionSource;

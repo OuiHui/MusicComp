@@ -57,7 +57,7 @@ import {
   setSelectedBarRange,
 } from '../src/core/selection';
 import { runLinter } from '../src/core/linter';
-import { resolveChordTieDir, resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
+import { findNoteAtSvgPoint, resolveChordTieDir, resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
 import {
   addBars,
   addChordAtBarBeat,
@@ -77,7 +77,9 @@ import {
   clearBarRange,
   copyBar,
   copyBarRange,
+  clearTrackBarRange,
   copyNotes,
+  copyTrackBarRange,
   createInitialState,
   deleteBarAt,
   deleteBarRange,
@@ -121,6 +123,7 @@ import {
   pasteBar,
   pasteBarRange,
   pasteNotes,
+  pasteTrackBarRange,
   placeSequentialNoteInBar,
   quantizeTrackNotes,
   resetToEmptySheet,
@@ -133,6 +136,7 @@ import {
   repairAllPitchedBars,
   retrogradeMelody,
   saveSnapshot,
+  stackNoteOnTick,
   scaleSelectedRhythm,
   scaleSnapTrackNotes,
   serializeState,
@@ -1920,6 +1924,97 @@ describe('Insert Before Note & Quick Chord Builder', () => {
     expect(s.tracks.melody.notes.filter((n) => n.startTick >= 1920 && n.startTick < 3840).map((n) => [n.id, n.startTick])).toEqual([
       ['d', 1920], ['e', 2400], ['f', 2880],
     ]);
+  });
+
+  it('copies and pastes notes and single-track measures across instruments and defaults clefs to instrument primary clef', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+
+    // Adding instruments defaults clef to their primary clef
+    const cello = addExtraTrack('cello', undefined, s)!;
+    const viola = addExtraTrack('viola', undefined, s)!;
+    const flute = addExtraTrack('flute', undefined, s)!;
+    expect(cello.clef).toBe('bass');
+    expect(viola.clef).toBe('alto');
+    expect(flute.clef).toBe('treble');
+
+    // Switching instrument updates clef to the new instrument's primary clef
+    setTrackInstrument(flute.id!, 'trombone', true, s);
+    expect(flute.clef).toBe('bass');
+    setTrackInstrument('melody', 'viola', true, s);
+    expect(s.tracks.melody.clef).toBe('alto');
+
+    // Copy/paste single-track measures from Melody Bar 1 onto Cello Bar 2
+    s.tracks.melody.notes = [
+      { id: 'm1', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85 },
+      { id: 'm2', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.85 },
+    ];
+    cello.notes = [
+      { id: 'old', pitchMidi: 48, startTick: 1920, durationTicks: 960, velocity: 0.8 },
+    ];
+    const copiedCount = copyTrackBarRange('melody', 0, 0, s);
+    expect(copiedCount).toBe(2);
+    const pasteRes = pasteTrackBarRange(cello.id!, 1, s);
+    expect(pasteRes.blockedReason).toBeNull();
+    expect(pasteRes.pastedNotes).toBe(2);
+    expect(cello.notes.map((n) => [n.pitchMidi, n.startTick])).toEqual([[60, 1920], [64, 2400]]);
+
+    // Block pasting pitched measures onto drum track
+    const blockedRes = pasteTrackBarRange('rhythm', 0, s);
+    expect(blockedRes.blockedReason).toBeTruthy();
+
+    // Copy/paste selected notes from Melody onto Viola
+    copyNotes(new Set(['m1', 'm2']), s);
+    const pastedIds = pasteNotes(0, viola.id!, s, { scoreMode: true });
+    expect(pastedIds.length).toBe(2);
+    expect(viola.notes.map((n) => [n.pitchMidi, n.startTick])).toEqual([[60, 0], [64, 480]]);
+
+    // Block pasting pitched notes onto drum track
+    expect(pasteNotes(0, 'rhythm', s, { scoreMode: true })).toEqual([]);
+
+    // clearTrackBarRange only clears the targeted track's bar, leaving other tracks untouched
+    s.tracks.bass.notes = [{ id: 'bkeep', pitchMidi: 36, startTick: 1920, durationTicks: 480, velocity: 0.85 }];
+    const cleared = clearTrackBarRange(cello.id!, 1, 1, s);
+    expect(cleared).toBe(2);
+    expect(cello.notes.filter((n) => n.startTick >= 1920 && n.startTick < 3840).length).toBe(0);
+    expect(s.tracks.bass.notes.length).toBe(1);
+  });
+
+  it('hits notes by head or stem and hits rests across their full vertical glyph height', () => {
+    const notes = [
+      { id: 'n1', trackKey: 'melody', x: 120, y: 60, sysIdx: 0, isRest: false, yMin: 39, yMax: 60 },
+      { id: 'r1', trackKey: 'melody', x: 170, y: 56, sysIdx: 0, isRest: true, yMin: 40, yMax: 72 },
+    ];
+    expect(findNoteAtSvgPoint(notes, 0, 122, 62)).toBe('n1'); // notehead
+    expect(findNoteAtSvgPoint(notes, 0, 120, 42, false)).toBeNull(); // Draw mode: stem stays open for chord stacking
+    expect(findNoteAtSvgPoint(notes, 0, 120, 51, false)).toBeNull(); // Draw mode: a 3rd above (9px) stays open for chord stacking
+    expect(findNoteAtSvgPoint(notes, 0, 120, 42, true)).toBe('n1'); // Select mode: stem hits select the note
+    expect(findNoteAtSvgPoint(notes, 0, 170, 41)).toBe('r1'); // top of rest glyph
+    expect(findNoteAtSvgPoint(notes, 0, 170, 71)).toBe('r1'); // bottom of rest glyph
+    expect(findNoteAtSvgPoint(notes, 0, 145, 56)).toBeNull(); // empty gap between them
+  });
+
+  it('stacks chord tones cleanly onto existing notes without duplicating pitches or leaving dead undo entries', () => {
+    const s = createInitialState();
+    loadBlueprintIntoState('bright', false, s);
+    s.tracks.melody.notes = [
+      { id: 'root', pitchMidi: 60, startTick: 0, durationTicks: 480, velocity: 0.85, voice: 1, tuplet: { actual: 3, normal: 2 } },
+    ];
+    const r1 = stackNoteOnTick(s.tracks.melody, 0, 1, { pitchMidi: 64 }, s);
+    expect(r1.alreadyExists).toBe(false);
+    expect(r1.note?.durationTicks).toBe(480);
+    expect(r1.note?.tuplet).toEqual({ actual: 3, normal: 2 });
+    expect(r1.chordPitches).toEqual([60, 64]);
+
+    const histBefore = s.history.length;
+    const dup = stackNoteOnTick(s.tracks.melody, 0, 1, { pitchMidi: 64 }, s);
+    expect(dup.alreadyExists).toBe(true);
+    expect(dup.note).toBeNull();
+    expect(s.history.length).toBe(histBefore);
+
+    const r2 = stackNoteOnTick(s.tracks.melody, 0, 1, { pitchMidi: 67 }, s);
+    expect(r2.chordPitches).toEqual([60, 64, 67]);
+    expect(s.tracks.melody.notes.length).toBe(3);
   });
 
   it('builds and switches chords cleanly from the selected note root without duplicating tones or changing voice', () => {

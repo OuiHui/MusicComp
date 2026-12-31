@@ -1,5 +1,5 @@
 import { computeMacrosFromPatch } from './constants';
-import type { InstrumentDef, InstrumentFamily, PitchedRole, SynthPatch } from './types';
+import type { ClefType, InstrumentDef, InstrumentFamily, PitchedRole, SynthPatch } from './types';
 
 type PatchOpts = Omit<SynthPatch, 'lfoWave' | 'lfoTarget' | 'lfoRate' | 'lfoDepth' | 'macros'> &
   Partial<Pick<SynthPatch, 'lfoWave' | 'lfoTarget' | 'lfoRate' | 'lfoDepth'>> & { space?: number };
@@ -20,7 +20,7 @@ function defInst(
   id: string,
   name: string,
   family: InstrumentFamily,
-  clef: 'treble' | 'bass',
+  clef: Exclude<ClefType, 'perc'>,
   recommendedRoles: PitchedRole[],
   [minMidi, maxMidi, sweetMinMidi, sweetMaxMidi]: [number, number, number, number],
   gmProgram: number,
@@ -108,7 +108,7 @@ export const INSTRUMENTS: InstrumentDef[] = [
   defInst('violin', 'Violin', 'strings', 'treble', ['melody'], [55, 105, 55, 88], 40,
     'Expressive high string voice with singing sustain and vibrato.',
     { wave: 'sawtooth', detune: 4, cutoff: 4800, res: 0.9, att: 0.1, dec: 0.24, sus: 0.84, rel: 0.42, lfoWave: 'sine', lfoTarget: 'pitch', lfoRate: 5.5, lfoDepth: 15, space: 44 }),
-  defInst('viola', 'Viola', 'strings', 'treble', ['melody', 'harmony'], [48, 88, 48, 81], 41,
+  defInst('viola', 'Viola', 'strings', 'alto', ['melody', 'harmony'], [48, 88, 48, 81], 41,
     'Darker, velvety middle string voice sitting gracefully under violin.',
     { wave: 'sawtooth', detune: 4, cutoff: 3400, res: 0.9, att: 0.12, dec: 0.26, sus: 0.82, rel: 0.46, lfoWave: 'sine', lfoTarget: 'pitch', lfoRate: 5.0, lfoDepth: 13, space: 44 }),
   defInst('cello', 'Cello', 'strings', 'bass', ['bass', 'melody', 'harmony'], [36, 84, 36, 67], 42,

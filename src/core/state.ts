@@ -260,7 +260,7 @@ export function getPitchedTrackById(id: string, s: AppState = state): PitchedTra
 export function getTrackClef(track: Track): ClefType {
   if (track.role === 'rhythm') return 'perc';
   if (track.clef) return track.clef;
-  return track.role === 'bass' ? 'bass' : 'treble';
+  return getInstrumentById(track.instrumentId, track.role).clef ?? (track.role === 'bass' ? 'bass' : 'treble');
 }
 
 export function setTrackClef(trackId: string, clef: ClefType, targetState: AppState = state): void {
@@ -357,6 +357,7 @@ export function setTrackInstrument(
   if (pushHistory) saveSnapshot(targetState);
   track.instrumentId = inst.id;
   track.sub = inst.name;
+  track.clef = inst.clef;
   track.synth = clonePatch(inst.patch);
   const mixer = getTrackMixer(track);
   mixer.reverbSend = inst.patch.macros.space;
@@ -377,6 +378,7 @@ export function addExtraTrack(instrumentId = 'violin', customName?: string, targ
     name: customName ? customName.trim().slice(0, 24) : '',
     sub: inst.name,
     instrumentId: inst.id,
+    clef: inst.clef,
     color: EXTRA_TRACK_COLORS[idx % EXTRA_TRACK_COLORS.length],
     muted: false,
     solo: false,

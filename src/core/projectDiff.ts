@@ -1131,8 +1131,9 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
     diffScalar(metaChanges, 'Name', (prev.trackNames?.[role] ?? '').trim(), (next.trackNames?.[role] ?? '').trim());
     if (role !== 'rhythm') {
       diffScalar(metaChanges, 'Instrument', prev.instruments?.[role] ?? '', next.instruments?.[role] ?? '');
-      const defaultClef = role === 'bass' ? 'bass' : 'treble';
-      diffScalar(metaChanges, 'Clef', prev.clefs?.[role] ?? defaultClef, next.clefs?.[role] ?? defaultClef);
+      const defaultClef = getInstrumentById(prev.instruments?.[role], role).clef ?? (role === 'bass' ? 'bass' : 'treble');
+      const nextDefaultClef = getInstrumentById(next.instruments?.[role], role).clef ?? (role === 'bass' ? 'bass' : 'treble');
+      diffScalar(metaChanges, 'Clef', prev.clefs?.[role] ?? defaultClef, next.clefs?.[role] ?? nextDefaultClef);
       const synthDiffs = diffSynthPatches(prev.synths?.[role], next.synths?.[role]);
       fxChanged += synthDiffs.length;
       metaChanges.push(...synthDiffs);
@@ -1216,7 +1217,9 @@ export function diffProjects(prev: SerializedProject | null | undefined, next: S
       const metaChanges: FieldDiffItem[] = [];
       diffScalar(metaChanges, 'Name', (bt.name ?? '').trim(), (at.name ?? '').trim());
       diffScalar(metaChanges, 'Instrument', bt.sub || bt.instrumentId, at.sub || at.instrumentId);
-      diffScalar(metaChanges, 'Clef', bt.clef ?? 'default', at.clef ?? 'default');
+      const bDefaultClef = getInstrumentById(bt.instrumentId, bt.role).clef ?? (bt.role === 'bass' ? 'bass' : 'treble');
+      const aDefaultClef = getInstrumentById(at.instrumentId, at.role).clef ?? (at.role === 'bass' ? 'bass' : 'treble');
+      diffScalar(metaChanges, 'Clef', bt.clef ?? bDefaultClef, at.clef ?? aDefaultClef);
       diffScalar(metaChanges, 'Volume', Math.round((bt.volume ?? 0.72) * 100), Math.round((at.volume ?? 0.72) * 100), (v) => `${v}%`);
       diffScalar(metaChanges, 'Muted', bt.muted, at.muted, (v) => (v ? 'muted' : 'active'));
       diffScalar(metaChanges, 'Solo', bt.solo, at.solo, (v) => (v ? 'solo' : 'off'));

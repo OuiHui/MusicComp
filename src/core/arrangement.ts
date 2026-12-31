@@ -17,6 +17,7 @@ import {
   getPitchedTrackById,
   getPrimaryChordForBar,
   getTotalBars,
+  getTrackDisplayName,
   getTrackKey,
   hasActiveChordTrack,
   saveSnapshot,
@@ -334,6 +335,26 @@ export function clearBarRange(startBar: number, endBar: number, targetState: App
   });
 }
 
+export function clearTrackBarRange(
+  trackKey: string,
+  startBar: number,
+  endBar: number,
+  targetState: AppState = state
+): number {
+  const track = getAllTracks(targetState).find((t) => getTrackKey(t) === trackKey);
+  if (!track) return 0;
+  const total = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
+  const start = getBarStartTick(sB, targetState);
+  const end = getBarStartTick(eB, targetState) + getBarDurationTicks(eB, targetState);
+  const before = track.notes.length;
+  if (!track.notes.some((n) => n.startTick >= start && n.startTick < end)) return 0;
+  saveSnapshot(targetState);
+  track.notes = track.notes.filter((n) => n.startTick < start || n.startTick >= end);
+  return before - track.notes.length;
+}
+
 export function clearBar(barIdx: number, targetState: AppState = state): void {
   clearBarRange(barIdx, barIdx, targetState);
 }
@@ -469,10 +490,18 @@ export function buildFullSongArrangement(targetState: AppState = state): void {
   targetState.selectedChordBar = 0;
 }
 
-// Bar & Note Clipboard
+// Bar, Track-Measure & Note Clipboard
+interface TrackBarClipboard {
+  sourceTrackKey: string;
+  sourceTrackName: string;
+  isRhythm: boolean;
+  bars: Array<Array<{ note: NoteEvent; relTick: number }>>;
+}
+
 let barClipboard: BarSnapshot[] | null = null;
+let trackBarClipboard: TrackBarClipboard | null = null;
 let noteClipboard: Array<{ trackKey: string; note: NoteEvent; relTick: number }> = [];
-let lastClipboardKind: 'notes' | 'bars' | null = null;
+let lastClipboardKind: 'notes' | 'bars' | 'track-bars' | null = null;
 
 function cloneNoteData(n: NoteEvent): NoteEvent {
   return {
@@ -482,7 +511,7 @@ function cloneNoteData(n: NoteEvent): NoteEvent {
   };
 }
 
-export function getLastClipboardKind(): 'notes' | 'bars' | null {
+export function getLastClipboardKind(): 'notes' | 'bars' | 'track-bars' | null {
   return lastClipboardKind;
 }
 
@@ -494,8 +523,122 @@ export function hasBarClipboard(): boolean {
   return barClipboard !== null && barClipboard.length > 0;
 }
 
+export function hasTrackBarClipboard(): boolean {
+  return trackBarClipboard !== null && trackBarClipboard.bars.length > 0;
+}
+
+export function getTrackBarClipboardInfo(): {
+  sourceTrackKey: string;
+  sourceTrackName: string;
+  isRhythm: boolean;
+  barCount: number;
+  noteCount: number;
+} | null {
+  if (!trackBarClipboard) return null;
+  return {
+    sourceTrackKey: trackBarClipboard.sourceTrackKey,
+    sourceTrackName: trackBarClipboard.sourceTrackName,
+    isRhythm: trackBarClipboard.isRhythm,
+    barCount: trackBarClipboard.bars.length,
+    noteCount: trackBarClipboard.bars.reduce((s, b) => s + b.length, 0),
+  };
+}
+
 export function getNoteClipboardCount(): number {
   return noteClipboard.length;
+}
+
+export function getNoteClipboardSourceTrackKey(): string | null {
+  return noteClipboard[0]?.trackKey ?? null;
+}
+
+export function copyTrackBarRange(
+  trackKey: string,
+  startBar: number,
+  endBar: number,
+  targetState: AppState = state
+): number {
+  const track = getAllTracks(targetState).find((t) => getTrackKey(t) === trackKey);
+  if (!track) return 0;
+  const total = getTotalBars(targetState);
+  const sB = Math.max(0, Math.min(total - 1, Math.min(startBar, endBar)));
+  const eB = Math.max(sB, Math.min(total - 1, Math.max(startBar, endBar)));
+  const bars: Array<Array<{ note: NoteEvent; relTick: number }>> = [];
+  let count = 0;
+
+  for (let b = sB; b <= eB; b++) {
+    const bs = getBarStartTick(b, targetState);
+    const be = bs + getBarDurationTicks(b, targetState);
+    const barNotes = track.notes
+      .filter((n) => n.startTick >= bs && n.startTick < be)
+      .sort((a, b2) => a.startTick - b2.startTick || a.pitchMidi - b2.pitchMidi)
+      .map((n) => ({ note: cloneNoteData(n), relTick: n.startTick - bs }));
+    count += barNotes.length;
+    bars.push(barNotes);
+  }
+
+  trackBarClipboard = {
+    sourceTrackKey: trackKey,
+    sourceTrackName: getTrackDisplayName(track, targetState),
+    isRhythm: track.role === 'rhythm',
+    bars,
+  };
+  lastClipboardKind = 'track-bars';
+  return count;
+}
+
+export function pasteTrackBarRange(
+  targetTrackKey: string,
+  targetStartBar: number,
+  targetState: AppState = state
+): { pastedNotes: number; barsCovered: number; blockedReason: string | null } {
+  if (!trackBarClipboard || !trackBarClipboard.bars.length) {
+    return { pastedNotes: 0, barsCovered: 0, blockedReason: 'empty' };
+  }
+  const track = getAllTracks(targetState).find((t) => getTrackKey(t) === targetTrackKey);
+  if (!track) return { pastedNotes: 0, barsCovered: 0, blockedReason: 'missing-track' };
+  const targetIsRhythm = track.role === 'rhythm';
+  if (trackBarClipboard.isRhythm !== targetIsRhythm) {
+    return {
+      pastedNotes: 0,
+      barsCovered: 0,
+      blockedReason: targetIsRhythm
+        ? 'Cannot paste pitched notes onto a drum track.'
+        : 'Cannot paste drum hits onto a pitched instrument.',
+    };
+  }
+  const total = getTotalBars(targetState);
+  if (targetStartBar < 0 || targetStartBar >= total) {
+    return { pastedNotes: 0, barsCovered: 0, blockedReason: 'out-of-range' };
+  }
+
+  saveSnapshot(targetState);
+  const avail = Math.min(trackBarClipboard.bars.length, total - targetStartBar);
+  const rangeStart = getBarStartTick(targetStartBar, targetState);
+  const lastBar = targetStartBar + avail - 1;
+  const rangeEnd = getBarStartTick(lastBar, targetState) + getBarDurationTicks(lastBar, targetState);
+
+  track.notes = track.notes.filter((n) => n.startTick < rangeStart || n.startTick >= rangeEnd);
+
+  let pastedNotes = 0;
+  for (let i = 0; i < avail; i++) {
+    const dstBar = targetStartBar + i;
+    const bs = getBarStartTick(dstBar, targetState);
+    const barDur = getBarDurationTicks(dstBar, targetState);
+    for (const item of trackBarClipboard.bars[i]) {
+      const rel = Math.max(0, Math.min(Math.max(0, barDur - 30), item.relTick));
+      const dur = Math.max(20, Math.min(item.note.durationTicks, barDur - rel));
+      track.notes.push({
+        ...cloneNoteData(item.note),
+        id: uid(),
+        startTick: bs + rel,
+        durationTicks: dur,
+      });
+      pastedNotes++;
+    }
+  }
+  track.notes.sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+  return { pastedNotes, barsCovered: avail, blockedReason: null };
 }
 
 export function copyBarRange(startBar: number, endBar: number, targetState: AppState = state): number {
@@ -604,26 +747,41 @@ export function pasteNotes(
   opts?: { scoreMode?: boolean }
 ): string[] {
   if (!noteClipboard.length) return [];
-  saveSnapshot(targetState);
   const totalTicks = getSongTotalTicks(targetState);
   const createdIds: string[] = [];
+  let saved = false;
+  const ensureSaved = () => {
+    if (!saved) { saveSnapshot(targetState); saved = true; }
+  };
+
+  const resolveTargetTrack = (tKey: string, srcTrackKey: string): Track | null => {
+    const srcIsRhythm = srcTrackKey === 'rhythm';
+    const track =
+      tKey === 'rhythm'
+        ? targetState.tracks.rhythm
+        : getAllPitchedTracks(targetState).find((tr) => getTrackKey(tr) === tKey) ?? getPitchedTrackById(tKey, targetState);
+    if (!track) return null;
+    if ((track.role === 'rhythm') !== srcIsRhythm) return null;
+    return track;
+  };
 
   if (opts?.scoreMode) {
-    const byTrack = new Map<string, Array<{ note: NoteEvent; relTick: number }>>();
+    const byTrack = new Map<string, Array<{ srcKey: string; note: NoteEvent; relTick: number }>>();
     noteClipboard.forEach((item) => {
       const tKey = fallbackTrackKey ?? item.trackKey;
       const list = byTrack.get(tKey);
-      if (list) list.push({ note: item.note, relTick: item.relTick });
-      else byTrack.set(tKey, [{ note: item.note, relTick: item.relTick }]);
+      if (list) list.push({ srcKey: item.trackKey, note: item.note, relTick: item.relTick });
+      else byTrack.set(tKey, [{ srcKey: item.trackKey, note: item.note, relTick: item.relTick }]);
     });
     const targetBar = getBarAtTick(targetTick, targetState);
     byTrack.forEach((items, tKey) => {
-      const track =
-        tKey === 'rhythm'
-          ? targetState.tracks.rhythm
-          : getAllPitchedTracks(targetState).find((tr) => getTrackKey(tr) === tKey) ?? getPitchedTrackById(tKey, targetState);
+      const compatible = items.filter((it) => resolveTargetTrack(tKey, it.srcKey) !== null);
+      if (!compatible.length) return;
+      const track = resolveTargetTrack(tKey, compatible[0].srcKey);
+      if (!track) return;
+      ensureSaved();
       if (track.role === 'rhythm') {
-        items.forEach((item) => {
+        compatible.forEach((item) => {
           const startTick = Math.max(0, Math.min(totalTicks - 60, targetTick + item.relTick));
           const exists = track.notes.some((n) => n.startTick === startTick && n.pitchMidi === item.note.pitchMidi);
           if (exists) return;
@@ -632,7 +790,7 @@ export function pasteNotes(
           createdIds.push(newId);
         });
       } else {
-        createdIds.push(...placeNoteItemsSequentially(track, items, targetBar, targetState));
+        createdIds.push(...placeNoteItemsSequentially(track, compatible.map(({ note, relTick }) => ({ note, relTick })), targetBar, targetState));
       }
     });
     return createdIds;
@@ -640,10 +798,9 @@ export function pasteNotes(
 
   noteClipboard.forEach((item) => {
     const tKey = fallbackTrackKey ?? item.trackKey;
-    const track =
-      tKey === 'rhythm'
-        ? targetState.tracks.rhythm
-        : getAllPitchedTracks(targetState).find((tr) => getTrackKey(tr) === tKey) ?? getPitchedTrackById(item.trackKey, targetState);
+    const track = resolveTargetTrack(tKey, item.trackKey);
+    if (!track) return;
+    ensureSaved();
     const startTick = Math.max(0, Math.min(totalTicks - 60, targetTick + item.relTick));
     const newId = uid();
     track.notes.push({ ...cloneNoteData(item.note), id: newId, startTick });

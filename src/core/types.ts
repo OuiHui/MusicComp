@@ -23,7 +23,7 @@ export interface InstrumentDef {
   id: string;
   name: string;
   family: InstrumentFamily;
-  clef: 'treble' | 'bass';
+  clef: Exclude<ClefType, 'perc'>;
   recommendedRoles: PitchedRole[];
   range: InstrumentRange;
   /** Concert-minus-written semitones (e.g. -2 for Bb Clarinet/Trumpet, -12 for Guitar/Contrabass, +12 for Piccolo) */
