@@ -429,6 +429,7 @@ function openBarContextMenu(bar: number, clientX: number, clientY: number, onCha
       closeBarContextMenu();
       if (act === 'deselect') {
         clearSelectedBarRange();
+        setActiveScoreTrackKey(null);
         onChange();
       } else if (act === 'ins-before') {
         if (insertBarAt(sel.start)) {
@@ -771,6 +772,7 @@ export function renderSectionStrip(onChange: () => void): void {
           } else {
             if (range.start === bar && range.end === bar) {
               clearSelectedBarRange();
+              setActiveScoreTrackKey(null);
             } else {
               setSelectedBarRange(bar, bar, bar);
               state.selectedChordBar = bar;
@@ -960,6 +962,7 @@ export function renderChordTrack(onChange: () => void): void {
         const isOnlySelected = Boolean(curSel && curSel.start === bar && curSel.end === bar && !getActiveScoreTrackKey());
         if (isOnlySelected && !chip) {
           clearSelectedBarRange();
+          setActiveScoreTrackKey(null);
           onChange();
           return;
         }
@@ -1411,10 +1414,10 @@ export function renderLaneHeaders(onChange?: () => void): void {
     });
   });
   root.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) =>
-    b.addEventListener('click', () => { const t = findTrack(b.dataset.m!); if (t) { t.muted = !t.muted; renderLaneHeaders(onChange); } })
+    b.addEventListener('click', () => { const t = findTrack(b.dataset.m!); if (t) { t.muted = !t.muted; if (onChange) onChange(); else renderLaneHeaders(onChange); } })
   );
   root.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) =>
-    b.addEventListener('click', () => { const t = findTrack(b.dataset.s!); if (t) { t.solo = !t.solo; renderLaneHeaders(onChange); } })
+    b.addEventListener('click', () => { const t = findTrack(b.dataset.s!); if (t) { t.solo = !t.solo; if (onChange) onChange(); else renderLaneHeaders(onChange); } })
   );
   root.querySelectorAll<HTMLInputElement>('[data-v]').forEach((inp) =>
     inp.addEventListener('input', () => {

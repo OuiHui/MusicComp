@@ -90,6 +90,8 @@ import {
   buildFullSongArrangement,
   changeProjectKey,
   clearAllChords,
+  clearAllMutes,
+  clearAllSolos,
   clearBarChords,
   clearBarRange,
   copyBar,
@@ -107,6 +109,7 @@ import {
   duplicateNotes,
   fitTrackNotesToRange,
   getAllTracks,
+  getMuteSoloCounts,
   getAllPitchedTracks,
   getChordsForBar,
   getDrumPadConfig,
@@ -721,6 +724,17 @@ describe('Full Composition Suite: Time Signatures, Accidentals, Articulations, R
     // Explicit double-sharp & double-flat pitch math
     expect(applyAccidentalToMidi(60, '##', 'C Major').pitchMidi).toBe(62);
     expect(applyAccidentalToMidi(62, 'bb', 'C Major').pitchMidi).toBe(60);
+    // Respects preferred/explicit enharmonic spelling when applying accidentals
+    expect(applyAccidentalToMidi(63, 'n', 'C Major', { preferredSpelling: 'flat' }).pitchMidi).toBe(64); // Eb -> E natural
+    expect(applyAccidentalToMidi(63, 'n', 'C Major', { preferredSpelling: 'sharp' }).pitchMidi).toBe(62); // D# -> D natural
+    // Applying '#' to F# in G Major keeps F#3 (54) sharp while standard engraving suppresses redundant glyph
+    const gState = createInitialState();
+    gState.keyMode = 'G Major';
+    gState.tracks.melody.notes = [{ id: 'f3', pitchMidi: 54, startTick: 0, durationTicks: 480, velocity: 0.8 }];
+    setNoteAccidental(new Set(['f3']), '#', gState);
+    expect(gState.tracks.melody.notes[0].pitchMidi).toBe(54);
+    expect(gState.tracks.melody.notes[0].accidental).toBe('#');
+    expect(spellMidiForKey(54, 'G Major', { explicitAccidental: '#', barAlterations: new Map() }).accidental).toBe('');
 
     const s = createInitialState();
     loadBlueprintIntoState('bright', false, s);
@@ -2199,6 +2213,30 @@ describe('Whole note centering, unlimited tracks & proportional score zoom', () 
     const bg54 = { bar: 0, x: 88, w: 255, startTick: 0, durTicks: 2400, sysIdx: 0 };
     expect(isCenteredWholeEventInBar(singleWhole, 0, bg54)).toBe(false);
     expect(xForBarNoteTick(0, bg54, singleWhole)).toBeCloseTo(xForTickInBar(0, bg54), 5);
+
+    // Single whole rest filling 4/4 -> centered
+    const wholeRest = [{ id: 'wr1', pitchMidi: 60, startTick: 0, durationTicks: 1920, velocity: 0, isRest: true }];
+    expect(isCenteredWholeEventInBar(wholeRest, 0, bg44)).toBe(true);
+    expect(xForBarNoteTick(0, bg44, wholeRest)).toBeCloseTo(center, 5);
+
+    // Full-bar rest filling 3/4 -> centered
+    const bg34 = { bar: 0, x: 88, w: 153, startTick: 0, durTicks: 1440, sysIdx: 0 };
+    const fullRest34 = [{ id: 'wr34', pitchMidi: 60, startTick: 0, durationTicks: 1440, velocity: 0, isRest: true }];
+    expect(isCenteredWholeEventInBar(fullRest34, 0, bg34)).toBe(true);
+    expect(xForBarNoteTick(0, bg34, fullRest34)).toBeCloseTo(getBarCenterX(bg34), 5);
+
+    // Whole rest + another event in 4/4 -> NOT centered (avoids collision)
+    const restWithNote = [
+      { id: 'wr2', pitchMidi: 60, startTick: 0, durationTicks: 1920, velocity: 0, isRest: true, voice: 1 as const },
+      { id: 'v2n', pitchMidi: 64, startTick: 480, durationTicks: 480, velocity: 0.8, voice: 2 as const },
+    ];
+    expect(isCenteredWholeEventInBar(restWithNote, 0, bg44)).toBe(false);
+    expect(xForBarNoteTick(0, bg44, restWithNote)).toBeCloseTo(beat1, 5);
+
+    // Partial rest in 4/4 (960 < 1920) -> NOT centered
+    const halfRest = [{ id: 'hr1', pitchMidi: 60, startTick: 0, durationTicks: 960, velocity: 0, isRest: true }];
+    expect(isCenteredWholeEventInBar(halfRest, 0, bg44)).toBe(false);
+    expect(xForBarNoteTick(0, bg44, halfRest)).toBeCloseTo(beat1, 5);
   });
 
   it('allows adding more than 6 extra tracks and preserves them across serialization and import', () => {
@@ -2271,5 +2309,26 @@ describe('Whole note centering, unlimited tracks & proportional score zoom', () 
     expect(getEffectivePointerTool(true)).toBe('draw');
     expect(getEffectivePointerTool(false)).toBe('draw');
     setPointerTool('select');
+  });
+
+  it('counts and clears mute and solo across core and extra tracks', () => {
+    const s = createInitialState();
+    const extra = addExtraTrack('violin', 'Violins', s);
+    expect(extra).not.toBeNull();
+    expect(getMuteSoloCounts(s)).toEqual({ mutedCount: 0, soloCount: 0 });
+    expect(clearAllMutes(s)).toBe(0);
+    expect(clearAllSolos(s)).toBe(0);
+
+    s.tracks.melody.muted = true;
+    s.tracks.bass.muted = true;
+    extra!.solo = true;
+    s.tracks.rhythm.solo = true;
+    expect(getMuteSoloCounts(s)).toEqual({ mutedCount: 2, soloCount: 2 });
+
+    expect(clearAllMutes(s)).toBe(2);
+    expect(getMuteSoloCounts(s)).toEqual({ mutedCount: 0, soloCount: 2 });
+
+    expect(clearAllSolos(s)).toBe(2);
+    expect(getMuteSoloCounts(s)).toEqual({ mutedCount: 0, soloCount: 0 });
   });
 });

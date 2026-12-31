@@ -15,6 +15,7 @@ import {
 import {
   clearSelectedBarRange,
   clearSelection,
+  getActiveScoreTrackKey,
   getEffectivePointerTool,
   getNextDrumMidi,
   getPointerTool,
@@ -54,8 +55,8 @@ import {
   stackNoteOnTick,
   state,
 } from '../core/state';
-import { classifyMelodyNote, diatonicStepToMidiInKey, formatChordSymbol, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
-import type { NoteEvent, Track } from '../core/types';
+import { classifyMelodyNote, diatonicStepToMidiInKey, formatChordSymbol, getKeySigAlter, getScoreTranspositionOffset, midiToName, spellMidiForKey, uid } from '../core/theory';
+import type { ClefType, NoteEvent, Track } from '../core/types';
 import { markGuideStep } from '../ui/guide';
 import { showToast } from '../ui/toast';
 import {
@@ -123,6 +124,29 @@ function findHitNoteId(target: EventTarget | null, sysIdx: number, sx: number, s
     if (direct) return direct;
   }
   return findNoteAtSvgPoint(renderedNotes, sysIdx, sx, sy, generous);
+}
+
+function resolveEntryMidi(
+  sy: number,
+  staffTop: number,
+  clef: ClefType,
+  barKey: string,
+  altKey: boolean
+): number {
+  let m = yToMidi(
+    sy,
+    staffTop,
+    clef,
+    barKey,
+    clef === 'bass' ? 28 : 45,
+    clef === 'bass' ? 60 : 88,
+    altKey || state.entryAccidental !== 'auto'
+  );
+  if (state.entryAccidental === '#') m = Math.min(108, m + 1);
+  else if (state.entryAccidental === '##') m = Math.min(108, m + 2);
+  else if (state.entryAccidental === 'b') m = Math.max(21, m - 1);
+  else if (state.entryAccidental === 'bb') m = Math.max(21, m - 2);
+  return m;
 }
 
 const DEFAULT_READOUT = 'Click note: select · Click above/below note: stack chord · Shift+3/5/7: interval · Drag ↕/↔: pitch/move · Click gap: insert';
@@ -617,6 +641,7 @@ function openNoteContextMenu(
   };
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') {
+      ev.stopPropagation();
       closeNoteContextMenu();
       window.removeEventListener('keydown', onKey, true);
     }
@@ -724,6 +749,7 @@ function openStaffContextMenu(
   };
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') {
+      ev.stopPropagation();
       closeNoteContextMenu();
       window.removeEventListener('keydown', onKey, true);
     }
@@ -782,8 +808,20 @@ export function bindScoreInteractions(onChange: () => void): void {
           : found.track.role === 'rhythm'
           ? (DRUM_ROWS.find((r) => r.midi === found.note.pitchMidi)?.label ?? 'Drum')
           : midiToName(found.note.pitchMidi, found.note.preferredSpelling ? found.note.preferredSpelling === 'flat' : (SCALES[barKey] ?? SCALES['C Major']).preferFlats);
+        const spHover = found.track.role !== 'rhythm' && !found.note.isRest
+          ? spellMidiForKey(
+            found.note.pitchMidi + getScoreTranspositionOffset(getTrackInstrument(found.trackKey), state.concertPitch),
+            barKey,
+            { explicitAccidental: found.note.accidental, preferredSpelling: found.note.preferredSpelling }
+          )
+          : null;
+        const accHint = spHover && spHover.alter !== 0 && spHover.alter === getKeySigAlter(spHover.deg, barKey)
+          ? 'in key sig'
+          : found.note.accidental && found.note.accidental !== 'auto'
+          ? `acc:${found.note.accidental}`
+          : '';
         const extra = [
-          found.note.accidental && found.note.accidental !== 'auto' ? `acc:${found.note.accidental}` : '',
+          accHint,
           found.note.tied ? 'tie' : '',
           found.note.articulations?.join(',') ?? '',
           found.note.ornament ?? '',
@@ -866,11 +904,7 @@ export function bindScoreInteractions(onChange: () => void): void {
       if (stackTarget) {
         ghost.setAttribute('opacity', '0');
         const clef = getTrackClef(track);
-        let m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-        if (state.entryAccidental === '#') m = Math.min(108, m + 1);
-        else if (state.entryAccidental === '##') m = Math.min(108, m + 2);
-        else if (state.entryAccidental === 'b') m = Math.max(21, m - 1);
-        else if (state.entryAccidental === 'bb') m = Math.max(21, m - 2);
+        const m = resolveEntryMidi(sy, staffTop, clef, barKey, e.altKey);
         const headY = yForPitch(m, staffTop, clef, barKey);
         const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
         const whatTxt = `${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt}`;
@@ -891,7 +925,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         let headY = staffTop + 18;
         let whatTxt = 'REST';
         if (!state.entryRest) {
-          const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+          const m = resolveEntryMidi(sy, staffTop, clef, barKey, e.altKey);
           headY = yForPitch(m, staffTop, clef, barKey);
           const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
           whatTxt = `${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt}`;
@@ -916,14 +950,18 @@ export function bindScoreInteractions(onChange: () => void): void {
       const beat = ((slot.startTick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
       const fitTxt = effDur > slot.maxDurationTicks ? ` · fits ${slot.maxDurationTicks}t` : '';
       const barHasNotes = track.notes.some((n) => n.startTick >= barBg.startTick && n.startTick < barBg.startTick + barBg.durTicks);
-      const willBeCenteredWhole = !state.entryRest && !barHasNotes && slot.startTick === barBg.startTick && classifyDurationTicks(effDur).type === 'whole' && effDur >= barBg.durTicks;
+      const willBeCenteredWhole =
+        !barHasNotes &&
+        slot.startTick === barBg.startTick &&
+        effDur >= barBg.durTicks &&
+        (state.entryRest || classifyDurationTicks(effDur).type === 'whole');
       gx = willBeCenteredWhole ? getBarCenterX(barBg) : xForTickInBar(slot.startTick, barBg);
       if (state.entryRest) {
         gy = staffTop + 18;
         label = `${getTrackDisplayName(track, state)} · REST · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
       } else {
         const clef = getTrackClef(track);
-        const m = yToMidi(sy, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
+        const m = resolveEntryMidi(sy, staffTop, clef, barKey, e.altKey);
         gy = yForPitch(m, staffTop, clef, barKey);
         const accTxt = state.entryAccidental !== 'auto' ? ` (${state.entryAccidental})` : '';
         label = `${getTrackDisplayName(track, state)} · ${midiToName(m, (SCALES[barKey] ?? SCALES['C Major']).preferFlats)}${accTxt} · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
@@ -1238,6 +1276,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         if (!boxDragging) {
           clearSelection();
           clearSelectedBarRange();
+          setActiveScoreTrackKey(null);
         }
         onChange();
         return;
@@ -1246,11 +1285,26 @@ export function bindScoreInteractions(onChange: () => void): void {
         if (tracks.length && startX >= SCORE_LEFT && startX <= SCORE_LEFT + sys.scoreW && startY >= 24 && startY <= staffTopForIndex(tracks.length - 1) + 64) {
           const staffIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor((startY - 14) / ROW_STRIDE)));
           const track = tracks[staffIdx];
+          const trackKey = getTrackKey(track);
           const barIdx = Math.max(sys.startBar, Math.min(sys.endBar, getBarAtTick(tickForXInLayout(startX, sys.bars), state)));
+          const curSel = getSelectedBarRange();
+          const sameCell = Boolean(
+            !addMod &&
+            selectedNoteIds.size === 0 &&
+            curSel &&
+            curSel.start === barIdx &&
+            curSel.end === barIdx &&
+            getActiveScoreTrackKey() === trackKey
+          );
           clearSelection();
-          setActiveScoreTrackKey(getTrackKey(track));
-          state.selectedChordBar = barIdx;
-          setSelectedBarRange(barIdx, barIdx, barIdx);
+          if (sameCell) {
+            clearSelectedBarRange();
+            setActiveScoreTrackKey(null);
+          } else {
+            setActiveScoreTrackKey(trackKey);
+            state.selectedChordBar = barIdx;
+            setSelectedBarRange(barIdx, barIdx, barIdx);
+          }
         } else {
           clearSelection();
           clearSelectedBarRange();
@@ -1289,11 +1343,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         const stackTarget = !state.entryRest && barBg ? detectStackTargetInBar(track, barIdx, state.entryVoice, startX, barBg) : null;
         if (stackTarget) {
           const clef = getTrackClef(track);
-          let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-          if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
-          else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
-          else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
-          else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
+          let midi = resolveEntryMidi(startY, staffTop, clef, barKey, e.altKey);
           midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
 
           const res = stackNoteOnTick(track, stackTarget.startTick, state.entryVoice, {
@@ -1338,11 +1388,7 @@ export function bindScoreInteractions(onChange: () => void): void {
             showToast(`Inserted rest before ${gapTarget.anchorLabel}${trimTxt}.`);
           } else {
             const clef = getTrackClef(track);
-            let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-            if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
-            else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
-            else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
-            else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
+            let midi = resolveEntryMidi(startY, staffTop, clef, barKey, e.altKey);
             midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
 
             const isHarmony = getTrackKey(track) === 'harmony';
@@ -1387,11 +1433,7 @@ export function bindScoreInteractions(onChange: () => void): void {
           if (res.fitted) showToast(`Fitted rest to remaining ${res.note.durationTicks} ticks in Bar ${barIdx + 1}.`);
         } else {
           const clef = getTrackClef(track);
-          let midi = yToMidi(startY, staffTop, clef, barKey, clef === 'bass' ? 28 : 45, clef === 'bass' ? 60 : 88, e.altKey || state.entryAccidental !== 'auto');
-          if (state.entryAccidental === '#') midi = Math.min(108, midi + 1);
-          else if (state.entryAccidental === '##') midi = Math.min(108, midi + 2);
-          else if (state.entryAccidental === 'b') midi = Math.max(21, midi - 1);
-          else if (state.entryAccidental === 'bb') midi = Math.max(21, midi - 2);
+          let midi = resolveEntryMidi(startY, staffTop, clef, barKey, e.altKey);
           midi = Math.max(21, Math.min(108, midi - getScoreTranspositionOffset(getTrackInstrument(getTrackKey(track)), state.concertPitch)));
 
           const isHarmony = getTrackKey(track) === 'harmony';

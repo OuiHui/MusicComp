@@ -312,7 +312,8 @@ export function getBarCenterX(bg: BarGeometry): number {
 
 /**
  * Returns true when an onset at `startTick` consists solely of full-bar whole note(s)
- * with no other events in the bar, so standard engraving centers them in the measure.
+ * or full-bar whole rest(s) with no other events in the bar, so standard engraving
+ * centers them in the measure.
  */
 export function isCenteredWholeEventInBar(
   barNotes: NoteEvent[],
@@ -320,18 +321,12 @@ export function isCenteredWholeEventInBar(
   bg: BarGeometry
 ): boolean {
   if (startTick !== bg.startTick || !barNotes.length) return false;
-  let hasWholeNote = false;
   for (const n of barNotes) {
     if (n.startTick !== bg.startTick) return false;
-    if (n.isRest) {
-      if (n.durationTicks < bg.durTicks) return false;
-    } else {
-      if (classifyDurationTicks(n.durationTicks).type !== 'whole') return false;
-      if (n.durationTicks < bg.durTicks) return false;
-      hasWholeNote = true;
-    }
+    if (n.durationTicks < bg.durTicks) return false;
+    if (!n.isRest && classifyDurationTicks(n.durationTicks).type !== 'whole') return false;
   }
-  return hasWholeNote;
+  return true;
 }
 
 export function xForBarNoteTick(tick: number, bg: BarGeometry, barNotes: NoteEvent[]): number {
@@ -643,7 +638,7 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
           if (isNoteSelected(n.id)) parts.push(drawSelectionRing(x, y));
           else if (state.mentorOverlay && !isMidiInRange(n.pitchMidi, inst.range)) parts.push(drawOutOfRangeRing(x, y));
           const acc = accidentalGlyph(spelled.accidental);
-          if (acc) parts.push(`<text x="${baseX - 13.5}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
+          if (acc) parts.push(`<text x="${baseX - 7.8}" y="${y + 4}" text-anchor="end" font-size="11.5" font-family="serif" fill="${baseColor}" pointer-events="none">${acc}</text>`);
           const cls = classifyDurationTicks(n.durationTicks);
           if (!chordCls) chordCls = cls;
           const hollow = cls.type === 'whole' || cls.type === 'half';
@@ -837,7 +832,7 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
       else if (melClass === 'tension') parts.push(`<circle cx="${x}" cy="${y}" r="6.8" fill="none" stroke="#E5A23A" stroke-width="1.2" stroke-dasharray="2 1.5" pointer-events="none" />`);
 
       const acc = accidentalGlyph(sp.accidental);
-      if (acc) parts.push(`<text x="${baseX - (acc.length > 1 ? 15 : 11.5)}" y="${y + 4}" font-size="11.5" font-family="serif" fill="${ink}" pointer-events="none">${acc}</text>`);
+      if (acc) parts.push(`<text x="${baseX - 7.8}" y="${y + 4}" text-anchor="end" font-size="11.5" font-family="serif" fill="${ink}" pointer-events="none">${acc}</text>`);
       if (n.ornament === 'grace') {
         parts.push(`<ellipse cx="${baseX - 8}" cy="${y + 3}" rx="2.7" ry="2" fill="${ink}" pointer-events="none"/><line x1="${baseX - 5.5}" y1="${y + 3}" x2="${baseX - 5.5}" y2="${y - 8}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/><line x1="${baseX - 9}" y1="${y - 3}" x2="${baseX - 3}" y2="${y - 6}" stroke="${ink}" stroke-width="0.9" pointer-events="none"/>`);
       } else if (n.ornament) {

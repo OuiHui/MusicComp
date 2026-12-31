@@ -273,8 +273,8 @@ export function getBarChangeHeaderMetrics(
   const timeWidth = hasTimeChange ? 15 : 0;
   const padLeft = hasKeyChange || hasTimeChange
     ? Math.max(22, (hasTimeChange ? timeOffsetX + 12 : keyOffsetX + keyWidth + 6))
-    : 12;
-  const extraWidth = hasKeyChange || hasTimeChange ? Math.max(0, padLeft - 12) : 0;
+    : 15;
+  const extraWidth = hasKeyChange || hasTimeChange ? Math.max(0, padLeft - 15) : 0;
   return { hasKeyChange, hasTimeChange, prevKey, currKey, keyOffsetX, keyWidth, timeOffsetX, timeWidth, padLeft, extraWidth };
 }
 

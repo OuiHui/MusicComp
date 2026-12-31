@@ -931,7 +931,13 @@ export function setNoteAccidental(ids: Set<string>, acc: AccidentalType, targetS
   return forEachSelectedNote(ids, (track, note) => {
     if (track.role === 'rhythm' || note.isRest) return false;
     const key = getBarKeyMode(getBarAtTick(note.startTick, targetState), targetState);
-    Object.assign(note, applyAccidentalToMidi(note.pitchMidi, acc, key));
+    Object.assign(
+      note,
+      applyAccidentalToMidi(note.pitchMidi, acc, key, {
+        explicitAccidental: note.accidental,
+        preferredSpelling: note.preferredSpelling,
+      })
+    );
     return true;
   }, targetState);
 }

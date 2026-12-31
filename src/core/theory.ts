@@ -225,13 +225,14 @@ export function spellMidiForKey(
 export function applyAccidentalToMidi(
   midi: number,
   acc: AccidentalType,
-  keyMode: string
+  keyMode: string,
+  opts?: { explicitAccidental?: AccidentalType; preferredSpelling?: 'sharp' | 'flat' }
 ): { pitchMidi: number; accidental: AccidentalType; preferredSpelling?: 'sharp' | 'flat' } {
   if (acc === 'auto') {
-    const sp = spellMidiForKey(midi, keyMode);
+    const sp = spellMidiForKey(midi, keyMode, opts);
     return { pitchMidi: diatonicStepToMidiInKey(sp.diatonicStep, keyMode), accidental: 'auto' };
   }
-  const sp = spellMidiForKey(midi, keyMode);
+  const sp = spellMidiForKey(midi, keyMode, opts);
   const baseNatural = (sp.octave + 1) * 12 + DIATONIC_LETTERS[sp.deg];
   const alter = ACC_TO_ALTER[acc] ?? 0;
   const nextMidi = Math.max(21, Math.min(108, baseNatural + alter));

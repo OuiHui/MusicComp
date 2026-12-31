@@ -362,6 +362,10 @@
             Button</strong> Change meter globally or mid-piece · <strong class="text-[#E8E4DA]">MusicXML &amp;
             MIDI</strong> import/export · <kbd
             class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">1–6 . T R = - N I</kbd></div>
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[3px] px-2.5 py-1.5"><kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Alt+M</kbd> — Unmute all · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Alt+S</kbd> — Unsolo all · <kbd
+            class="px-1 bg-[#23262C] rounded text-[#E8E4DA] font-mono-tech text-[10px]">Esc</kbd> — Deselect</div>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
@@ -854,12 +858,23 @@
               <option value="">Tag Bar…</option>
             </select>
           </div>
-          <div class="tb-group">
-            <span class="micro-label">Zoom</span>
-            <div class="hw-seg" role="group" aria-label="Score zoom">
-              <button id="btn-score-zoom-out" class="hw-btn seg-glyph text-[13px]" title="Zoom out (Ctrl −)">−</button>
-              <button id="btn-score-zoom-reset" class="hw-btn px-1.5 text-[10.5px] font-mono-tech min-w-[40px]" title="Reset zoom to 100% (Ctrl 0)">100%</button>
-              <button id="btn-score-zoom-in" class="hw-btn seg-glyph text-[13px]" title="Zoom in (Ctrl +)">+</button>
+          <div class="flex items-center gap-2">
+            <div class="tb-group">
+              <span class="micro-label">Mix</span>
+              <div class="hw-seg" role="group" aria-label="Clear mute and solo">
+                <button id="btn-unmute-all" type="button" class="hw-btn" disabled
+                  title="Unmute all instruments (Alt+M)">Unmute all</button>
+                <button id="btn-unsolo-all" type="button" class="hw-btn" disabled
+                  title="Unsolo all instruments (Alt+S)">Unsolo all</button>
+              </div>
+            </div>
+            <div class="tb-group">
+              <span class="micro-label">Zoom</span>
+              <div class="hw-seg" role="group" aria-label="Score zoom">
+                <button id="btn-score-zoom-out" class="hw-btn seg-glyph text-[13px]" title="Zoom out (Ctrl −)">−</button>
+                <button id="btn-score-zoom-reset" class="hw-btn px-1.5 text-[10.5px] font-mono-tech min-w-[40px]" title="Reset zoom to 100% (Ctrl 0)">100%</button>
+                <button id="btn-score-zoom-in" class="hw-btn seg-glyph text-[13px]" title="Zoom in (Ctrl +)">+</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1464,8 +1479,16 @@
             <span class="text-[11.5px] text-[#8C8880]">Per-channel 3-band EQ, pan, drive, FX sends, glue compression
               &amp; live VU meters</span>
           </div>
-          <button id="btn-mixer-add-track" class="hw-btn px-3 text-[12px] text-[#7CC4FA]">+ Add Instrument
-            Layer</button>
+          <div class="flex items-center gap-1.5">
+            <div class="hw-seg" role="group" aria-label="Clear mute and solo">
+              <button id="btn-mixer-unmute-all" type="button" class="hw-btn" disabled
+                title="Unmute all instruments (Alt+M)">Unmute all</button>
+              <button id="btn-mixer-unsolo-all" type="button" class="hw-btn" disabled
+                title="Unsolo all instruments (Alt+S)">Unsolo all</button>
+            </div>
+            <button id="btn-mixer-add-track" class="hw-btn px-3 text-[12px] text-[#7CC4FA]">+ Add Instrument
+              Layer</button>
+          </div>
         </div>
         <div class="flex-1 flex min-h-0 overflow-hidden p-2.5 gap-2.5">
           <div id="mixer-strips" class="flex-1 flex gap-2 overflow-x-auto pb-1"></div>
@@ -1698,6 +1721,28 @@
                 title="Dotted note (.)">.</button>
               <button type="button" id="note-insp-triplet"
                 class="hw-btn !min-h-[26px] !px-1 text-[11.5px] font-mono-tech" title="Triplet (T)">3</button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="micro-label">Accidental</span>
+              <span id="note-insp-acc-label" class="font-mono-tech text-[10.5px] text-[#9ED1FF]">—</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1" role="group" aria-label="Selected note accidental">
+              <button type="button" data-note-acc="auto" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[10.5px]"
+                title="Reset to key signature">Auto</button>
+              <button type="button" data-note-acc="bb" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Double flat">𝄫</button>
+              <button type="button" data-note-acc="b" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Flat (-)">♭</button>
+              <button type="button" data-note-acc="n" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Natural (N)">♮</button>
+              <button type="button" data-note-acc="#" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Sharp (=)">♯</button>
+              <button type="button" data-note-acc="##" class="note-acc-btn hw-btn !min-h-[26px] !px-0.5 text-[12.5px]"
+                title="Double sharp">𝄪</button>
+              <button type="button" id="note-insp-enharmonic" class="hw-btn !min-h-[26px] !px-0.5 text-[10px]"
+                title="Enharmonic respell (E)">♯↔♭</button>
             </div>
           </div>
           <div class="flex flex-col gap-1">

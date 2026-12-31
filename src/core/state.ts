@@ -222,6 +222,30 @@ export function getAllPitchedTracks(s: AppState = state): PitchedTrack[] {
   return getAllTracks(s).filter((t): t is PitchedTrack => t.role !== 'rhythm');
 }
 
+export function getMuteSoloCounts(s: AppState = state): { mutedCount: number; soloCount: number } {
+  let mutedCount = 0;
+  let soloCount = 0;
+  for (const t of getAllTracks(s)) {
+    if (t.muted) mutedCount++;
+    if (t.solo) soloCount++;
+  }
+  return { mutedCount, soloCount };
+}
+
+export function clearAllMutes(targetState: AppState = state): number {
+  const muted = getAllTracks(targetState).filter((t) => t.muted);
+  if (!muted.length) return 0;
+  for (const t of muted) t.muted = false;
+  return muted.length;
+}
+
+export function clearAllSolos(targetState: AppState = state): number {
+  const soloed = getAllTracks(targetState).filter((t) => t.solo);
+  if (!soloed.length) return 0;
+  for (const t of soloed) t.solo = false;
+  return soloed.length;
+}
+
 export function moveTrackInOrder(
   fromKey: string,
   targetKey: string,

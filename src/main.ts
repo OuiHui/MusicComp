@@ -14,11 +14,14 @@ import {
   formatKeyShort,
   formatTimeSig,
   getAllSignatureChanges,
+  getBarAtTick,
+  getBarKeyMode,
   getBarStartTick,
   getBarTimeSig,
   getEffectiveEntryDuration,
   getTimeSigStepCount,
 } from './core/meter';
+import { getKeySigAlter, getScoreTranspositionOffset, spellMidiForKey } from './core/theory';
 import {
   clearSelectedBarRange,
   clearSelection,
@@ -46,6 +49,8 @@ import {
   applyScoreDurationMutation,
   buildFullSongArrangement,
   changeProjectKey,
+  clearAllMutes,
+  clearAllSolos,
   clearBarRange,
   clearRhythmBar,
   clearTrackBarRange,
@@ -63,11 +68,13 @@ import {
   getAdjacentNoteId,
   getAllTracks,
   getLastClipboardKind,
+  getMuteSoloCounts,
   getNoteClipboardCount,
   getPitchedTrackById,
   getTotalBars,
   getTrackBarClipboardInfo,
   getTrackDisplayName,
+  getTrackInstrument,
   getTrackKey,
   harmonizeSelectedNotes,
   hasBarClipboard,
@@ -327,8 +334,108 @@ function applyDurationToSelection(mode: 'set' | 'dot' | 'triplet', baseTicks?: n
   renderAll();
 }
 
+const ACC_LABELS: Record<AccidentalType, string> = {
+  auto: 'Auto',
+  bb: '𝄫',
+  b: '♭',
+  n: '♮',
+  '#': '♯',
+  '##': '𝄪',
+};
+
+const ALTER_TO_ACC_TYPE: Record<number, AccidentalType> = {
+  [-2]: 'bb',
+  [-1]: 'b',
+  [0]: 'n',
+  [1]: '#',
+  [2]: '##',
+};
+
+function getSelectedAccidentalState(): { acc: AccidentalType | null; label: string } {
+  const pitched = getSelectedNotes().filter((item) => item.role !== 'rhythm' && !item.note.isRest);
+  if (!pitched.length) {
+    return { acc: state.entryAccidental, label: ACC_LABELS[state.entryAccidental] };
+  }
+  const resolved = pitched.map(({ trackId, note }) => {
+    const barIdx = getBarAtTick(note.startTick, state);
+    const barKey = getBarKeyMode(barIdx, state);
+    const transOff = getScoreTranspositionOffset(getTrackInstrument(trackId), state.concertPitch);
+    const sp = spellMidiForKey(note.pitchMidi + transOff, barKey, {
+      explicitAccidental: note.accidental,
+      preferredSpelling: note.preferredSpelling,
+    });
+    const inKeySig = sp.alter !== 0 && sp.alter === getKeySigAlter(sp.deg, barKey);
+    return { acc: ALTER_TO_ACC_TYPE[sp.alter] ?? 'n', inKeySig, sp, barKey };
+  });
+  const firstAcc = resolved[0].acc;
+  if (!resolved.every((r) => r.acc === firstAcc)) {
+    return { acc: null, label: 'Mixed' };
+  }
+  const allInKeySig = resolved.every((r) => r.inKeySig);
+  return {
+    acc: firstAcc,
+    label: allInKeySig ? `${ACC_LABELS[firstAcc]} (key sig)` : ACC_LABELS[firstAcc],
+  };
+}
+
+function applyAccidentalToSelection(acc: AccidentalType): void {
+  const pitched = getSelectedNotes().filter((item) => item.role !== 'rhythm' && !item.note.isRest);
+  if (!pitched.length) {
+    state.entryAccidental = acc;
+    syncEntryToolbarUI();
+    return;
+  }
+
+  const before = pitched.map(({ trackId, note }) => {
+    const barIdx = getBarAtTick(note.startTick, state);
+    const barKey = getBarKeyMode(barIdx, state);
+    const transOff = getScoreTranspositionOffset(getTrackInstrument(trackId), state.concertPitch);
+    const sp = spellMidiForKey(note.pitchMidi + transOff, barKey, {
+      explicitAccidental: note.accidental,
+      preferredSpelling: note.preferredSpelling,
+    });
+    return { note, oldMidi: note.pitchMidi, oldName: sp.name, barIdx, barKey, transOff };
+  });
+
+  setNoteAccidental(selectedNoteIds, acc);
+
+  const changedItems: Array<{ oldName: string; newName: string }> = [];
+  let inKeySigCount = 0;
+  let sameBarRepeatCount = 0;
+
+  before.forEach(({ note, oldMidi, oldName, barKey, transOff }) => {
+    const sp = spellMidiForKey(note.pitchMidi + transOff, barKey, {
+      explicitAccidental: note.accidental,
+      preferredSpelling: note.preferredSpelling,
+    });
+    if (note.pitchMidi !== oldMidi) {
+      changedItems.push({ oldName, newName: sp.name });
+    } else if (acc !== 'auto' && sp.alter !== 0) {
+      if (sp.alter === getKeySigAlter(sp.deg, barKey)) inKeySigCount++;
+      else sameBarRepeatCount++;
+    }
+  });
+
+  markGuideStep('edit');
+  renderAll();
+
+  if (changedItems.length === 1 && before.length === 1) {
+    showToast(`Applied ${ACC_LABELS[acc]}: ${changedItems[0].oldName} → ${changedItems[0].newName}`);
+  } else if (changedItems.length > 0) {
+    showToast(`Applied ${ACC_LABELS[acc]} to ${changedItems.length} note${changedItems.length === 1 ? '' : 's'}.`);
+  } else if (inKeySigCount > 0 && sameBarRepeatCount === 0) {
+    const keyName = before[0].barKey;
+    showToast(`Already ${ACC_LABELS[acc]} in ${keyName} key signature — no extra ${ACC_LABELS[acc]} symbol needed.`);
+  } else if (sameBarRepeatCount > 0) {
+    showToast(`Already ${ACC_LABELS[acc]} in Bar ${before[0].barIdx + 1} — accidental carries through the measure.`);
+  } else {
+    showToast(`Applied accidental: ${acc === 'auto' ? 'key auto' : ACC_LABELS[acc]}`);
+  }
+}
+
 function syncEntryToolbarUI(): void {
   const durState = getSelectedDurationState();
+  const accState = getSelectedAccidentalState();
   document.querySelectorAll<HTMLButtonElement>('.dur-btn').forEach((x) => {
     x.classList.toggle('active', durState.baseTicks !== null && Number(x.dataset.dur) === durState.baseTicks);
   });
@@ -341,6 +448,8 @@ function syncEntryToolbarUI(): void {
   document.getElementById('note-insp-triplet')?.classList.toggle('active', durState.triplet);
   const durLbl = document.getElementById('note-insp-dur-label');
   if (durLbl) durLbl.textContent = selectedNoteIds.size > 0 ? durState.label : '—';
+  const accLbl = document.getElementById('note-insp-acc-label');
+  if (accLbl) accLbl.textContent = selectedNoteIds.size > 0 ? accState.label : '—';
   document.getElementById('btn-entry-rest')?.classList.toggle('active', state.entryRest);
   document.getElementById('btn-count-in')?.classList.toggle('active', state.countIn);
 
@@ -351,7 +460,10 @@ function syncEntryToolbarUI(): void {
   }
 
   document.querySelectorAll<HTMLButtonElement>('.acc-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.acc === state.entryAccidental);
+    b.classList.toggle('active', accState.acc !== null && b.dataset.acc === accState.acc);
+  });
+  document.querySelectorAll<HTMLButtonElement>('.note-acc-btn').forEach((b) => {
+    b.classList.toggle('active', accState.acc !== null && b.dataset.noteAcc === accState.acc);
   });
   document.querySelectorAll<HTMLButtonElement>('.art-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.art === state.entryArticulation);
@@ -618,6 +730,29 @@ function runSelectionAction(action: string, fine = false): void {
   renderAll();
 }
 
+function syncMuteSoloUI(): void {
+  const { mutedCount, soloCount } = getMuteSoloCounts(state);
+  const unmuteText = mutedCount === 0 ? 'Unmute all' : mutedCount === 1 ? 'Unmute (1)' : `Unmute all (${mutedCount})`;
+  const unsoloText = soloCount === 0 ? 'Unsolo all' : soloCount === 1 ? 'Unsolo (1)' : `Unsolo all (${soloCount})`;
+  const muteActiveCls = ['!bg-[#5C1F18]', '!border-[#E05A3A]', '!text-[#FFD1C7]', 'font-semibold'];
+  const soloActiveCls = ['!bg-[#523A12]', '!border-[#E5A23A]', '!text-[#FFE5A8]', 'font-semibold'];
+
+  for (const id of ['btn-unmute-all', 'btn-mixer-unmute-all']) {
+    const btn = document.getElementById(id) as HTMLButtonElement | null;
+    if (!btn) continue;
+    btn.disabled = mutedCount === 0;
+    btn.textContent = unmuteText;
+    muteActiveCls.forEach((c) => btn.classList.toggle(c, mutedCount > 0));
+  }
+  for (const id of ['btn-unsolo-all', 'btn-mixer-unsolo-all']) {
+    const btn = document.getElementById(id) as HTMLButtonElement | null;
+    if (!btn) continue;
+    btn.disabled = soloCount === 0;
+    btn.textContent = unsoloText;
+    soloActiveCls.forEach((c) => btn.classList.toggle(c, soloCount > 0));
+  }
+}
+
 function syncBarSelectionUI(): void {
   const range = getSelectedBarRange();
   const barEl = document.getElementById('bar-selection-bar');
@@ -752,6 +887,7 @@ function renderAll(): void {
   syncNoteNamesButton();
   syncSelectionUI();
   syncBarSelectionUI();
+  syncMuteSoloUI();
   syncSigChangesStrip();
   refreshPlayButtonLabel();
   audioEngine.syncPlaybackRange();
@@ -856,7 +992,7 @@ function bindGlobalControls(): void {
       if (!sel) return;
       const total = getTotalBars(state);
       const lbl = sel.start === sel.end ? `Bar ${sel.start + 1}` : `Bars ${sel.start + 1}–${sel.end + 1}`;
-      if (act === 'done') { clearSelectedBarRange(); renderAll(); return; }
+      if (act === 'done') { clearSelectedBarRange(); setActiveScoreTrackKey(null); renderAll(); return; }
       if (act === 'ins-before') {
         if (insertBarAt(sel.start)) { setSelectedBarRange(sel.start, sel.start, sel.start); state.selectedChordBar = sel.start; renderAll(); showToast(`Inserted bar before Bar ${sel.start + 1}.`); }
       } else if (act === 'ins-after') {
@@ -989,6 +1125,22 @@ function bindGlobalControls(): void {
   );
   document.getElementById('btn-select-all')?.addEventListener('click', selectAllActiveNotes);
   document.getElementById('btn-paste-notes')?.addEventListener('click', pasteCopiedNotes);
+  const handleUnmuteAll = () => {
+    const count = clearAllMutes(state);
+    if (!count) return;
+    renderAll();
+    showToast(`Unmuted ${count} instrument${count === 1 ? '' : 's'}.`);
+  };
+  const handleUnsoloAll = () => {
+    const count = clearAllSolos(state);
+    if (!count) return;
+    renderAll();
+    showToast(`Unsoloed ${count} instrument${count === 1 ? '' : 's'}.`);
+  };
+  document.getElementById('btn-unmute-all')?.addEventListener('click', handleUnmuteAll);
+  document.getElementById('btn-mixer-unmute-all')?.addEventListener('click', handleUnmuteAll);
+  document.getElementById('btn-unsolo-all')?.addEventListener('click', handleUnsoloAll);
+  document.getElementById('btn-mixer-unsolo-all')?.addEventListener('click', handleUnsoloAll);
   document.getElementById('btn-insp-rest-before')?.addEventListener('click', () => runSelectionAction('rest-before'));
   document.getElementById('btn-insp-rest-after')?.addEventListener('click', () => runSelectionAction('rest-after'));
   document.getElementById('btn-insp-note-before')?.addEventListener('click', () => runSelectionAction('note-before'));
@@ -1027,21 +1179,14 @@ function bindGlobalControls(): void {
     showToast(state.entryRest ? 'Rest entry ON — click staff to place rests.' : 'Rest entry OFF.');
   });
 
-  // Accidentals & Enharmonic Respelling
+  // Accidentals & Enharmonic Respelling (Toolbar + Selected Note Inspector)
   document.querySelectorAll<HTMLButtonElement>('.acc-btn').forEach((b) =>
-    b.addEventListener('click', () => {
-      const acc = b.dataset.acc as AccidentalType;
-      state.entryAccidental = acc;
-      if (selectedNoteIds.size > 0) {
-        setNoteAccidental(selectedNoteIds, acc);
-        renderAll();
-        showToast(`Applied accidental: ${acc === 'auto' ? 'key auto' : acc}`);
-      } else {
-        syncEntryToolbarUI();
-      }
-    })
+    b.addEventListener('click', () => applyAccidentalToSelection(b.dataset.acc as AccidentalType))
   );
-  document.getElementById('btn-enharmonic')?.addEventListener('click', () => {
+  document.querySelectorAll<HTMLButtonElement>('.note-acc-btn').forEach((b) =>
+    b.addEventListener('click', () => applyAccidentalToSelection(b.dataset.noteAcc as AccidentalType))
+  );
+  const triggerEnharmonic = () => {
     if (selectedNoteIds.size > 0) {
       toggleEnharmonicSpelling(selectedNoteIds);
       renderAll();
@@ -1049,7 +1194,9 @@ function bindGlobalControls(): void {
     } else {
       showToast('Select notes to toggle enharmonic spelling.');
     }
-  });
+  };
+  document.getElementById('btn-enharmonic')?.addEventListener('click', triggerEnharmonic);
+  document.getElementById('note-insp-enharmonic')?.addEventListener('click', triggerEnharmonic);
 
   // Articulations, Ornaments, Ties, Slurs, Voices, Count-in
   document.querySelectorAll<HTMLButtonElement>('.art-btn').forEach((b) =>
@@ -1265,16 +1412,8 @@ function bindGlobalControls(): void {
     const mod = e.ctrlKey || e.metaKey;
     const tag = targetEl?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (targetEl?.closest('.cs-wrap, .cs-menu')) return;
 
-    if (e.key === 'Shift' && getPointerTool() === 'select' && !isShiftDrawActive()) {
-      setShiftDrawActive(true);
-      syncToolButtons();
-      syncScorePointerCursor();
-      return;
-    }
-
-    if (e.code === 'Escape') {
+    if (e.code === 'Escape' || e.key === 'Escape') {
       if (isSaveReviewModalOpen()) { closeSaveReviewModal(); return; }
       if (isChangesModalOpen()) { closeChangesModal(); return; }
       if (isHelpModalOpen()) { closeHelpModal(); return; }
@@ -1284,9 +1423,26 @@ function bindGlobalControls(): void {
       closeKeyModal();
       closeMetaModal();
       if (isFileMenuOpen()) { closeFileMenu(); return; }
-      if (selectedNoteIds.size > 0) { clearSelection(); renderAll(); return; }
-      if (getSelectedBarRange()) { clearSelectedBarRange(); renderAll(); return; }
+      const hadNotes = selectedNoteIds.size > 0;
+      const hadBars = Boolean(getSelectedBarRange());
+      const hadTrack = Boolean(getActiveScoreTrackKey());
+      if (hadNotes || hadBars || hadTrack) {
+        if (hadNotes) clearSelection();
+        if (hadBars) clearSelectedBarRange();
+        if (hadTrack) setActiveScoreTrackKey(null);
+        renderAll();
+        return;
+      }
       if (audioEngine.isPlaying) { audioEngine.stop(); updatePlayButtonUI(false); }
+      return;
+    }
+
+    if (targetEl?.closest('.cs-wrap, .cs-menu')) return;
+
+    if (e.key === 'Shift' && getPointerTool() === 'select' && !isShiftDrawActive()) {
+      setShiftDrawActive(true);
+      syncToolButtons();
+      syncScorePointerCursor();
       return;
     }
     if (e.code === 'Space') {
@@ -1452,6 +1608,24 @@ function bindGlobalControls(): void {
       return;
     }
 
+    // Alt+M / Alt+S: unmute or unsolo all instruments anywhere in the app
+    if (!mod && e.altKey && !e.shiftKey) {
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        const count = clearAllMutes(state);
+        if (count) { renderAll(); showToast(`Unmuted ${count} instrument${count === 1 ? '' : 's'}.`); }
+        else showToast('No muted instruments.');
+        return;
+      }
+      if (e.code === 'KeyS') {
+        e.preventDefault();
+        const count = clearAllSolos(state);
+        if (count) { renderAll(); showToast(`Unsoloed ${count} instrument${count === 1 ? '' : 's'}.`); }
+        else showToast('No soloed instruments.');
+        return;
+      }
+    }
+
     // Alt+N / Alt+R: insert note or rest after selected note on score
     if (!mod && e.altKey && state.mode !== 'soundlab' && selectedNoteIds.size > 0) {
       if (e.code === 'KeyN') { e.preventDefault(); runSelectionAction('note-after'); return; }
@@ -1508,14 +1682,12 @@ function bindGlobalControls(): void {
         return;
       }
       if (e.key === '=') {
-        if (selectedNoteIds.size > 0) setNoteAccidental(selectedNoteIds, '#');
-        else state.entryAccidental = '#';
-        renderAll(); return;
+        applyAccidentalToSelection('#');
+        return;
       }
       if (e.key === '-') {
-        if (selectedNoteIds.size > 0) setNoteAccidental(selectedNoteIds, 'b');
-        else state.entryAccidental = 'b';
-        renderAll(); return;
+        applyAccidentalToSelection('b');
+        return;
       }
       if (e.shiftKey && e.key.toLowerCase() === 'n' && selectedNoteIds.size > 0) {
         e.preventDefault();
@@ -1526,9 +1698,8 @@ function bindGlobalControls(): void {
         runSelectionAction('rest-before'); return;
       }
       if (e.key.toLowerCase() === 'n') {
-        if (selectedNoteIds.size > 0) setNoteAccidental(selectedNoteIds, 'n');
-        else state.entryAccidental = 'n';
-        renderAll(); return;
+        applyAccidentalToSelection('n');
+        return;
       }
       if (e.key.toLowerCase() === 'r') {
         state.entryRest = !state.entryRest; syncEntryToolbarUI(); return;
