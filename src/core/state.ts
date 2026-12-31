@@ -3,7 +3,6 @@ import {
   DRUM_KITS,
   EXTRA_TRACK_COLORS,
   MAX_BARS,
-  MAX_EXTRA_TRACKS,
   PPQ,
   SCALES,
   STEP_TICKS,
@@ -368,7 +367,6 @@ export function setTrackInstrument(
 }
 
 export function addExtraTrack(instrumentId = 'violin', customName?: string, targetState: AppState = state): PitchedTrack | null {
-  if (targetState.extraTracks.length >= MAX_EXTRA_TRACKS) return null;
   saveSnapshot(targetState);
   const inst = getInstrumentById(instrumentId, 'melody');
   const idx = targetState.extraTracks.length;
@@ -740,7 +738,7 @@ export function applySerializedProject(data: SerializedProject, targetState: App
   targetState.tracks.rhythm.mixer = { ...makeDefaultMixer(10), ...(data.mixers?.rhythm ?? {}) };
 
   targetState.extraTracks = Array.isArray(data.extraTracks)
-    ? data.extraTracks.slice(0, MAX_EXTRA_TRACKS).map((t, i) => {
+    ? data.extraTracks.map((t, i) => {
         const inst = getInstrumentById(t.instrumentId, t.role ?? 'melody');
         return {
           ...t,

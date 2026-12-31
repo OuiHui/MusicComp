@@ -15,6 +15,7 @@ import {
 import {
   clearSelectedBarRange,
   clearSelection,
+  getEffectivePointerTool,
   getNextDrumMidi,
   getPointerTool,
   getSelectedBarRange,
@@ -62,6 +63,7 @@ import {
   SCORE_LEFT,
   STEP_PX,
   findNoteAtSvgPoint,
+  getBarCenterX,
   getScoreSystems,
   getShowNoteNames,
   renderScoreSVG,
@@ -70,6 +72,7 @@ import {
   staffTopForIndex,
   tickForXInLayout,
   updateScorePlayhead,
+  xForBarNoteTick,
   xForTickInBar,
   xForTickInLayout,
   yForPitch,
@@ -157,9 +160,10 @@ function detectStackTargetInBar(
     else byTick.set(n.startTick, [n]);
   }
 
+  const barAllNotes = track.notes.filter((n) => n.startTick >= barStart && n.startTick < barEnd);
   let best: { startTick: number; x: number; dx: number; notes: NoteEvent[] } | null = null;
   for (const [startTick, notes] of byTick.entries()) {
-    const x = xForTickInBar(startTick, bg);
+    const x = xForBarNoteTick(startTick, bg, barAllNotes);
     const dx = Math.abs(sx - x);
     if (dx <= 9.5 && (!best || dx < best.dx)) {
       best = { startTick, x, dx, notes };
@@ -216,6 +220,7 @@ function detectInsertGapInBar(
     if (list) list.push(n);
     else byTick.set(n.startTick, [n]);
   }
+  const barAllNotes = track.notes.filter((n) => n.startTick >= barStart && n.startTick < barEnd);
   const groups = [...byTick.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([startTick, notes]) => ({
@@ -223,7 +228,7 @@ function detectInsertGapInBar(
       durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
       allRests: notes.every((n) => n.isRest),
       anchor: notes[0],
-      x: xForTickInBar(startTick, bg),
+      x: xForBarNoteTick(startTick, bg, barAllNotes),
     }));
 
   // Compute whether inserting effDur will require trimming non-rest notes at the bar end
@@ -296,6 +301,9 @@ function computeDropTarget(
     if (list) list.push(n);
     else byTick.set(n.startTick, [n]);
   }
+  const remAllNotes = track.notes.filter(
+    (n) => n.startTick >= barStart && n.startTick < barEnd && !movingIds.has(n.id)
+  );
   const groups = [...byTick.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([startTick, notes]) => ({
@@ -303,7 +311,7 @@ function computeDropTarget(
       durationTicks: Math.max(1, ...notes.map((n) => n.durationTicks)),
       allRests: notes.every((n) => n.isRest),
       anchor: notes[0],
-      x: xForTickInBar(startTick, bg),
+      x: xForBarNoteTick(startTick, bg, remAllNotes),
     }));
 
   let willTrim = false;
@@ -417,6 +425,14 @@ function hideAllGhosts(): void {
   document.querySelectorAll('.svg-hover-ghost').forEach((g) => g.setAttribute('opacity', '0'));
   document.querySelectorAll('.svg-insert-caret').forEach((c) => c.setAttribute('opacity', '0'));
   document.querySelectorAll('.svg-hover-lane').forEach((l) => l.setAttribute('opacity', '0'));
+}
+
+export function syncScorePointerCursor(): void {
+  const isSelect = getEffectivePointerTool() === 'select';
+  document.querySelectorAll<SVGSVGElement>('.score-system-svg').forEach((svg) => {
+    svg.style.cursor = isSelect ? 'default' : 'crosshair';
+  });
+  if (isSelect) hideAllGhosts();
 }
 
 let activeNoteMenu: HTMLDivElement | null = null;
@@ -749,7 +765,8 @@ export function bindScoreInteractions(onChange: () => void): void {
 
     const tracks = getAllTracks(state);
     const { sx, sy } = getSvgCoords(svg, sys, e);
-    const hitId = findHitNoteId(e.target, hitCtx.sysIdx, sx, sy, getPointerTool() === 'select');
+    const isSelect = getEffectivePointerTool(e.shiftKey) === 'select';
+    const hitId = findHitNoteId(e.target, hitCtx.sysIdx, sx, sy, isSelect);
 
     if (hitId) {
       svg.style.cursor = 'grab';
@@ -803,8 +820,8 @@ export function bindScoreInteractions(onChange: () => void): void {
       return;
     }
 
-    if (sx < SCORE_LEFT || sx > SCORE_LEFT + sys.scoreW || getPointerTool() === 'select' || !tracks.length) {
-      svg.style.cursor = getPointerTool() === 'select' ? 'default' : 'crosshair';
+    if (sx < SCORE_LEFT || sx > SCORE_LEFT + sys.scoreW || isSelect || !tracks.length) {
+      svg.style.cursor = isSelect ? 'default' : 'crosshair';
       ghost.setAttribute('opacity', '0');
       updateInsertCaret(svg, false);
       laneBand?.setAttribute('opacity', '0');
@@ -898,7 +915,9 @@ export function bindScoreInteractions(onChange: () => void): void {
       }
       const beat = ((slot.startTick - getBarStartTick(bar, state)) / PPQ + 1).toFixed(1).replace(/\.0$/, '');
       const fitTxt = effDur > slot.maxDurationTicks ? ` · fits ${slot.maxDurationTicks}t` : '';
-      gx = xForTickInBar(slot.startTick, barBg);
+      const barHasNotes = track.notes.some((n) => n.startTick >= barBg.startTick && n.startTick < barBg.startTick + barBg.durTicks);
+      const willBeCenteredWhole = !state.entryRest && !barHasNotes && slot.startTick === barBg.startTick && classifyDurationTicks(effDur).type === 'whole' && effDur >= barBg.durTicks;
+      gx = willBeCenteredWhole ? getBarCenterX(barBg) : xForTickInBar(slot.startTick, barBg);
       if (state.entryRest) {
         gy = staffTop + 18;
         label = `${getTrackDisplayName(track, state)} · REST · Bar ${bar + 1}, Beat ${beat}${fitTxt}`;
@@ -983,8 +1002,10 @@ export function bindScoreInteractions(onChange: () => void): void {
     audioEngine.ensureInit();
     const tracks = getAllTracks(state);
     const { sx: startX, sy: startY } = getSvgCoords(svg, sys, e);
-    const hitId = findHitNoteId(e.target, sysIdx, startX, startY, getPointerTool() === 'select');
-    const addMod = e.shiftKey || e.ctrlKey || e.metaKey;
+    const isShiftDraw = getPointerTool() === 'select' && e.shiftKey;
+    const isSelect = getEffectivePointerTool(e.shiftKey) === 'select';
+    const hitId = findHitNoteId(e.target, sysIdx, startX, startY, isSelect);
+    const addMod = isShiftDraw ? (e.ctrlKey || e.metaKey) : (e.shiftKey || e.ctrlKey || e.metaKey);
 
     if (hitId) {
       e.preventDefault();
@@ -1152,7 +1173,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         window.removeEventListener('mouseup', onUp);
         isInteracting = false;
         clearAllMoveCarets();
-        svg.style.cursor = getPointerTool() === 'select' ? 'default' : 'crosshair';
+        svg.style.cursor = getEffectivePointerTool() === 'select' ? 'default' : 'crosshair';
 
         if (dragMode === 'move' && pendingDrop && movingIds.size > 0) {
           const drop = pendingDrop;
@@ -1221,7 +1242,7 @@ export function bindScoreInteractions(onChange: () => void): void {
         onChange();
         return;
       }
-      if (getPointerTool() === 'select') {
+      if (isSelect) {
         if (tracks.length && startX >= SCORE_LEFT && startX <= SCORE_LEFT + sys.scoreW && startY >= 24 && startY <= staffTopForIndex(tracks.length - 1) + 64) {
           const staffIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor((startY - 14) / ROW_STRIDE)));
           const track = tracks[staffIdx];

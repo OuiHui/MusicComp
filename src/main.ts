@@ -23,10 +23,12 @@ import {
   clearSelectedBarRange,
   clearSelection,
   getActiveScoreTrackKey,
+  getEffectivePointerTool,
   getPointerTool,
   getSelectedBarRange,
   getSelectedNotes,
   getSelectionSource,
+  isShiftDrawActive,
   pruneBarSelection,
   pruneSelection,
   selectedNoteIds,
@@ -35,6 +37,7 @@ import {
   setSelectedBarRange,
   setSelection,
   setSelectionSource,
+  setShiftDrawActive,
   type PointerTool,
 } from './core/selection';
 import {
@@ -111,11 +114,20 @@ import {
 import type { AccidentalType, AppMode, ArticulationType, DrumKitId, OrnamentType } from './core/types';
 import { bindMixerAddTrackButton, renderMixerView, updateMixerMeters } from './renderers/mixer';
 import { renderPianoRoll, updatePianoRollPlayhead } from './renderers/pianoRoll';
-import { getShowChordSymbols, setShowChordSymbols } from './renderers/scoreDraw';
+import {
+  DEFAULT_SCORE_ZOOM,
+  MAX_SCORE_ZOOM,
+  MIN_SCORE_ZOOM,
+  SCORE_ZOOM_STEP,
+  getScoreZoomScale,
+  getShowChordSymbols,
+  setShowChordSymbols,
+} from './renderers/scoreDraw';
 import {
   bindScoreInteractions,
   getShowNoteNames,
   renderScoreSVG,
+  syncScorePointerCursor,
   toggleNoteNames,
   updateScorePlayhead,
 } from './renderers/scoreSvg';
@@ -350,7 +362,7 @@ function syncEntryToolbarUI(): void {
 }
 
 function syncToolButtons(): void {
-  const cur = getPointerTool();
+  const cur = getEffectivePointerTool();
   document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((b) => {
     const active = b.dataset.tool === cur;
     b.className = `tool-btn font-semibold rounded-[3px] cursor-pointer ${
@@ -684,6 +696,41 @@ function syncSigChangesStrip(): void {
   );
 }
 
+function syncZoomUI(): void {
+  const btn = document.getElementById('btn-score-zoom-reset');
+  if (btn) btn.textContent = `${Math.round(getScoreZoomScale() * 100)}%`;
+}
+
+function zoomScoreBy(delta: number): void {
+  const next = Math.max(MIN_SCORE_ZOOM, Math.min(MAX_SCORE_ZOOM, (state.scoreZoom || DEFAULT_SCORE_ZOOM) + delta));
+  if (next !== state.scoreZoom) {
+    state.scoreZoom = next;
+    renderAll();
+  }
+}
+
+function resetScoreZoom(): void {
+  if (state.scoreZoom !== DEFAULT_SCORE_ZOOM) {
+    state.scoreZoom = DEFAULT_SCORE_ZOOM;
+    renderAll();
+  }
+}
+
+function zoomPrBy(delta: number): void {
+  const next = Math.max(160, Math.min(420, (state.prZoom || 240) + delta));
+  if (next !== state.prZoom) {
+    state.prZoom = next;
+    renderPianoRoll(renderAll);
+  }
+}
+
+function resetPrZoom(): void {
+  if (state.prZoom !== 240) {
+    state.prZoom = 240;
+    renderPianoRoll(renderAll);
+  }
+}
+
 function renderAll(): void {
   pruneSelection();
   pruneBarSelection(getTotalBars(state));
@@ -699,6 +746,7 @@ function renderAll(): void {
   if (swingDrawer) swingDrawer.textContent = `${state.swing}%`;
 
   syncArrangementUI();
+  syncZoomUI();
   syncEntryToolbarUI();
   syncToolButtons();
   syncNoteNamesButton();
@@ -713,6 +761,7 @@ function renderAll(): void {
   renderChordTrack(renderAll);
   renderLaneHeaders(renderAll);
   renderScoreSVG();
+  syncScorePointerCursor();
   renderScoreTrackActions(renderAll);
   renderInspector(renderAll);
   renderStepGrid(renderAll);
@@ -879,14 +928,9 @@ function bindGlobalControls(): void {
     sel.value = '';
     renderAll();
   });
-  document.getElementById('btn-score-zoom-out')?.addEventListener('click', () => {
-    state.scoreZoom = Math.max(110, state.scoreZoom - 24);
-    renderAll();
-  });
-  document.getElementById('btn-score-zoom-in')?.addEventListener('click', () => {
-    state.scoreZoom = Math.min(280, state.scoreZoom + 24);
-    renderAll();
-  });
+  document.getElementById('btn-score-zoom-out')?.addEventListener('click', () => zoomScoreBy(-SCORE_ZOOM_STEP));
+  document.getElementById('btn-score-zoom-reset')?.addEventListener('click', resetScoreZoom);
+  document.getElementById('btn-score-zoom-in')?.addEventListener('click', () => zoomScoreBy(SCORE_ZOOM_STEP));
 
   // Clicking anywhere off interactive controls/selections deselects both bars and notes
   document.addEventListener('mousedown', (e) => {
@@ -929,6 +973,7 @@ function bindGlobalControls(): void {
         renderChordTrack(renderAll);
         renderLaneHeaders(renderAll);
         renderScoreSVG();
+  syncScorePointerCursor();
       });
     });
     ro.observe(scoreScrollEl);
@@ -936,7 +981,11 @@ function bindGlobalControls(): void {
 
   // Tool, Key, Concert/Transposing Controls
   document.querySelectorAll<HTMLButtonElement>('.tool-btn').forEach((btn) =>
-    btn.addEventListener('click', () => { setPointerTool(btn.dataset.tool as PointerTool); syncToolButtons(); })
+    btn.addEventListener('click', () => {
+      setPointerTool(btn.dataset.tool as PointerTool);
+      syncToolButtons();
+      syncScorePointerCursor();
+    })
   );
   document.getElementById('btn-select-all')?.addEventListener('click', selectAllActiveNotes);
   document.getElementById('btn-paste-notes')?.addEventListener('click', pasteCopiedNotes);
@@ -1158,21 +1207,72 @@ function bindGlobalControls(): void {
     shiftTrackOctave(state.activePrLane, 1, selectedNoteIds.size ? selectedNoteIds : undefined);
     renderAll();
   });
-  document.getElementById('btn-pr-zoom-out')?.addEventListener('click', () => {
-    state.prZoom = Math.max(160, state.prZoom - 40);
-    renderPianoRoll(renderAll);
-  });
-  document.getElementById('btn-pr-zoom-in')?.addEventListener('click', () => {
-    state.prZoom = Math.min(420, state.prZoom + 40);
-    renderPianoRoll(renderAll);
-  });
+  document.getElementById('btn-pr-zoom-out')?.addEventListener('click', () => zoomPrBy(-40));
+  document.getElementById('btn-pr-zoom-in')?.addEventListener('click', () => zoomPrBy(40));
+
+  // Intercept browser zoom (Ctrl/Cmd + / - / 0 and Ctrl/Cmd + wheel) and route to internal zoom
+  const isZoomTargetPianoRoll = (targetEl: Element | null): boolean =>
+    state.drawerTab === 'pr' && Boolean(
+      targetEl?.closest('#panel-pr, #pr-extra-controls') ||
+      document.getElementById('panel-pr')?.matches(':hover')
+    );
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const isZoomIn = e.key === '+' || e.key === '=' || e.key === 'Add' || e.code === 'Equal' || e.code === 'NumpadAdd';
+      const isZoomOut = e.key === '-' || e.key === '_' || e.key === 'Subtract' || e.code === 'Minus' || e.code === 'NumpadSubtract';
+      const isZoomReset = e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0';
+      if (!isZoomIn && !isZoomOut && !isZoomReset) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isZoomTargetPianoRoll(e.target instanceof Element ? e.target : null)) {
+        if (isZoomIn) zoomPrBy(40);
+        else if (isZoomOut) zoomPrBy(-40);
+        else resetPrZoom();
+      } else {
+        if (isZoomIn) zoomScoreBy(SCORE_ZOOM_STEP);
+        else if (isZoomOut) zoomScoreBy(-SCORE_ZOOM_STEP);
+        else resetScoreZoom();
+      }
+    },
+    { capture: true }
+  );
+
+  let wheelZoomAccum = 0;
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault();
+      wheelZoomAccum += e.deltaY;
+      if (Math.abs(wheelZoomAccum) < 40) return;
+      const zoomIn = wheelZoomAccum < 0;
+      wheelZoomAccum = 0;
+      if (isZoomTargetPianoRoll(e.target instanceof Element ? e.target : null)) {
+        zoomPrBy(zoomIn ? 40 : -40);
+      } else {
+        zoomScoreBy(zoomIn ? SCORE_ZOOM_STEP : -SCORE_ZOOM_STEP);
+      }
+    },
+    { passive: false, capture: true }
+  );
 
   // Global Shortcuts & Musical Typing / Live Recording
   window.addEventListener('keydown', (e) => {
     const targetEl = e.target as HTMLElement | null;
+    const mod = e.ctrlKey || e.metaKey;
     const tag = targetEl?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (targetEl?.closest('.cs-wrap, .cs-menu')) return;
+
+    if (e.key === 'Shift' && getPointerTool() === 'select' && !isShiftDrawActive()) {
+      setShiftDrawActive(true);
+      syncToolButtons();
+      syncScorePointerCursor();
+      return;
+    }
 
     if (e.code === 'Escape') {
       if (isSaveReviewModalOpen()) { closeSaveReviewModal(); return; }
@@ -1196,7 +1296,6 @@ function bindGlobalControls(): void {
       return;
     }
 
-    const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       void quickSaveActiveTrack(renderAll);
@@ -1477,10 +1576,23 @@ function bindGlobalControls(): void {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (e.key === 'Shift' && isShiftDrawActive()) {
+      setShiftDrawActive(false);
+      syncToolButtons();
+      syncScorePointerCursor();
+    }
     const midi = KEYBOARD_NOTE_MAP[e.key.toLowerCase()];
     if (midi !== undefined) {
       const lane = state.mode === 'soundlab' ? state.soundLabLane : state.drawerTab === 'pr' ? state.activePrLane : 'melody';
       highlightMiniPianoKey(getMiniPianoBaseMidi(lane) + (midi - 60), false);
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    if (isShiftDrawActive()) {
+      setShiftDrawActive(false);
+      syncToolButtons();
+      syncScorePointerCursor();
     }
   });
 }

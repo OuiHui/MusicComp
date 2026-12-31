@@ -16,7 +16,6 @@ const BEATS_PER_BAR = 4;
 export const BAR_TICKS = PPQ * BEATS_PER_BAR;   // 1920 (default 4/4 bar)
 export const MAX_BARS = 64;
 export const STEP_TICKS = PPQ / 4;              // 120 (16th note)
-export const MAX_EXTRA_TRACKS = 6;
 
 export const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 export const NOTE_NAMES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;

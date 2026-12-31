@@ -1,5 +1,6 @@
 import { DRUM_ROWS } from '../core/constants';
 import {
+  classifyDurationTicks,
   formatKeyShort,
   getBarChangeHeaderMetrics,
   getBarDurationTicks,
@@ -88,9 +89,16 @@ export function openPrintableScore(s: AppState): void {
         const tOff = tr.role === 'rhythm' ? 0 : getScoreTranspositionOffset(getTrackInstrument(tKey, s), s.concertPitch);
         const ref = getClefRefStep(clef);
         const leftPad = Math.max(18, metrics.padLeft + 4);
+        const isCenteredWhole =
+          tr.role !== 'rhythm' &&
+          notes.length > 0 &&
+          notes.every((x) => x.startTick === barStart && classifyDurationTicks(x.durationTicks).type === 'whole' && x.durationTicks >= barDur);
 
         notes.forEach((n: NoteEvent) => {
-          const nx = bx + leftPad + ((n.startTick - barStart) / barDur) * Math.max(24, barW - leftPad - 8);
+          const usableBarW = Math.max(24, barW - leftPad - 8);
+          const nx = isCenteredWhole
+            ? bx + leftPad + usableBarW / 2
+            : bx + leftPad + ((n.startTick - barStart) / barDur) * usableBarW;
           if (tr.role === 'rhythm') {
             const row = DRUM_ROWS.find((r) => r.midi === n.pitchMidi);
             const ny = top + (row ? (row.staffY - 318) * 0.78 : 16);

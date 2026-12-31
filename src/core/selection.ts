@@ -11,7 +11,8 @@ export interface BarRange {
 }
 
 export const selectedNoteIds = new Set<string>();
-let pointerTool: PointerTool = 'draw';
+let pointerTool: PointerTool = 'select';
+let shiftDrawActive = false;
 let selectionSource: SelectionSource = 'score';
 let activeScoreTrackKey: string | null = null;
 let selectedBarRange: BarRange | null = null;
@@ -99,6 +100,19 @@ export function getPointerTool(): PointerTool {
 
 export function setPointerTool(tool: PointerTool): void {
   pointerTool = tool;
+}
+
+export function isShiftDrawActive(): boolean {
+  return shiftDrawActive;
+}
+
+export function setShiftDrawActive(active: boolean): void {
+  shiftDrawActive = active;
+}
+
+export function getEffectivePointerTool(shiftKey?: boolean): PointerTool {
+  if (pointerTool === 'select' && (shiftKey ?? shiftDrawActive)) return 'draw';
+  return pointerTool;
 }
 
 export function clearSelection(): void {

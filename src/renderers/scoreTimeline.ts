@@ -69,11 +69,14 @@ import { buildChordPitches, computeRoman, formatChordSymbol } from '../core/theo
 import type { ClefType, CoreRemovableTrackKey } from '../core/types';
 import { showToast } from '../ui/toast';
 import {
+  ROW_STRIDE,
+  SCORE_LEFT,
   computeAnimationDiff,
   getNewlyAddedBarStart,
   getNewlyAddedSysStart,
   getNewlyAddedTrackKeys,
   getScoreSystems,
+  getScoreZoomScale,
   getShowChordSymbols,
   markTrackAddedForAnim,
   renderScoreSVG,
@@ -221,6 +224,8 @@ export function syncScoreSystemsShell(onChange?: () => void): ScoreSystem[] {
   const newSysStart = getNewlyAddedSysStart();
 
   const showChords = getShowChordSymbols();
+  const s = getScoreZoomScale();
+  const scaledLeftW = (SCORE_LEFT * s).toFixed(2);
   const hasChords = state.chords.length > 0;
   const chordRowH = hasChords ? 'h-[46px]' : 'h-[28px]';
   const chordTrackActive = hasActiveChordTrack(state);
@@ -239,6 +244,8 @@ export function syncScoreSystemsShell(onChange?: () => void): ScoreSystem[] {
       const barLabel = sys.startBar === sys.endBar ? `Bar ${sys.startBar + 1}` : `Bars ${sys.startBar + 1}–${sys.endBar + 1}`;
       const sysAnim = newSysStart >= 0 && si >= newSysStart ? ' anim-system-enter' : '';
       const meterTxt = formatTimeSig(getBarTimeSig(sys.startBar, state));
+      const scaledViewW = (sys.viewW * s).toFixed(2);
+      const scaledViewH = (sys.viewH * s).toFixed(2);
       const chordHeaderHtml = showChords
         ? `<div class="${chordRowH} px-2 border-b border-[#2C2F35] flex items-center justify-between gap-1 group/chd" title="${chordHeaderTitle}">
               <div class="flex flex-col justify-center min-w-0">
@@ -249,23 +256,23 @@ export function syncScoreSystemsShell(onChange?: () => void): ScoreSystem[] {
             </div>`
         : '';
       const meterInRuler = showChords
-        ? `<div class="w-[88px] shrink-0"></div>`
-        : `<button type="button" class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</button>`;
+        ? `<div class="shrink-0" style="width:${scaledLeftW}px"></div>`
+        : `<button type="button" class="chord-header-meter shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" style="width:${scaledLeftW}px" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</button>`;
       const chordTimelineHtml = showChords
         ? `<div class="flex ${chordRowH} border-b border-[#3B3F47] bg-[#1B1D20]">
-              <div class="chord-header-meter w-[88px] shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</div>
+              <div class="chord-header-meter shrink-0 border-r border-[#2C2F35] flex items-center justify-center font-mono-tech text-[10px] font-semibold text-[#7CC4FA] cursor-pointer hover:bg-[#23262C]" style="width:${scaledLeftW}px" data-sys-meter="${sys.startBar}" title="Click to change Time Signature">${meterTxt}</div>
               <div class="chord-track flex divide-x divide-[#2C2F35]" data-sys-chord="${si}"></div>
             </div>`
         : '';
       return `
-        <div class="score-system flex border border-[#3B3F47] bg-[#17191C] rounded-[3px] w-full overflow-hidden${sysAnim}" data-sys-idx="${si}">
+        <div class="score-system flex border border-[#3B3F47] bg-[#17191C] rounded-[3px] min-w-full w-fit overflow-hidden${sysAnim}" data-sys-idx="${si}">
           <div class="score-sys-headers w-[184px] shrink-0 bg-[#1B1D20] border-r border-[#3B3F47] flex flex-col">
             <div class="h-[22px] px-2 border-b border-[#2C2F35] flex items-center justify-between text-[10px] font-mono-tech text-[#8C8880] uppercase">
               <span>${barLabel}</span>
               ${systems.length > 1 ? `<span class="text-[#5A9BD4]/85">Line ${si + 1}</span>` : ''}
             </div>
             ${chordHeaderHtml}
-            <div class="lane-headers-list flex flex-col divide-y divide-[#2C2F35]" data-sys-headers="${si}"></div>
+            <div class="lane-headers-list flex flex-col divide-y divide-[#2C2F35]" data-sys-headers="${si}" style="padding-top:${(4 * s).toFixed(2)}px"></div>
           </div>
           <div class="score-sys-timeline relative flex flex-col flex-1 min-w-0 bg-[#17191C] overflow-hidden" data-sys-timeline="${si}">
             <div class="flex h-[22px] border-b border-[#2C2F35] bg-[#121417]">
@@ -274,7 +281,7 @@ export function syncScoreSystemsShell(onChange?: () => void): ScoreSystem[] {
             </div>
             ${chordTimelineHtml}
             <div class="relative bg-[#17191C]">
-              <svg class="score-system-svg block cursor-crosshair" data-sys-idx="${si}" viewBox="0 0 ${sys.viewW} ${sys.viewH}" style="width:${sys.viewW}px;height:${sys.viewH}px"></svg>
+              <svg class="score-system-svg block cursor-crosshair" data-sys-idx="${si}" viewBox="0 0 ${sys.viewW} ${sys.viewH}" style="width:${scaledViewW}px;height:${scaledViewH}px"></svg>
             </div>
           </div>
         </div>`;
@@ -318,13 +325,13 @@ export function renderScoreTrackActions(onChange: () => void): void {
     .join('');
 
   el.innerHTML = `
-    <button id="btn-score-add-track" type="button" class="hw-btn px-3 py-1.5 text-[12px] font-semibold text-[#7CC4FA] border-[#5A9BD4]/50" title="Add another instrument line (up to 6 extra)">+ Add Track</button>
+    <button id="btn-score-add-track" type="button" class="hw-btn px-3 py-1.5 text-[12px] font-semibold text-[#7CC4FA] border-[#5A9BD4]/50" title="Add another instrument line">+ Add Track</button>
     ${restoreBtns}
   `;
 
   el.querySelector('#btn-score-add-track')?.addEventListener('click', () => {
     const t = addExtraTrack('violin');
-    if (!t) { showToast('Maximum 6 extra tracks reached.', true); return; }
+    if (!t) return;
     if (t.id) markTrackAddedForAnim(t.id);
     audioEngine.syncAllChannelStrips();
     onChange();
@@ -582,6 +589,7 @@ function applyLiveBarSelectionClasses(start: number, end: number): void {
 // =========================================================================
 export function renderSectionStrip(onChange: () => void): void {
   const systems = getScoreSystems();
+  const s = getScoreZoomScale();
   const totalBars = getTotalBars(state);
   const newBarStart = getNewlyAddedBarStart();
 
@@ -592,7 +600,7 @@ export function renderSectionStrip(onChange: () => void): void {
     el.innerHTML = sys.bars
       .map((bg) => {
         const b = bg.bar;
-        const barW = bg.w;
+        const barW = (bg.w * s).toFixed(2);
         const sec = state.sections.find((s) => s.bar === b);
         const sel = isBarSelected(b);
         const kChange = b > 0 && isKeyChangeBar(b, state);
@@ -635,7 +643,7 @@ export function renderSectionStrip(onChange: () => void): void {
         </div>`;
       })
       .join('');
-    el.style.width = `${sys.scoreW}px`;
+    el.style.width = `${(sys.scoreW * s).toFixed(2)}px`;
   });
 
   const root = document.getElementById('score-systems');
@@ -807,6 +815,7 @@ export function renderSectionStrip(onChange: () => void): void {
 export function renderChordTrack(onChange: () => void): void {
   if (!getShowChordSymbols()) return;
   const systems = getScoreSystems();
+  const s = getScoreZoomScale();
   const newBarStart = getNewlyAddedBarStart();
 
   const hasAnyChords = state.chords.length > 0;
@@ -819,7 +828,7 @@ export function renderChordTrack(onChange: () => void): void {
     el.innerHTML = sys.bars
       .map((bg) => {
         const b = bg.bar;
-        const barW = bg.w;
+        const barW = (bg.w * s).toFixed(2);
         const barChords = getChordsForBar(b);
         const sel = b === state.selectedChordBar;
         const inRange = isBarSelected(b);
@@ -865,7 +874,7 @@ export function renderChordTrack(onChange: () => void): void {
           </div>`;
       })
       .join('');
-    el.style.width = `${sys.scoreW}px`;
+    el.style.width = `${(sys.scoreW * s).toFixed(2)}px`;
   });
 
   const root = document.getElementById('score-systems');
@@ -974,6 +983,9 @@ export function renderLaneHeaders(onChange?: () => void): void {
   const preferFlats = (SCALES[state.keyMode] ?? SCALES['C Major']).preferFlats;
   const tracks = getAllTracks(state);
   const systems = getScoreSystems();
+  const s = getScoreZoomScale();
+  const rowH = `${(ROW_STRIDE * s).toFixed(2)}px`;
+  const isCompactZoom = s < 0.96;
   const addedKeys = getNewlyAddedTrackKeys();
 
   systems.forEach((sys) => {
@@ -1000,8 +1012,9 @@ export function renderLaneHeaders(onChange?: () => void): void {
 
         if (!isPrimary) {
           const clef = getTrackClef(t);
+          const padCls = s < 0.8 ? 'py-1' : 'py-2';
           return `
-          <div data-lane-row="${key}" class="h-[104px] px-2 py-2 flex flex-col justify-between border-l-[3px]${animCls}${activeCls}" style="border-left-color:${accent}">
+          <div data-lane-row="${key}" class="px-2 ${padCls} flex flex-col justify-between border-l-[3px] overflow-hidden${animCls}${activeCls}" style="height:${rowH}; border-left-color:${accent}">
             <div class="min-w-0">
               <div class="flex items-center justify-between gap-1">
                 <div class="flex items-center gap-0.5 min-w-0 flex-1">
@@ -1013,11 +1026,58 @@ export function renderLaneHeaders(onChange?: () => void): void {
                   <button data-s="${key}" class="w-5 h-5 text-[9.5px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
                 </div>
               </div>
-              ${safeSub ? `<div class="text-[10px] text-[#8C8880] truncate mt-0.5 pl-3.5">${safeSub}</div>` : ''}
+              ${safeSub && s >= 0.72 ? `<div class="text-[10px] text-[#8C8880] truncate mt-0.5 pl-3.5">${safeSub}</div>` : ''}
             </div>
             <div class="flex items-center justify-between text-[9.5px] font-mono-tech text-[#6F7480] uppercase">
               <span>${clef}</span>
               <span>${Math.round(t.volume * 100)}%</span>
+            </div>
+          </div>`;
+        }
+
+        if (isCompactZoom) {
+          const rmBtn = isRemovable ? `<button data-rm-track="${key}" class="w-4 h-4 text-[10px] leading-none border rounded-[3px] bg-[#2B1715] border-[#6E2D24] text-[#FFB4A2] hover:bg-[#3F1E1A] cursor-pointer" title="${rmTitle}">×</button>` : '';
+          if (isRhythm) {
+            return `
+            <div data-lane-row="${key}" class="px-2 py-1 flex flex-col justify-between border-l-[3px] overflow-hidden${animCls}${activeCls}" style="height:${rowH}; border-left-color:${accent}">
+              <div class="flex items-center justify-between gap-1 min-w-0">
+                <div class="flex items-center gap-0.5 min-w-0 flex-1">
+                  <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+                  <button data-preview-lane="${key}" class="text-left text-[10.5px] font-bold text-[#E8E4DA] hover:text-white cursor-pointer truncate">${safeDisplay}</button>
+                </div>
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button data-m="${key}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                  <button data-s="${key}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                  ${rmBtn}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
+                <span class="font-mono-tech text-[9.5px] text-[#A6A196] w-[22px] text-right">${Math.round(t.volume * 100)}</span>
+              </div>
+            </div>`;
+          }
+          const inst = getTrackInstrument(key);
+          const clef = getTrackClef(t);
+          return `
+          <div data-lane-row="${key}" class="px-2 py-1 flex flex-col justify-between border-l-[3px] overflow-hidden${animCls}${activeCls}" style="height:${rowH}; border-left-color:${accent}">
+            <div class="flex items-center justify-between gap-1 min-w-0">
+              <div class="flex items-center gap-0.5 min-w-0 flex-1">
+                <span class="lane-drag-grip" data-drag-lane="${key}" title="Drag to reorder row">⋮⋮</span>
+                <select data-lane-inst="${key}" data-cs-search="true" data-cs-search-placeholder="Search instruments…" data-cs-empty="No matching instruments" class="lane-inst-select font-semibold min-w-0" aria-label="${safeDisplay} instrument">${buildInstrumentSelectOptions({ selectedId: inst.id })}</select>
+              </div>
+              <div class="flex items-center gap-0.5 shrink-0">
+                <button data-m="${key}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.muted ? 'bg-[#E05A3A] text-white border-[#B44126]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">M</button>
+                <button data-s="${key}" class="w-4 h-4 text-[9px] font-mono-tech font-bold border rounded-[3px] cursor-pointer ${t.solo ? 'bg-[#E5A23A] text-[#141517] border-[#B87D22]' : 'bg-[#141517] text-[#A6A196] border-[#3B3F47]'}">S</button>
+                ${rmBtn}
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <select data-lane-clef="${key}" class="bg-[#141517] border border-[#30343C] rounded-[3px] text-[9.5px] text-[#D8D4CA] px-0.5 py-0 outline-none cursor-pointer shrink-0" title="Clef">
+                ${CLEF_OPTIONS.map((co) => `<option value="${co.id}"${co.id === clef ? ' selected' : ''}>${co.short}</option>`).join('')}
+              </select>
+              <input data-v="${key}" type="range" min="0" max="1" step="0.02" value="${t.volume}" class="hw-slider w-full" />
+              <span class="font-mono-tech text-[9.5px] text-[#A6A196] w-[22px] text-right">${Math.round(t.volume * 100)}</span>
             </div>
           </div>`;
         }
@@ -1091,7 +1151,7 @@ export function renderLaneHeaders(onChange?: () => void): void {
         }
 
         return `
-        <div data-lane-row="${key}" class="h-[104px] px-2 py-1.5 flex flex-col justify-between border-l-[3px]${animCls}${activeCls}" style="border-left-color:${accent}">
+        <div data-lane-row="${key}" class="px-2 py-1.5 flex flex-col justify-between border-l-[3px] overflow-hidden${animCls}${activeCls}" style="height:${rowH}; border-left-color:${accent}">
           <div class="min-w-0 flex flex-col gap-1">
             ${headerTopHtml}
           </div>

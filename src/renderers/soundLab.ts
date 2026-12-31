@@ -400,7 +400,7 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
 
   document.getElementById('btn-sl-add-layer')?.addEventListener('click', () => {
     const t = addExtraTrack('fm-dx-ep');
-    if (!t) { showToast('Max 6 extra tracks reached.', true); return; }
+    if (!t) return;
     state.soundLabLane = getTrackKey(t);
     audioEngine.syncAllChannelStrips(); onInstrumentChange();
     showToast(`Added ${getTrackDisplayName(t, state)}!`);

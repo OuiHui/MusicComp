@@ -40,7 +40,7 @@ export function assignImportedTracks(
     else if (bass.length === 0 && tr.isBassHint) bass.push(...tr.notes);
     else if (melody.length === 0) melody.push(...tr.notes);
     else if (harmony.length === 0) harmony.push(...tr.notes);
-    else if (extraTracks.length < 6) {
+    else {
       extraTracks.push({
         role: 'melody',
         id: `extra-${uid()}`,
@@ -103,6 +103,8 @@ export function downloadScoreSVG(s: AppState): void {
     clone.setAttribute('y', String(y));
     clone.setAttribute('width', String(w));
     clone.setAttribute('height', String(h));
+    clone.style.width = '';
+    clone.style.height = '';
     placed.push({ node: clone, w, h, y });
     y += h + gap;
   });

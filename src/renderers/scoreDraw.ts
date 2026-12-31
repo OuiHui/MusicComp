@@ -54,9 +54,18 @@ import {
 export const SCORE_LEFT = 88;
 export const ROW_STRIDE = 104;
 export const HEADER_COL_W = 184;
+export const DEFAULT_SCORE_ZOOM = 204;
+export const MIN_SCORE_ZOOM = 108;
+export const MAX_SCORE_ZOOM = 348;
+export const SCORE_ZOOM_STEP = 24;
 const STAFF_PAD_TOP = 38;
 const LINE_GAP = 9;
 export const STEP_PX = LINE_GAP / 2;
+
+export function getScoreZoomScale(): number {
+  const z = Math.max(MIN_SCORE_ZOOM, Math.min(MAX_SCORE_ZOOM, state.scoreZoom || DEFAULT_SCORE_ZOOM));
+  return z / DEFAULT_SCORE_ZOOM;
+}
 
 const NOTE_LABELS_KEY = 'cadencelab_note_labels_v1';
 let showNoteNames = true;
@@ -203,8 +212,10 @@ export function getAvailableBarsWidth(): number {
       lastKnownContainerW = scroller.clientWidth;
     }
   }
-  // Subtract horizontal padding (20px), border (2px), left headers (184px), clef/key/time (88px), right pad (14px)
-  return Math.max(160, lastKnownContainerW - 22 - HEADER_COL_W - SCORE_LEFT - 14);
+  const s = getScoreZoomScale();
+  // Subtract horizontal padding (20px), border (2px), left headers (184px), scaled clef/key/time (SCORE_LEFT * s), scaled right pad (14 * s)
+  const screenUsableW = lastKnownContainerW - 22 - HEADER_COL_W - SCORE_LEFT * s - 14 * s;
+  return Math.max(DEFAULT_SCORE_ZOOM, screenUsableW / s);
 }
 
 export function getScoreBarGeometries(): BarGeometry[] {
@@ -214,7 +225,7 @@ export function getScoreBarGeometries(): BarGeometry[] {
 
 export function getScoreSystems(): ScoreSystem[] {
   const totalBars = getTotalBars(state);
-  const baseBarW = Math.max(110, Math.min(280, state.scoreZoom || 204));
+  const baseBarW = DEFAULT_SCORE_ZOOM;
   const usableW = getAvailableBarsWidth();
   const tracks = getAllTracks(state);
   const viewH = Math.max(148, STAFF_PAD_TOP + Math.max(1, tracks.length) * ROW_STRIDE + 8);
@@ -292,6 +303,42 @@ export function getScoreLayout() {
 export function xForTickInBar(tick: number, bg: BarGeometry): number {
   const padLeft = getBarChangeHeaderMetrics(bg.bar, state).padLeft;
   return bg.x + padLeft + ((tick - bg.startTick) / Math.max(1, bg.durTicks)) * Math.max(40, bg.w - padLeft - 10);
+}
+
+export function getBarCenterX(bg: BarGeometry): number {
+  const padLeft = getBarChangeHeaderMetrics(bg.bar, state).padLeft;
+  return bg.x + padLeft + Math.max(40, bg.w - padLeft - 10) / 2;
+}
+
+/**
+ * Returns true when an onset at `startTick` consists solely of full-bar whole note(s)
+ * with no other events in the bar, so standard engraving centers them in the measure.
+ */
+export function isCenteredWholeEventInBar(
+  barNotes: NoteEvent[],
+  startTick: number,
+  bg: BarGeometry
+): boolean {
+  if (startTick !== bg.startTick || !barNotes.length) return false;
+  let hasWholeNote = false;
+  for (const n of barNotes) {
+    if (n.startTick !== bg.startTick) return false;
+    if (n.isRest) {
+      if (n.durationTicks < bg.durTicks) return false;
+    } else {
+      if (classifyDurationTicks(n.durationTicks).type !== 'whole') return false;
+      if (n.durationTicks < bg.durTicks) return false;
+      hasWholeNote = true;
+    }
+  }
+  return hasWholeNote;
+}
+
+export function xForBarNoteTick(tick: number, bg: BarGeometry, barNotes: NoteEvent[]): number {
+  if (isCenteredWholeEventInBar(barNotes, tick, bg)) {
+    return getBarCenterX(bg);
+  }
+  return xForTickInBar(tick, bg);
 }
 
 export function xForTickInLayout(tick: number, bars: BarGeometry[]): number {
@@ -523,11 +570,10 @@ function drawPitchedStaffNotes(track: PitchedTrack, staffTop: number, sys: Score
       return chosen;
     };
     const barAlts = new Map<number, number>();
-    const xForBarTick = (t: number) => xForTickInBar(t, bg);
-
     const barNotes = sysNotes
       .filter((n) => n.startTick >= barStart && n.startTick < barEnd)
       .sort((a, b) => a.startTick - b.startTick || a.pitchMidi - b.pitchMidi);
+    const xForBarTick = (t: number) => xForBarNoteTick(t, bg, barNotes);
 
     // Render safety-net rest glyphs for leading/interior gaps only when the voice fits cleanly inside the bar
     const activeVoices = new Set<1 | 2>(barNotes.map((n) => (n.voice ?? 1) as 1 | 2));
@@ -1215,14 +1261,15 @@ function renderSystemSvgMarkup(sys: ScoreSystem, tracks: Track[], totalBars: num
       if (!container) return;
 
       const { systems, totalBars, tracks } = getScoreLayout();
+      const scale = getScoreZoomScale();
       renderedNotes = [];
 
       systems.forEach((sys) => {
         const svg = container.querySelector<SVGSVGElement>(`.score-system-svg[data-sys-idx="${sys.sysIdx}"]`);
         if (!svg) return;
         svg.setAttribute('viewBox', `0 0 ${sys.viewW} ${sys.viewH}`);
-        svg.style.width = `${sys.viewW}px`;
-        svg.style.height = `${sys.viewH}px`;
+        svg.style.width = `${(sys.viewW * scale).toFixed(2)}px`;
+        svg.style.height = `${(sys.viewH * scale).toFixed(2)}px`;
         svg.innerHTML = renderSystemSvgMarkup(sys, tracks, totalBars);
       });
     }

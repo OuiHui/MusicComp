@@ -25,6 +25,7 @@ import {
   clearSelectedBarRange,
   clearSelection,
   getBarSelectionAnchor,
+  getEffectivePointerTool,
   getPointerTool,
   getSelectedBarRange,
   isBarSelected,
@@ -614,7 +615,9 @@ export function renderPianoRoll(onChange: () => void): void {
       const contRect = container.getBoundingClientRect();
       const startX = e.clientX - contRect.left;
       const startY = e.clientY - contRect.top;
-      const addMod = e.shiftKey || e.ctrlKey || e.metaKey;
+      const isShiftDraw = getPointerTool() === 'select' && e.shiftKey;
+      const isSelect = getEffectivePointerTool(e.shiftKey) === 'select';
+      const addMod = isShiftDraw ? (e.ctrlKey || e.metaKey) : (e.shiftKey || e.ctrlKey || e.metaKey);
       const baseSelected = addMod ? new Set(selectedNoteIds) : new Set<string>();
       const marq = document.getElementById('pr-marquee');
       let boxDragging = false;
@@ -657,7 +660,7 @@ export function renderPianoRoll(onChange: () => void): void {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         marq?.classList.add('hidden');
-        if (boxDragging || getPointerTool() === 'select' || (selectedNoteIds.size > 0 && !addMod)) {
+        if (boxDragging || isSelect || (selectedNoteIds.size > 0 && !addMod)) {
           if (!boxDragging) clearSelection();
           onChange();
           return;

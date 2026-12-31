@@ -30,7 +30,7 @@ import {
   isMidiInRange,
   isMidiInSweetSpot,
 } from '../src/core/instruments';
-import { buildMidiBytes, buildMusicXml, parseMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
+import { assignImportedTracks, buildMidiBytes, buildMusicXml, parseMidiBytes, validateProjectJSON, writeVLQ } from '../src/core/io';
 import {
   expandPlaybackBarOrder,
   formatKeyShort,
@@ -50,14 +50,31 @@ import {
 } from '../src/core/meter';
 import {
   clearSelectedBarRange,
+  getEffectivePointerTool,
   getPlaybackBarRange,
+  getPointerTool,
   getSelectedBarRange,
   isBarSelected,
+  isShiftDrawActive,
   pruneBarSelection,
+  setPointerTool,
   setSelectedBarRange,
+  setShiftDrawActive,
 } from '../src/core/selection';
 import { runLinter } from '../src/core/linter';
-import { findNoteAtSvgPoint, resolveChordTieDir, resolveCurveDir, resolveStemUp } from '../src/renderers/scoreDraw';
+import {
+  DEFAULT_SCORE_ZOOM,
+  findNoteAtSvgPoint,
+  getBarCenterX,
+  getScoreSystems,
+  getScoreZoomScale,
+  isCenteredWholeEventInBar,
+  resolveChordTieDir,
+  resolveCurveDir,
+  resolveStemUp,
+  xForBarNoteTick,
+  xForTickInBar,
+} from '../src/renderers/scoreDraw';
 import {
   addBars,
   addChordAtBarBeat,
@@ -150,6 +167,7 @@ import {
   setNoteLyric,
   setNoteOrnament,
   setSectionAtBar,
+  state,
   setTempoChange,
   setTimeSignature,
   setTrackClef,
@@ -2145,5 +2163,113 @@ describe('Insert Before Note & Quick Chord Builder', () => {
     expect(s2.trackOrder).toBeDefined();
     moveTrackInOrder('bass', 'harmony', 'after', s2);
     expect(s2.trackOrder).toBeUndefined();
+  });
+});
+
+describe('Whole note centering, unlimited tracks & proportional score zoom', () => {
+  it('centers full-bar whole notes and whole-note chords, while keeping partial/multi-event bars on beat 1', () => {
+    const bg44 = { bar: 0, x: 88, w: 204, startTick: 0, durTicks: 1920, sysIdx: 0 };
+    const center = getBarCenterX(bg44);
+    const beat1 = xForTickInBar(0, bg44);
+    expect(center).toBeGreaterThan(beat1 + 60);
+
+    // Single whole note filling 4/4
+    const singleWhole = [{ id: 'w1', pitchMidi: 60, startTick: 0, durationTicks: 1920, velocity: 0.8 }];
+    expect(isCenteredWholeEventInBar(singleWhole, 0, bg44)).toBe(true);
+    expect(xForBarNoteTick(0, bg44, singleWhole)).toBeCloseTo(center, 5);
+
+    // Whole-note chord (harmony or stacked melody) filling 4/4
+    const wholeChord = [
+      { id: 'c1', pitchMidi: 60, startTick: 0, durationTicks: 1920, velocity: 0.7 },
+      { id: 'c2', pitchMidi: 64, startTick: 0, durationTicks: 1920, velocity: 0.7 },
+      { id: 'c3', pitchMidi: 67, startTick: 0, durationTicks: 1920, velocity: 0.7 },
+    ];
+    expect(isCenteredWholeEventInBar(wholeChord, 0, bg44)).toBe(true);
+    expect(xForBarNoteTick(0, bg44, wholeChord)).toBeCloseTo(center, 5);
+
+    // Whole note in 4/4 + second voice quarters -> NOT centered (avoids collision)
+    const twoVoice = [
+      { id: 'v1w', pitchMidi: 67, startTick: 0, durationTicks: 1920, velocity: 0.8, voice: 1 as const },
+      { id: 'v2q', pitchMidi: 60, startTick: 480, durationTicks: 480, velocity: 0.8, voice: 2 as const },
+    ];
+    expect(isCenteredWholeEventInBar(twoVoice, 0, bg44)).toBe(false);
+    expect(xForBarNoteTick(0, bg44, twoVoice)).toBeCloseTo(beat1, 5);
+
+    // Partial whole note in 5/4 (1920 < 2400) -> NOT centered
+    const bg54 = { bar: 0, x: 88, w: 255, startTick: 0, durTicks: 2400, sysIdx: 0 };
+    expect(isCenteredWholeEventInBar(singleWhole, 0, bg54)).toBe(false);
+    expect(xForBarNoteTick(0, bg54, singleWhole)).toBeCloseTo(xForTickInBar(0, bg54), 5);
+  });
+
+  it('allows adding more than 6 extra tracks and preserves them across serialization and import', () => {
+    const s = createInitialState();
+    for (let i = 0; i < 10; i++) {
+      const added = addExtraTrack('violin', `EXTRA ${i + 1}`, s);
+      expect(added).not.toBeNull();
+    }
+    expect(s.extraTracks).toHaveLength(10);
+    expect(getAllTracks(s)).toHaveLength(14);
+
+    // Round-trip via JSON serialization preserves all 10 extra tracks
+    const parsed = JSON.parse(serializeState(s));
+    const restored = createInitialState();
+    applySerializedProject(parsed, restored);
+    expect(restored.extraTracks).toHaveLength(10);
+    expect(restored.extraTracks[9].name).toBe('EXTRA 10');
+
+    // Importing >10 tracks keeps all extra tracks
+    const imported = assignImportedTracks(
+      Array.from({ length: 12 }, (_, i) => ({
+        name: `Part ${i + 1}`,
+        isDrum: false,
+        isBassHint: false,
+        notes: [{ id: `n-${i}`, pitchMidi: 60 + (i % 12), startTick: 0, durationTicks: 480, velocity: 0.8 }],
+      })),
+      'MIDI'
+    );
+    expect(imported.extraTracks).toHaveLength(10);
+  });
+
+  it('scales score zoom uniformly using DEFAULT_SCORE_ZOOM and wraps systems by scaled width', () => {
+    const prevZoom = state.scoreZoom;
+    try {
+      state.scoreZoom = DEFAULT_SCORE_ZOOM;
+      expect(getScoreZoomScale()).toBeCloseTo(1, 5);
+      const sys1 = getScoreSystems();
+      const barW1 = sys1[0].bars[0].w;
+
+      // Zooming in increases scale factor while keeping internal SVG coordinates proportional
+      state.scoreZoom = DEFAULT_SCORE_ZOOM * 1.5;
+      expect(getScoreZoomScale()).toBeCloseTo(1.5, 5);
+      const sysBig = getScoreSystems();
+      expect(sysBig[0].bars[0].w).toBe(barW1); // uniform SVG viewBox scale, not horizontal-only stretch
+      expect(sysBig[0].viewH).toBe(sys1[0].viewH);
+
+      // Zooming out decreases scale factor and fits more bars per system
+      state.scoreZoom = 108;
+      expect(getScoreZoomScale()).toBeLessThan(0.6);
+      const sysSmall = getScoreSystems();
+      expect(sysSmall[0].bars.length).toBeGreaterThanOrEqual(sysBig[0].bars.length);
+    } finally {
+      state.scoreZoom = prevZoom;
+    }
+  });
+
+  it('defaults pointer tool to select and temporarily switches to draw while Shift is held', () => {
+    expect(getPointerTool()).toBe('select');
+    expect(getEffectivePointerTool()).toBe('select');
+    expect(getEffectivePointerTool(true)).toBe('draw');
+
+    setShiftDrawActive(true);
+    expect(isShiftDrawActive()).toBe(true);
+    expect(getEffectivePointerTool()).toBe('draw');
+    setShiftDrawActive(false);
+    expect(getEffectivePointerTool()).toBe('select');
+
+    // When explicitly in Draw mode, Shift does not flip back to Select
+    setPointerTool('draw');
+    expect(getEffectivePointerTool(true)).toBe('draw');
+    expect(getEffectivePointerTool(false)).toBe('draw');
+    setPointerTool('select');
   });
 });

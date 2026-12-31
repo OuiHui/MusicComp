@@ -737,10 +737,12 @@
             </div>
             <div class="tb-group">
               <div class="hw-seg" role="group" aria-label="Pointer tool">
-                <button data-tool="draw"
-                  class="tool-btn font-semibold rounded-[3px] bg-[#E8E4DA] text-[#141517] cursor-pointer">Draw</button>
                 <button data-tool="select"
-                  class="tool-btn font-semibold rounded-[3px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer">Select</button>
+                  class="tool-btn font-semibold rounded-[3px] bg-[#E8E4DA] text-[#141517] cursor-pointer"
+                  title="Select tool (default) — hold Shift to temporarily draw">Select</button>
+                <button data-tool="draw"
+                  class="tool-btn font-semibold rounded-[3px] text-[#A6A196] hover:text-[#E8E4DA] cursor-pointer"
+                  title="Draw tool — or hold Shift while in Select">Draw</button>
               </div>
               <button id="btn-select-all" class="hw-btn tb-btn-compact">All</button>
             </div>
@@ -855,8 +857,9 @@
           <div class="tb-group">
             <span class="micro-label">Zoom</span>
             <div class="hw-seg" role="group" aria-label="Score zoom">
-              <button id="btn-score-zoom-out" class="hw-btn seg-glyph text-[13px]" title="Zoom out">−</button>
-              <button id="btn-score-zoom-in" class="hw-btn seg-glyph text-[13px]" title="Zoom in">+</button>
+              <button id="btn-score-zoom-out" class="hw-btn seg-glyph text-[13px]" title="Zoom out (Ctrl −)">−</button>
+              <button id="btn-score-zoom-reset" class="hw-btn px-1.5 text-[10.5px] font-mono-tech min-w-[40px]" title="Reset zoom to 100% (Ctrl 0)">100%</button>
+              <button id="btn-score-zoom-in" class="hw-btn seg-glyph text-[13px]" title="Zoom in (Ctrl +)">+</button>
             </div>
           </div>
         </div>
@@ -967,7 +970,7 @@
         </div>
 
         <!-- Multi-System Wrapped Score (overflowing bars wrap down the page) -->
-        <div id="score-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-2.5 bg-[#141517]">
+        <div id="score-scroll" class="flex-1 overflow-y-auto overflow-x-auto p-2.5 bg-[#141517]">
           <div id="score-systems" class="flex flex-col gap-3 w-full"></div>
           <div id="score-track-actions" class="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5 pb-2"></div>
         </div>
@@ -1842,8 +1845,8 @@
           title="Pull out-of-key notes onto active scale">Scale Lock</button>
         <button id="btn-pr-oct-down" class="hw-btn px-2.5 text-[12px]">−Oct</button>
         <button id="btn-pr-oct-up" class="hw-btn px-2.5 text-[12px]">+Oct</button>
-        <button id="btn-pr-zoom-out" class="hw-btn px-2.5 text-[14px] min-w-[30px]">−</button>
-        <button id="btn-pr-zoom-in" class="hw-btn px-2.5 text-[14px] min-w-[30px]">+</button>
+        <button id="btn-pr-zoom-out" class="hw-btn px-2.5 text-[14px] min-w-[30px]" title="Zoom out (Ctrl −)">−</button>
+        <button id="btn-pr-zoom-in" class="hw-btn px-2.5 text-[14px] min-w-[30px]" title="Zoom in (Ctrl +)">+</button>
         <div id="pr-selection-controls" class="hidden items-center gap-1.5">
           <span id="pr-selection-count" class="font-mono-tech text-[11.5px] text-[#7CC4FA] font-semibold">0 sel</span>
           <button data-sel-act="delete"

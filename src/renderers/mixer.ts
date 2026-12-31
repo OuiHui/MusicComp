@@ -455,7 +455,7 @@ export function updateMixerMeters(): void {
 export function bindMixerAddTrackButton(onChange: () => void): void {
   document.getElementById('btn-mixer-add-track')?.addEventListener('click', () => {
     const added = addExtraTrack('violin');
-    if (!added) { showToast('Maximum of 6 extra tracks reached.', true); return; }
+    if (!added) return;
     audioEngine.syncAllChannelStrips();
     onChange();
     showToast(`Added ${getTrackDisplayName(added, state)}!`);
