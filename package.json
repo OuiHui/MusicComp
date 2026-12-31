@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && tsc -p tsconfig.api.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "score": "node scripts/score-cli.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
