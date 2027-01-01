@@ -1,7 +1,7 @@
 import { ObjectId } from 'mongodb';
-import { extractVersionParamsFromRequest, handleApiError, jsonResponse, optionsResponse } from '../../../_lib/http.ts';
-import { getTrackVersionsCollection } from '../../../_lib/mongodb.ts';
-import { isValidObjectIdHex, toVersionSummary } from '../../../_lib/trackValidation.ts';
+import { extractVersionParamsFromRequest, handleApiError, jsonResponse, optionsResponse } from '../../../_lib/http.js';
+import { getTrackVersionsCollection } from '../../../_lib/mongodb.js';
+import { isValidObjectIdHex, toVersionSummary } from '../../../_lib/trackValidation.js';
 
 export async function OPTIONS(request: Request): Promise<Response> {
   return optionsResponse(request);

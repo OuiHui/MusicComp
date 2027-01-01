@@ -1,5 +1,5 @@
 import { MongoClient, type Collection, type Db } from 'mongodb';
-import type { CloudTrackDocument, CloudTrackVersionDocument } from './trackValidation.ts';
+import type { CloudTrackDocument, CloudTrackVersionDocument } from './trackValidation.js';
 
 export class MongoConfigError extends Error {
   constructor(message: string) {

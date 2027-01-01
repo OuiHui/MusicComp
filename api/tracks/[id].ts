@@ -1,13 +1,13 @@
 import { ObjectId } from 'mongodb';
-import { extractTrackIdFromRequest, handleApiError, jsonResponse, optionsResponse, readJsonBody } from '../_lib/http.ts';
-import { getTrackVersionsCollection, getTracksCollection } from '../_lib/mongodb.ts';
+import { extractTrackIdFromRequest, handleApiError, jsonResponse, optionsResponse, readJsonBody } from '../_lib/http.js';
+import { getTrackVersionsCollection, getTracksCollection } from '../_lib/mongodb.js';
 import {
   MAX_TITLE_LENGTH,
   isValidObjectIdHex,
   sanitizeTags,
   toTrackSummary,
   validateTrackInput,
-} from '../_lib/trackValidation.ts';
+} from '../_lib/trackValidation.js';
 
 function parseObjectId(request: Request): ObjectId | Response {
   const rawId = extractTrackIdFromRequest(request);

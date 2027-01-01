@@ -1,5 +1,5 @@
 import type { ObjectId } from 'mongodb';
-import type { SerializedProject } from '../../src/core/types.ts';
+import type { SerializedProject } from '../../src/core/types.js';
 
 export const MAX_PROJECT_BYTES = 3_500_000; // safely below Vercel 4.5 MB body cap and MongoDB 16 MB limit
 export const MAX_TITLE_LENGTH = 100;

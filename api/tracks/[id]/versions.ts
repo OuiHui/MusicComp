@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
-import { extractTrackIdFromRequest, handleApiError, jsonResponse, optionsResponse, readJsonBody } from '../../_lib/http.ts';
-import { getTrackVersionsCollection, getTracksCollection } from '../../_lib/mongodb.ts';
+import { extractTrackIdFromRequest, handleApiError, jsonResponse, optionsResponse, readJsonBody } from '../../_lib/http.js';
+import { getTrackVersionsCollection, getTracksCollection } from '../../_lib/mongodb.js';
 import {
   MAX_TITLE_LENGTH,
   isValidObjectIdHex,
@@ -9,7 +9,7 @@ import {
   toVersionSummary,
   type CloudTrackDocument,
   type CloudTrackVersionDocument,
-} from '../../_lib/trackValidation.ts';
+} from '../../_lib/trackValidation.js';
 
 export async function OPTIONS(request: Request): Promise<Response> {
   return optionsResponse(request);

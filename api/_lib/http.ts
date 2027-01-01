@@ -1,5 +1,5 @@
-import { MongoConfigError } from './mongodb.ts';
-import { MAX_PROJECT_BYTES } from './trackValidation.ts';
+import { MongoConfigError } from './mongodb.js';
+import { MAX_PROJECT_BYTES } from './trackValidation.js';
 
 function getCorsHeaders(request: Request): Record<string, string> {
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();

@@ -1,12 +1,12 @@
 import type { Filter, Sort } from 'mongodb';
-import { handleApiError, jsonResponse, optionsResponse, readJsonBody } from './_lib/http.ts';
-import { getTrackVersionsCollection, getTracksCollection } from './_lib/mongodb.ts';
+import { handleApiError, jsonResponse, optionsResponse, readJsonBody } from './_lib/http.js';
+import { getTrackVersionsCollection, getTracksCollection } from './_lib/mongodb.js';
 import {
   escapeRegex,
   toTrackSummary,
   validateTrackInput,
   type CloudTrackDocument,
-} from './_lib/trackValidation.ts';
+} from './_lib/trackValidation.js';
 
 export async function OPTIONS(request: Request): Promise<Response> {
   return optionsResponse(request);
