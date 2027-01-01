@@ -7,6 +7,7 @@ import {
   deleteCloudTrack,
   formatRelativeTime,
   getActiveCloudTrack,
+  getCloudBaselineSnapshot,
   getCloudTrack,
   getTrackVersion,
   isCloudTrackDirty,
@@ -17,10 +18,12 @@ import {
   renameCloudTrack,
   restoreTrackVersion,
   setActiveCloudTrack,
+  setCloudBaselineSnapshot,
   updateActiveCloudTrackMeta,
   updateCloudTrack,
   type TrackSortOrder,
 } from '../core/cloudTracks';
+import { parseProjectSnapshot } from '../core/projectDiff';
 import { clearSelectedBarRange, clearSelection } from '../core/selection';
 import {
   applySerializedProject,
@@ -135,9 +138,14 @@ export function updateLibraryButtonUI(): void {
     }
   }
 
+  const menuSaveBtn = document.getElementById('btn-menu-save-cloud') as HTMLButtonElement | null;
   const menuTitle = document.getElementById('menu-save-title');
   const menuDesc = document.getElementById('menu-save-desc');
   const menuBadge = document.getElementById('menu-save-badge');
+  const canQuickSave = !active || dirty || libUi.viewingVersion !== null;
+  if (menuSaveBtn) {
+    menuSaveBtn.disabled = libUi.isBusy || !canQuickSave;
+  }
   if (menuTitle) {
     menuTitle.textContent = active
       ? `Save New Version v${active.latestVersion + 1} (Ctrl+S)`
@@ -145,7 +153,9 @@ export function updateLibraryButtonUI(): void {
   }
   if (menuDesc) {
     menuDesc.textContent = active
-      ? `Creates v${active.latestVersion + 1} · keeps v${active.latestVersion} preserved in History`
+      ? !canQuickSave
+        ? `No unsaved changes since v${active.latestVersion}`
+        : `Creates v${active.latestVersion + 1} · keeps v${active.latestVersion} preserved in History`
       : 'Creates a new track (v1) in MongoDB';
   }
   if (menuBadge) menuBadge.classList.toggle('hidden', !dirty);
@@ -249,6 +259,18 @@ function syncModalTabs(): void {
   }
 }
 
+function hasModalFormMetaChanges(): boolean {
+  const active = getActiveCloudTrack();
+  const modal = document.getElementById('library-modal');
+  if (!active || !modal || modal.classList.contains('hidden')) return false;
+  const titleInp = document.getElementById('lib-save-title') as HTMLInputElement | null;
+  const tagsInp = document.getElementById('lib-save-tags') as HTMLInputElement | null;
+  const nextTitle = (titleInp?.value ?? '').trim();
+  const nextTags = parseTagsInput(tagsInp?.value ?? '').join(',');
+  const prevTags = (active.tags ?? []).join(',');
+  return (nextTitle.length > 0 && nextTitle !== active.title) || nextTags !== prevTags;
+}
+
 function syncSaveFormFromState(): void {
   const active = getActiveCloudTrack();
   const dirty = isCloudTrackDirty();
@@ -259,9 +281,6 @@ function syncSaveFormFromState(): void {
   const saveNewBtn = document.getElementById('btn-lib-save-new') as HTMLButtonElement | null;
   const updateBtn = document.getElementById('btn-lib-update-current') as HTMLButtonElement | null;
   const activeLbl = document.getElementById('lib-active-label');
-  const verCallout = document.getElementById('lib-version-callout');
-  const verFlow = document.getElementById('lib-version-flow');
-  const verDesc = document.getElementById('lib-version-desc');
 
   if (titleInp && (!isModalVisible || document.activeElement !== titleInp) && !titleInp.value.trim()) {
     titleInp.value = active?.title || state.metadata.title || 'Untitled Composition';
@@ -270,17 +289,24 @@ function syncSaveFormFromState(): void {
     tagsInp.value = active.tags.join(', ');
   }
   if (updateBtn) {
+    const canSaveCurrent = Boolean(active) && (dirty || libUi.viewingVersion !== null || hasModalFormMetaChanges());
     updateBtn.classList.toggle('hidden', !active);
-    updateBtn.disabled = libUi.isBusy || !active;
+    updateBtn.disabled = libUi.isBusy || !canSaveCurrent;
     if (active) {
-      updateBtn.textContent = `Save New v${active.latestVersion + 1}`;
+      updateBtn.textContent = `Save v${active.latestVersion + 1}`;
+      updateBtn.title = canSaveCurrent
+        ? `Save new version v${active.latestVersion + 1} (keeps v1–v${active.latestVersion} in History)`
+        : 'No unsaved changes to save';
       updateBtn.classList.toggle('save-btn-dirty', dirty);
-      updateBtn.classList.toggle('primary-active', !dirty);
+      updateBtn.classList.toggle('primary-active', canSaveCurrent && !dirty);
     }
   }
   if (saveNewBtn) {
     saveNewBtn.disabled = libUi.isBusy;
-    saveNewBtn.textContent = active ? 'Save as Separate Track' : 'Save New Track (v1)';
+    saveNewBtn.textContent = active ? 'Save Copy' : 'Save v1';
+    saveNewBtn.title = active
+      ? 'Save as a separate new track in MongoDB'
+      : 'Save as a new track (v1) in MongoDB';
     saveNewBtn.classList.toggle('primary-active', !active && !dirty);
     saveNewBtn.classList.toggle('save-btn-dirty', !active && dirty);
   }
@@ -288,43 +314,56 @@ function syncSaveFormFromState(): void {
     if (active && dirty) {
       const shownVer = libUi.viewingVersion ?? active.latestVersion;
       activeLbl.className = 'save-state-pill is-dirty';
-      activeLbl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved changes · v${shownVer}`;
+      activeLbl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved · v${shownVer}`;
     } else if (active && libUi.viewingVersion !== null) {
       activeLbl.className = 'save-state-pill is-viewing';
-      activeLbl.textContent = `Viewing v${libUi.viewingVersion} (latest v${active.latestVersion})`;
+      activeLbl.textContent = `Viewing v${libUi.viewingVersion}`;
     } else if (active) {
       activeLbl.className = 'save-state-pill is-saved';
       activeLbl.textContent = `Saved · v${active.latestVersion}`;
     } else if (dirty) {
       activeLbl.className = 'save-state-pill is-dirty';
-      activeLbl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved changes';
+      activeLbl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
     } else {
       activeLbl.className = 'save-state-pill is-untracked';
-      activeLbl.textContent = 'Not saved yet';
+      activeLbl.textContent = 'Not saved';
     }
   }
-  if (verCallout && verFlow && verDesc) {
+  if (!dirty) libUi.confirmingDiscard = false;
+  syncDiscardButtonUI();
+}
+
+function syncDiscardButtonUI(): void {
+  const active = getActiveCloudTrack();
+  const dirty = isCloudTrackDirty();
+  const canDiscard = dirty && (getCloudBaselineSnapshot() !== null || active !== null);
+  const discardBtn = document.getElementById('btn-lib-discard') as HTMLButtonElement | null;
+  const confirmWrap = document.getElementById('lib-discard-confirm');
+  const yesBtn = document.getElementById('btn-lib-discard-yes') as HTMLButtonElement | null;
+  if (discardBtn) {
+    discardBtn.classList.toggle('hidden', libUi.confirmingDiscard);
+    discardBtn.disabled = libUi.isBusy || !canDiscard;
+    discardBtn.classList.toggle('text-[#F2B3A4]', canDiscard);
+    discardBtn.classList.toggle('border-[#5C2A21]/80', canDiscard);
+    discardBtn.classList.toggle('hover:border-[#E05A3A]/70', canDiscard);
+    discardBtn.classList.toggle('hover:bg-[#341B16]', canDiscard);
     if (active) {
-      const baseVer = libUi.viewingVersion ?? active.latestVersion;
-      verFlow.textContent = `v${baseVer} → v${active.latestVersion + 1}`;
-      verDesc.textContent = `Saving creates a new version (v${active.latestVersion + 1}) — v1–v${active.latestVersion} stay preserved in History.`;
-      verCallout.className = `flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] ${
-        dirty
-          ? 'bg-[#251D11] border-[#664C22] text-[#F2D7A4]'
-          : libUi.viewingVersion !== null
-            ? 'bg-[#141F2B] border-[#2C4866] text-[#B8D8F8]'
-            : 'bg-[#141A22] border-[#2B3D52] text-[#B9CCE0]'
-      }`;
+      const shownVer = libUi.viewingVersion ?? active.latestVersion;
+      discardBtn.textContent = `Revert to v${shownVer}`;
+      discardBtn.title = canDiscard
+        ? `Undo all unsaved changes and revert to v${shownVer} (Ctrl+Z restores them)`
+        : 'No unsaved changes to revert';
     } else {
-      verFlow.textContent = 'New v1';
-      verDesc.textContent = 'Saving creates version v1 — future saves add new versions in History.';
-      verCallout.className = `flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] ${
-        dirty
-          ? 'bg-[#251D11] border-[#664C22] text-[#F2D7A4]'
-          : 'bg-[#141A22] border-[#2B3D52] text-[#B9CCE0]'
-      }`;
+      discardBtn.textContent = 'Discard Changes';
+      discardBtn.title = canDiscard
+        ? 'Undo all unsaved changes back to the last clean state (Ctrl+Z restores them)'
+        : 'No unsaved changes to discard';
     }
   }
+  if (confirmWrap) {
+    confirmWrap.classList.toggle('hidden', !canDiscard || !libUi.confirmingDiscard);
+  }
+  if (yesBtn) yesBtn.disabled = libUi.isBusy;
 }
 
 function populateSaveFormFields(): void {
@@ -454,16 +493,16 @@ function renderTrackList(): void {
         <div class="lib-track-row p-2.5 rounded-[4px] border ${
           isActive
             ? dirty
-              ? 'border-[#E5A23A]/75 bg-[#211B11]'
+              ? 'border-[#E5A23A]/65 bg-[#1E1A12]'
               : libUi.viewingVersion !== null
-                ? 'border-[#5A9BD4]/65 bg-[#14202C]'
-                : 'border-[#4FA88B]/60 bg-[#151D1A]'
+                ? 'border-[#5A9BD4]/60 bg-[#141E28]'
+                : 'border-[#4FA88B]/55 bg-[#151D1A]'
             : 'border-[#2C2F35] bg-[#141517]'
         } hover:border-[#454A55] flex flex-col sm:flex-row sm:items-center justify-between gap-2" data-id="${escapeHtml(tr.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 min-w-0">
               <span class="font-medium text-[13px] text-[#E8E4DA] truncate">${escapeHtml(tr.title)}</span>
-              <span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech bg-[#23262C] text-[#B6B1A6] shrink-0">v${tr.latestVersion} (${tr.versionCount})</span>
+              <span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-tech bg-[#23262C] text-[#A6A196] shrink-0" title="${tr.versionCount} saved version${tr.versionCount === 1 ? '' : 's'}">v${tr.latestVersion}</span>
               ${
                 isActive
                   ? dirty
@@ -474,7 +513,7 @@ function renderTrackList(): void {
                   : ''
               }
             </div>
-            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[11px] font-mono-tech text-[#9A958B]">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[11px] font-mono-tech text-[#9A958B]">
               <span>${escapeHtml(tr.keyMode)}</span>
               <span>${tr.bpm} BPM</span>
               <span>${tr.totalBars} bar${tr.totalBars === 1 ? '' : 's'}</span>
@@ -491,13 +530,18 @@ function renderTrackList(): void {
                   <button type="button" class="hw-btn primary-active !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="delete-confirm">Yes</button>
                   <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="delete-cancel">No</button>
                 `
-                : `
-                  <button type="button" class="hw-btn ${isActive ? '' : 'border-[#5A9BD4]/50 text-[#C8E1F8]'} !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-act="open">Open</button>
-                  <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="history" title="View saved version history">History</button>
-                  <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="rename" title="Rename or edit tags">Rename</button>
-                  <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="duplicate" title="Save a copy">Copy</button>
-                  <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px] text-[#E89B88]" data-act="delete" title="Delete from MongoDB">Del</button>
-                `
+                : libUi.expandedRowMenuId === tr.id
+                  ? `
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="rename" title="Rename or edit tags">Rename</button>
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="duplicate" title="Save a copy">Copy</button>
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px] text-[#E89B88]" data-act="delete" title="Delete from MongoDB">Del</button>
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px] text-[#9A958B]" data-act="more-toggle" title="Hide actions" aria-label="Hide actions">✕</button>
+                  `
+                  : `
+                    ${isActive ? '' : '<button type="button" class="hw-btn border-[#5A9BD4]/50 text-[#C8E1F8] !min-h-[26px] !py-0.5 !px-2.5 text-[11px]" data-act="open">Open</button>'}
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]" data-act="history" title="View saved version history">History</button>
+                    <button type="button" class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[12px] text-[#A6A196]" data-act="more-toggle" title="Rename, copy, or delete" aria-label="More track actions">⋯</button>
+                  `
             }
           </div>
         </div>
@@ -512,8 +556,13 @@ function renderTrackList(): void {
         const act = btn.dataset.act!;
         if (act === 'open') void handleOpenTrack(id, true);
         else if (act === 'history') void openHistoryForTrack(id);
-        else if (act === 'rename') {
+        else if (act === 'more-toggle') {
+          libUi.expandedRowMenuId = libUi.expandedRowMenuId === id ? null : id;
+          libUi.confirmingDeleteId = null;
+          renderTrackList();
+        } else if (act === 'rename') {
           libUi.editingId = id;
+          libUi.expandedRowMenuId = null;
           libUi.confirmingDeleteId = null;
           renderTrackList();
           const newInp = document.querySelector<HTMLInputElement>(`.lib-track-row[data-id="${id}"] .lib-rename-input`);
@@ -525,9 +574,12 @@ function renderTrackList(): void {
           const tInp = row.querySelector<HTMLInputElement>('.lib-rename-input');
           const gInp = row.querySelector<HTMLInputElement>('.lib-rename-tags');
           void handleRenameTrack(id, tInp?.value ?? '', parseTagsInput(gInp?.value ?? ''));
-        } else if (act === 'duplicate') void handleDuplicateTrack(id);
-        else if (act === 'delete') {
+        } else if (act === 'duplicate') {
+          libUi.expandedRowMenuId = null;
+          void handleDuplicateTrack(id);
+        } else if (act === 'delete') {
           libUi.confirmingDeleteId = id;
+          libUi.expandedRowMenuId = null;
           libUi.editingId = null;
           renderTrackList();
         } else if (act === 'delete-cancel') {
@@ -857,11 +909,94 @@ export function toggleTracksSidebar(): void {
   }
 }
 
+export async function discardUnsavedChanges(): Promise<void> {
+  if (libUi.isBusy) return;
+  const active = getActiveCloudTrack();
+  const baseline = getCloudBaselineSnapshot();
+  libUi.confirmingDiscard = false;
+
+  if (baseline !== null) {
+    const parsed = parseProjectSnapshot(baseline);
+    if (!parsed) {
+      showToast('Could not read the previous saved state.', true);
+      syncDiscardButtonUI();
+      return;
+    }
+    saveSnapshot();
+    applySerializedProject(parsed);
+    repairAllPitchedBars(state, { fillGapsWithRests: true });
+    clearSelection();
+    clearSelectedBarRange();
+    const libNote = document.getElementById('lib-save-note') as HTMLInputElement | null;
+    if (libNote) libNote.value = '';
+    const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
+    if (sbNote) sbNote.value = '';
+    const nextSnap = serializeState(state);
+    setCloudBaselineSnapshot(nextSnap);
+    resetChangeObserver(nextSnap);
+    audioEngine.syncAllChannelStrips();
+    audioEngine.syncAllLaneReverbs();
+    audioEngine.syncMasterFX();
+    updateLibraryButtonUI();
+    populateSaveFormFields();
+    renderTrackList();
+    libUi.modalOnChange?.();
+    if (active) {
+      const shownVer = libUi.viewingVersion ?? active.latestVersion;
+      showToast(`Reverted "${active.title}" to v${shownVer}. (Ctrl+Z to undo)`);
+    } else {
+      showToast('Discarded all unsaved changes. (Ctrl+Z to undo)');
+    }
+    return;
+  }
+
+  if (active) {
+    libUi.isBusy = true;
+    syncSaveFormFromState();
+    try {
+      const { track, project } = await getCloudTrack(active.id);
+      clearSelection();
+      clearSelectedBarRange();
+      const libNote = document.getElementById('lib-save-note') as HTMLInputElement | null;
+      if (libNote) libNote.value = '';
+      const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
+      if (sbNote) sbNote.value = '';
+      applyLoadedTrackProject(
+        {
+          id: track.id,
+          title: track.title,
+          tags: track.tags,
+          latestVersion: track.latestVersion,
+          updatedAt: track.updatedAt,
+        },
+        project,
+        null
+      );
+      populateSaveFormFields();
+      renderTrackList();
+      libUi.modalOnChange?.();
+      showToast(`Reverted "${track.title}" to saved v${track.latestVersion}. (Ctrl+Z to undo)`);
+    } catch (err) {
+      handleCloudError(err, 'Could not reload saved version.', retryRefresh);
+    } finally {
+      libUi.isBusy = false;
+      syncSaveFormFromState();
+      updateLibraryButtonUI();
+    }
+    return;
+  }
+
+  showToast('No saved baseline available to revert to.', true);
+  syncDiscardButtonUI();
+}
+
 export function openTrackLibraryModal(focusSave = false, tab: LibraryTab = 'tracks'): void {
   const modal = document.getElementById('library-modal');
   if (!modal) return;
   libUi.editingId = null;
   libUi.confirmingDeleteId = null;
+  libUi.expandedRowMenuId = null;
+  libUi.confirmingDiscard = false;
   libUi.activeTab = tab;
   syncModalTabs();
   populateSaveFormFields();
@@ -884,11 +1019,18 @@ export function closeTrackLibraryModal(): void {
   document.getElementById('library-modal')?.classList.add('hidden');
   libUi.editingId = null;
   libUi.confirmingDeleteId = null;
+  libUi.expandedRowMenuId = null;
+  libUi.confirmingDiscard = false;
+  syncDiscardButtonUI();
 }
 
 export async function quickSaveActiveTrack(onChange: () => void, note = ''): Promise<void> {
   libUi.modalOnChange = onChange;
   const active = getActiveCloudTrack();
+  if (active && !isCloudTrackDirty() && libUi.viewingVersion === null) {
+    showToast(`No unsaved changes since v${active.latestVersion}.`);
+    return;
+  }
   openSaveReviewModal({
     mode: active ? 'update' : 'create',
     title: state.metadata.title?.trim() || active?.title || 'Untitled Composition',
@@ -927,6 +1069,7 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
       const active = getActiveCloudTrack();
       handleRequestSave(active ? 'update' : 'create');
     },
+    onDiscardChanges: discardUnsavedChanges,
   });
 
   const sidebar = document.getElementById('tracks-sidebar');
@@ -968,10 +1111,24 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
 
   document.getElementById('btn-lib-save-new')?.addEventListener('click', () => handleRequestSave('create'));
   document.getElementById('btn-lib-update-current')?.addEventListener('click', () => handleRequestSave('update'));
+  document.getElementById('btn-lib-discard')?.addEventListener('click', () => {
+    libUi.confirmingDiscard = true;
+    syncDiscardButtonUI();
+  });
+  document.getElementById('btn-lib-discard-no')?.addEventListener('click', () => {
+    libUi.confirmingDiscard = false;
+    syncDiscardButtonUI();
+  });
+  document.getElementById('btn-lib-discard-yes')?.addEventListener('click', () => {
+    void discardUnsavedChanges();
+  });
+  document.getElementById('lib-save-title')?.addEventListener('input', syncSaveFormFromState);
+  document.getElementById('lib-save-tags')?.addEventListener('input', syncSaveFormFromState);
   document.getElementById('lib-save-title')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      handleRequestSave(getActiveCloudTrack() ? 'update' : 'create');
+      const targetId = getActiveCloudTrack() ? 'btn-lib-update-current' : 'btn-lib-save-new';
+      (document.getElementById(targetId) as HTMLButtonElement | null)?.click();
     }
   });
 

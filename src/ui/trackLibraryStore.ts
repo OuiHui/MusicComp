@@ -34,6 +34,8 @@ export const libUi = {
   currentSort: 'updated' as TrackSortOrder,
   editingId: null as string | null,
   confirmingDeleteId: null as string | null,
+  expandedRowMenuId: null as string | null,
+  confirmingDiscard: false,
   isBusy: false,
   modalOnChange: null as (() => void) | null,
 };
@@ -73,20 +75,32 @@ export function setStatusBanner(
   message: string,
   onRetry?: () => void
 ): void {
+  const inlineEl = document.getElementById('lib-status-inline');
+  if (inlineEl) {
+    if (kind === 'ok') {
+      inlineEl.className = 'text-[11.5px] text-[#A6A196] mt-0.5 flex items-center gap-1.5';
+      inlineEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#4FA88B] shrink-0"></span><span>${escapeHtml(message)}</span>`;
+    } else if (kind === 'loading') {
+      inlineEl.className = 'text-[11.5px] text-[#8C8880] mt-0.5 flex items-center gap-1.5';
+      inlineEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#5B606A] shrink-0"></span><span>${escapeHtml(message)}</span>`;
+    } else {
+      inlineEl.className = 'text-[11.5px] text-[#A6A196] mt-0.5 flex items-center gap-1.5';
+      inlineEl.innerHTML = '<span>Save, switch, and restore tracks in MongoDB.</span>';
+    }
+  }
+
   const el = document.getElementById('lib-status-banner');
   if (!el) return;
-  const styles: Record<typeof kind, string> = {
-    loading: 'bg-[#1B1D20] border-[#2C2F35] text-[#A6A196]',
-    ok: 'bg-[#15221E] border-[#2E594A] text-[#A7DFC9]',
+  if (kind === 'ok' || kind === 'loading') {
+    el.classList.add('hidden');
+    return;
+  }
+  const styles: Record<'error' | 'unconfigured', string> = {
     error: 'bg-[#261715] border-[#5C2A21] text-[#F2B3A4]',
     unconfigured: 'bg-[#241E14] border-[#594422] text-[#EED097]',
   };
   el.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] border text-[11.5px] ${styles[kind]}`;
-  el.innerHTML = `<span class="min-w-0">${escapeHtml(message)}</span>${
-    kind === 'error' || kind === 'unconfigured'
-      ? '<button type="button" id="btn-lib-retry" class="hw-btn !min-h-[24px] !py-0.5 !px-2 text-[11px] shrink-0">Retry</button>'
-      : ''
-  }`;
+  el.innerHTML = `<span class="min-w-0">${escapeHtml(message)}</span><button type="button" id="btn-lib-retry" class="hw-btn !min-h-[24px] !py-0.5 !px-2 text-[11px] shrink-0">Retry</button>`;
   if (onRetry) {
     el.querySelector('#btn-lib-retry')?.addEventListener('click', onRetry);
   }

@@ -27,12 +27,15 @@ export interface SaveReviewPayload {
 export interface SaveReviewCallbacks {
   onConfirmSave: (payload: SaveReviewPayload) => Promise<void>;
   onOpenSaveReview?: () => void;
+  onDiscardChanges?: () => Promise<void>;
 }
 
 let activeChangesTab: ChangesTab = 'unsaved';
 let saveReviewCallbacks: SaveReviewCallbacks | null = null;
 let saveReviewSubmitting = false;
+let confirmingChangesDiscard = false;
 let currentReviewSuggestedNote = '';
+let currentReviewHasProjectChanges = true;
 let expandedLogIds = new Set<string>();
 let viewingVersionGetter: () => number | null = () => null;
 
@@ -116,20 +119,77 @@ export function updateLiveChangesUI(): void {
     }
   }
 
-  // Library modal inline save preview summary
+  // Library modal inline save preview summary (only shown when dirty to avoid clutter)
+  const libPreviewBtn = document.getElementById('btn-lib-preview-diff');
   const libSummary = document.getElementById('lib-save-diff-summary');
+  const canShowDiff = dirty && (missingBaseline || Boolean(diff && !diff.isEmpty));
+  if (libPreviewBtn) libPreviewBtn.classList.toggle('hidden', !canShowDiff);
   if (libSummary) {
-    if (dirty && diff && !diff.isEmpty) {
-      libSummary.textContent = diff.headline;
-      libSummary.className = 'font-mono-tech text-[#FFD584] truncate min-w-0';
-    } else if (active) {
-      libSummary.textContent = `No changes since v${viewingVer ?? active.latestVersion}`;
-      libSummary.className = 'font-mono-tech text-[#96D6BE] truncate min-w-0';
+    if (dirty && missingBaseline) {
+      libSummary.textContent = 'View changes';
+    } else if (dirty && diff && !diff.isEmpty) {
+      libSummary.textContent = `${diff.headline} · View`;
     } else {
-      libSummary.textContent = diff ? diff.headline : 'Ready to save initial v1';
-      libSummary.className = 'font-mono-tech text-[#B8C4D4] truncate min-w-0';
+      libSummary.textContent = '';
     }
   }
+
+  // Change tracker modal save & discard buttons
+  if (!dirty) confirmingChangesDiscard = false;
+  syncChangesDiscardUI();
+  syncChangesSaveUI();
+}
+
+function syncChangesSaveUI(): void {
+  const active = getActiveCloudTrack();
+  const dirty = isCloudTrackDirty();
+  const viewingVer = viewingVersionGetter();
+  const canSave = !active || dirty || viewingVer !== null;
+  const saveBtn = document.getElementById('btn-chg-review-save') as HTMLButtonElement | null;
+  if (saveBtn) {
+    saveBtn.disabled = !canSave;
+    saveBtn.classList.toggle('primary-active', canSave);
+    saveBtn.title = canSave ? 'Review changes and save to MongoDB' : 'No unsaved changes to save';
+  }
+}
+
+function syncChangesDiscardUI(): void {
+  const dirty = isCloudTrackDirty();
+  const canDiscard = dirty && (getCloudBaselineSnapshot() !== null || getActiveCloudTrack() !== null);
+  const btn = document.getElementById('btn-chg-discard') as HTMLButtonElement | null;
+  const confirm = document.getElementById('chg-discard-confirm');
+  if (btn) {
+    btn.classList.toggle('hidden', confirmingChangesDiscard);
+    btn.disabled = !canDiscard;
+    btn.classList.toggle('text-[#F2B3A4]', canDiscard);
+    btn.classList.toggle('border-[#5C2A21]/80', canDiscard);
+    btn.classList.toggle('hover:border-[#E05A3A]/70', canDiscard);
+    btn.classList.toggle('hover:bg-[#341B16]', canDiscard);
+    btn.title = canDiscard
+      ? 'Revert all unsaved changes back to the last saved state (Ctrl+Z undoes this)'
+      : 'No unsaved changes to discard';
+  }
+  if (confirm) confirm.classList.toggle('hidden', !canDiscard || !confirmingChangesDiscard);
+}
+
+function syncSaveReviewConfirmUI(): void {
+  const confirmBtn = document.getElementById('btn-sr-confirm') as HTMLButtonElement | null;
+  if (!confirmBtn) return;
+  const mode = confirmBtn.dataset.saveMode === 'update' ? 'update' : 'create';
+  const active = getActiveCloudTrack();
+  const titleInp = document.getElementById('sr-title') as HTMLInputElement | null;
+  const tagsInp = document.getElementById('sr-tags') as HTMLInputElement | null;
+  let metaChanged = false;
+  if (mode === 'update' && active) {
+    const nextTitle = (titleInp?.value ?? '').trim();
+    const nextTags = parseTagsInput(tagsInp?.value ?? '').join(',');
+    const prevTags = (active.tags ?? []).join(',');
+    metaChanged = (nextTitle.length > 0 && nextTitle !== active.title) || nextTags !== prevTags;
+  }
+  const canSave = mode === 'create' || !active || currentReviewHasProjectChanges || viewingVersionGetter() !== null || metaChanged;
+  confirmBtn.disabled = saveReviewSubmitting || !canSave;
+  confirmBtn.classList.toggle('primary-active', canSave);
+  confirmBtn.title = canSave ? '' : 'No changes to save';
 }
 
 function syncChangesTabs(): void {
@@ -244,12 +304,17 @@ export function openChangesModal(tab: ChangesTab = 'unsaved'): void {
   const modal = document.getElementById('changes-modal');
   if (!modal) return;
   activeChangesTab = tab;
+  confirmingChangesDiscard = false;
   syncChangesTabs();
+  syncChangesDiscardUI();
+  syncChangesSaveUI();
   renderChangesModalContent();
   modal.classList.remove('hidden');
 }
 
 export function closeChangesModal(): void {
+  confirmingChangesDiscard = false;
+  syncChangesDiscardUI();
   document.getElementById('changes-modal')?.classList.add('hidden');
 }
 
@@ -272,6 +337,7 @@ export function openSaveReviewModal(options: OpenSaveReviewOptions): void {
   const diff = missingBaseline ? null : computePendingDiff(baseline, curSnap);
 
   currentReviewSuggestedNote = diff?.suggestedNote ?? '';
+  currentReviewHasProjectChanges = missingBaseline || Boolean(diff && !diff.isEmpty);
 
   const flowEl = document.getElementById('sr-version-flow');
   const subEl = document.getElementById('sr-subtitle');
@@ -302,13 +368,13 @@ export function openSaveReviewModal(options: OpenSaveReviewOptions): void {
   if (tagsInp) tagsInp.value = (options.tags ?? active?.tags ?? []).join(', ');
   if (noteInp) noteInp.value = options.note ?? '';
   if (confirmBtn) {
-    confirmBtn.disabled = false;
     confirmBtn.textContent =
       effectiveMode === 'update' && active
         ? `Confirm & Save v${active.latestVersion + 1}`
         : 'Confirm & Save v1';
     confirmBtn.dataset.saveMode = effectiveMode;
   }
+  syncSaveReviewConfirmUI();
   if (copyBtn) {
     copyBtn.classList.toggle('hidden', !(effectiveMode === 'update' && active));
     copyBtn.disabled = false;
@@ -360,7 +426,7 @@ async function submitSaveReview(modeOverride?: 'create' | 'update'): Promise<voi
     closeSaveReviewModal();
   } finally {
     saveReviewSubmitting = false;
-    if (confirmBtn) confirmBtn.disabled = false;
+    syncSaveReviewConfirmUI();
     if (copyBtn) copyBtn.disabled = false;
   }
 }
@@ -411,6 +477,21 @@ export function bindChangeReviewEvents(callbacks: SaveReviewCallbacks): void {
     closeChangesModal();
     callbacks.onOpenSaveReview?.();
   });
+  document.getElementById('btn-chg-discard')?.addEventListener('click', () => {
+    confirmingChangesDiscard = true;
+    syncChangesDiscardUI();
+  });
+  document.getElementById('btn-chg-discard-no')?.addEventListener('click', () => {
+    confirmingChangesDiscard = false;
+    syncChangesDiscardUI();
+  });
+  document.getElementById('btn-chg-discard-yes')?.addEventListener('click', () => {
+    confirmingChangesDiscard = false;
+    syncChangesDiscardUI();
+    void callbacks.onDiscardChanges?.().then(() => {
+      if (isChangesModalOpen()) renderChangesModalContent();
+    });
+  });
 
   // Pre-Save Review Modal controls
   document.getElementById('btn-close-save-review')?.addEventListener('click', closeSaveReviewModal);
@@ -426,6 +507,8 @@ export function bindChangeReviewEvents(callbacks: SaveReviewCallbacks): void {
   });
   document.getElementById('btn-sr-confirm')?.addEventListener('click', () => void submitSaveReview());
   document.getElementById('btn-sr-save-copy')?.addEventListener('click', () => void submitSaveReview('create'));
+  document.getElementById('sr-title')?.addEventListener('input', syncSaveReviewConfirmUI);
+  document.getElementById('sr-tags')?.addEventListener('input', syncSaveReviewConfirmUI);
   document.getElementById('sr-note')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();

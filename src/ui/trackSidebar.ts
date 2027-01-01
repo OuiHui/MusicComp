@@ -149,13 +149,17 @@ export function updateSidebarActiveHeader(): void {
     }`;
   }
   if (saveBtn) {
+    const canSave = !active || dirty || libUi.viewingVersion !== null;
     const nextLabel = active ? `Save v${active.latestVersion + 1}` : 'Save v1';
     saveBtn.textContent = nextLabel;
-    saveBtn.title = active
-      ? `Creates new version v${active.latestVersion + 1} — keeps v1–v${active.latestVersion} in History (Ctrl+S)`
-      : 'Saves a new track (v1) to MongoDB (Ctrl+S)';
+    saveBtn.disabled = libUi.isBusy || !canSave;
+    saveBtn.title = !canSave
+      ? 'No unsaved changes to save'
+      : active
+        ? `Creates new version v${active.latestVersion + 1} — keeps v1–v${active.latestVersion} in History (Ctrl+S)`
+        : 'Saves a new track (v1) to MongoDB (Ctrl+S)';
     saveBtn.classList.toggle('save-btn-dirty', dirty);
-    saveBtn.classList.toggle('primary-active', !dirty);
+    saveBtn.classList.toggle('primary-active', canSave && !dirty);
   }
   if (verBtn) verBtn.disabled = !active;
   syncSidebarVersionSelect();

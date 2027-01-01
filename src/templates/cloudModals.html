@@ -28,12 +28,22 @@
       <div id="chg-panel-last" class="hidden flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-0.5"></div>
       <div id="chg-panel-log" class="hidden flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-0.5"></div>
 
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#2C2F35]">
-        <div class="flex items-center gap-2">
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#2C2F35] flex-wrap">
+        <div class="flex items-center gap-2 flex-wrap">
           <button id="btn-chg-clear-log" type="button" class="hw-btn text-[11px]">Clear Log</button>
           <span id="chg-footer-hint" class="text-[11px] text-[#8C8880] font-mono-tech"></span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btn-chg-discard" type="button" disabled
+            class="hw-btn text-[11px] text-[#F2B3A4] border-[#5C2A21]/80 hover:border-[#E05A3A]/70 hover:bg-[#341B16]"
+            title="No unsaved changes to discard">Discard All</button>
+          <span id="chg-discard-confirm" class="hidden inline-flex items-center gap-1.5">
+            <span class="text-[11px] text-[#F2B3A4]">Discard all?</span>
+            <button id="btn-chg-discard-yes" type="button"
+              class="hw-btn primary-active !min-h-[26px] !py-0.5 !px-2 text-[11px]">Yes</button>
+            <button id="btn-chg-discard-no" type="button"
+              class="hw-btn !min-h-[26px] !py-0.5 !px-2 text-[11px]">No</button>
+          </span>
           <button id="btn-chg-review-save" type="button" class="hw-btn primary-active px-3.5 text-[11.5px]">Review &amp;
             Save…</button>
           <button id="btn-chg-done" type="button" class="hw-btn px-3 text-[11.5px]">Close</button>
@@ -94,12 +104,13 @@
     aria-labelledby="library-modal-title">
     <div class="modal-card p-5 flex flex-col gap-3 max-w-[680px]">
       <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-2.5">
-        <div class="flex items-center gap-3 flex-wrap">
-          <div>
+        <div class="flex items-center gap-3 flex-wrap min-w-0">
+          <div class="min-w-0">
             <h2 id="library-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">
               My Tracks</h2>
-            <p class="text-[11.5px] text-[#A6A196] mt-0.5">Save, switch between, restore versions, and copy tracks in
-              MongoDB.</p>
+            <p id="lib-status-inline" class="text-[11.5px] text-[#A6A196] mt-0.5 flex items-center gap-1.5">
+              <span>Save, switch, and restore tracks in MongoDB.</span>
+            </p>
           </div>
           <div class="flex bg-[#0D0E10] p-[2px] border border-[#2C2F35] rounded-[4px]">
             <button id="lib-tab-tracks" type="button"
@@ -113,42 +124,48 @@
       </div>
 
       <div id="lib-status-banner"
-        class="flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] border border-[#2C2F35] bg-[#1B1D20] text-[11.5px] text-[#A6A196]">
+        class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] border border-[#2C2F35] bg-[#1B1D20] text-[11.5px] text-[#A6A196]">
         <span>Connecting to MongoDB…</span>
       </div>
 
       <!-- TRACKS TAB PANEL -->
       <div id="lib-panel-tracks" class="flex flex-col gap-3">
-        <div class="bg-[#141517] border border-[#2C2F35] rounded-[4px] p-3 flex flex-col gap-2">
+        <div class="bg-[#141517] border border-[#2C2F35] rounded-[5px] p-3 flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="micro-label">Save Current Composition</span>
-            <span id="lib-active-label" class="save-state-pill is-untracked">Not saved yet</span>
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="micro-label">Current</span>
+              <span id="lib-active-label" class="save-state-pill is-untracked">Not saved yet</span>
+              <button id="btn-lib-preview-diff" type="button"
+                class="hidden text-[11px] font-mono-tech text-[#9ED1FF] hover:text-[#CFE8FF] hover:underline cursor-pointer bg-transparent border-0 p-0 truncate min-w-0"
+                title="Inspect exact bar, note, setting, and sound changes">
+                <span id="lib-save-diff-summary" class="truncate"></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="btn-lib-discard" type="button" disabled
+                class="hw-btn !min-h-[24px] !py-0.5 !px-2 text-[10.5px] text-[#F2B3A4] border-[#5C2A21]/80 hover:border-[#E05A3A]/70 hover:bg-[#341B16]"
+                title="No unsaved changes to revert">Discard Changes</button>
+              <span id="lib-discard-confirm" class="hidden inline-flex items-center gap-1">
+                <span class="text-[11px] text-[#F2B3A4] mr-0.5">Revert all?</span>
+                <button id="btn-lib-discard-yes" type="button"
+                  class="hw-btn primary-active !min-h-[24px] !py-0.5 !px-2 text-[10.5px]">Yes</button>
+                <button id="btn-lib-discard-no" type="button"
+                  class="hw-btn !min-h-[24px] !py-0.5 !px-2 text-[10.5px]">No</button>
+              </span>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input id="lib-save-title" type="text" maxlength="100" class="hw-select flex-1 min-w-[190px]"
               placeholder="Track title…" aria-label="Track title" />
-            <input id="lib-save-tags" type="text" class="hw-select w-[160px]" placeholder="Tags (e.g. lo-fi, waltz)"
+            <input id="lib-save-tags" type="text" class="hw-select w-[155px]" placeholder="Tags (comma)"
               aria-label="Tags" />
           </div>
-          <div id="lib-version-callout"
-            class="flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] bg-[#141A22] border border-[#2B3D52] text-[11px] text-[#B9CCE0]">
-            <span id="lib-version-flow" class="version-flow-chip">New v1</span>
-            <span id="lib-version-desc" class="min-w-0">Saving creates version v1 — future saves add new versions in
-              History.</span>
-          </div>
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-[#13161C] border border-[#2A2F3A] text-[11px]">
-            <span id="lib-save-diff-summary" class="font-mono-tech text-[#B8C4D4] truncate min-w-0">Checking
-              changes…</span>
-            <button id="btn-lib-preview-diff" type="button"
-              class="hw-btn !min-h-[24px] !py-0.5 !px-2 text-[10.5px] text-[#9ED1FF] border-[#5A9BD4]/45 shrink-0">View
-              Changes</button>
-          </div>
           <div class="flex flex-wrap items-center gap-2">
-            <input id="lib-save-note" type="text" maxlength="160" class="hw-select flex-1 min-w-[190px] text-[11.5px]"
-              placeholder="Version note (optional, e.g. Added bridge)" aria-label="Version note" />
-            <button id="btn-lib-save-new" class="hw-btn px-3">Save as New Track</button>
-            <button id="btn-lib-update-current" class="hw-btn primary-active px-3.5 hidden">Save New v2</button>
+            <input id="lib-save-note" type="text" maxlength="160" class="hw-select flex-1 min-w-[180px] text-[11.5px]"
+              placeholder="Version note (optional)" aria-label="Version note" />
+            <button id="btn-lib-save-new" class="hw-btn px-2.5 text-[11.5px]"
+              title="Save as a separate new track in MongoDB">Save Copy</button>
+            <button id="btn-lib-update-current" class="hw-btn primary-active px-3.5 text-[11.5px] hidden">Save v2</button>
           </div>
         </div>
 
