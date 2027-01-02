@@ -46,7 +46,10 @@ MIDI.Soundfont.acoustic_grand_piano = {
       'nylon-guitar', 'steel-guitar', 'electric-guitar', 'electric-bass', 'concert-harp',
       'violin', 'viola', 'cello', 'contrabass', 'string-ensemble', 'pizzicato',
       'piccolo', 'flute', 'oboe', 'clarinet', 'bassoon', 'alto-sax', 'tenor-sax',
-      'trumpet', 'french-horn', 'trombone', 'euphonium', 'tuba',
+      'trumpet', 'muted-trumpet', 'flugelhorn', 'french-horn', 'trombone', 'bass-trombone', 'euphonium', 'tuba', 'brass-section',
+      'bright-piano', 'honky-tonk', 'wurlitzer-ep', 'clavinet', 'accordion', 'glockenspiel', 'xylophone', 'timpani',
+      'jazz-guitar', 'upright-bass', 'fretless-bass', 'slap-bass', 'banjo',
+      'tremolo-strings', 'slow-strings', 'alto-flute', 'english-horn', 'bass-clarinet', 'contrabassoon', 'soprano-sax', 'baritone-sax',
       'soprano-voice', 'alto-voice', 'tenor-voice', 'bass-voice', 'choir-aah', 'choir-ooh',
       'kalimba', 'koto', 'sitar-pluck', 'steel-drum',
     ];

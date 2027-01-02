@@ -28,6 +28,7 @@ import type { NoteEvent, Track } from '../core/types';
 import { buildPingPongDelay, expandArpEvents, scheduleExpressiveNote, type PingPongDelayNodes } from './audioRouting';
 import { applyChannelFXSettings, buildChannelFXRack, type ChannelFXNodes } from './fxRack';
 import { renderSongToWavOffline } from './offlineRender';
+import { sf2Store } from './sf2Store';
 import { soundfontStore } from './soundfontStore';
 import {
   buildReverbImpulse,
@@ -163,17 +164,25 @@ class AudioEngine {
     this.preloadActiveSoundfonts();
   }
 
-  public preloadInstrumentSoundfont(instrumentId: string | undefined): void {
+  public preloadInstrumentSoundfont(instrumentId: string | undefined, patchEngine?: string): void {
     if (!instrumentId) return;
+    if (sf2Store.resolveBinding(instrumentId, patchEngine)) {
+      void sf2Store.preloadInstrument(this.ctx, instrumentId, patchEngine);
+      return;
+    }
     void soundfontStore.preloadInstrument(this.ctx, instrumentId);
   }
 
   public preloadActiveSoundfonts(): void {
-    getAllPitchedTracks(state).forEach((t) => {
-      if (soundfontStore.shouldUseSoundfont(t.instrumentId, t.synth.engine)) {
+    void sf2Store.hydrateFromDb().then(() => {
+      getAllPitchedTracks(state).forEach((t) => {
         const usedMidis = [...new Set(t.notes.filter((n) => !n.isRest).map((n) => n.pitchMidi))];
-        void soundfontStore.preloadInstrument(this.ctx, t.instrumentId, usedMidis.length ? usedMidis : undefined);
-      }
+        if (sf2Store.resolveBinding(t.instrumentId, t.synth.engine)) {
+          void sf2Store.preloadInstrument(this.ctx, t.instrumentId, t.synth.engine, usedMidis.length ? usedMidis : undefined);
+        } else if (soundfontStore.shouldUseSoundfont(t.instrumentId, t.synth.engine)) {
+          void soundfontStore.preloadInstrument(this.ctx, t.instrumentId, usedMidis.length ? usedMidis : undefined);
+        }
+      });
     });
   }
 

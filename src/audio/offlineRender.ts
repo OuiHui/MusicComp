@@ -5,6 +5,7 @@ import { getAllTracks, getDrumPadConfig, getTotalBars, getTrackArp, getTrackKey,
 import type { NoteEvent } from '../core/types';
 import { buildPingPongDelay, expandArpEvents, scheduleExpressiveNote } from './audioRouting';
 import { applyChannelFXSettings, buildChannelFXRack } from './fxRack';
+import { sf2Store } from './sf2Store';
 import { soundfontStore } from './soundfontStore';
 import {
   buildReverbImpulse,
@@ -92,14 +93,18 @@ export async function renderSongToWavOffline(onlyTrackKey?: string): Promise<Uin
   const anySolo = getAllTracks(state).some((t) => t.solo);
   const expressive = state.timingMode === 'expressive';
 
-  // Ensure every active acoustic track's SoundFont samples are loaded & decoded for offline WAV rendering
+  // Ensure every active acoustic track's local .sf2 or CDN SoundFont samples are ready for offline WAV rendering
+  await sf2Store.hydrateFromDb();
   await Promise.all(
     getAllTracks(state).map((track) => {
       const key = getTrackKey(track);
       if (track.role === 'rhythm') return Promise.resolve(false);
       if (onlyTrackKey ? key !== onlyTrackKey : !(anySolo ? track.solo : !track.muted)) return Promise.resolve(false);
-      if (!soundfontStore.shouldUseSoundfont(track.instrumentId, track.synth.engine)) return Promise.resolve(false);
       const midis = [...new Set(track.notes.filter((n) => !n.isRest).map((n) => n.pitchMidi))];
+      if (sf2Store.resolveBinding(track.instrumentId, track.synth.engine)) {
+        return sf2Store.preloadInstrument(off, track.instrumentId, track.synth.engine, midis);
+      }
+      if (!soundfontStore.shouldUseSoundfont(track.instrumentId, track.synth.engine)) return Promise.resolve(false);
       return soundfontStore.preloadInstrument(off, track.instrumentId, midis);
     })
   );

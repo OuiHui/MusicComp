@@ -182,3 +182,47 @@
       </div>
     </div>
   </div>
+
+  <!-- LOCAL SOUNDFONT (.SF2) MANAGER MODAL -->
+  <div id="sf2-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="sf2-modal-title">
+    <div class="modal-card p-5 flex flex-col gap-3 max-w-[560px] w-full max-h-[85vh] overflow-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-[#2C2F35] pb-2.5">
+        <div>
+          <h2 id="sf2-modal-title" class="font-editorial font-semibold text-[20px] text-[#E8E4DA] leading-tight">
+            Local SoundFonts (.sf2)</h2>
+          <p class="text-[11.5px] text-[#A6A196] mt-0.5">Files stay strictly local in your browser (never uploaded) and stream samples on demand.</p>
+        </div>
+        <button id="btn-close-sf2" class="hw-btn px-2.5 py-1 text-[12px]" aria-label="Close SF2 manager">✕</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-sf2-import" class="hw-btn primary-active px-3.5 py-1.5 text-[12px]">+ Import .sf2 File(s)</button>
+        <input id="input-import-sf2" type="file" accept=".sf2,.SF2" multiple class="hidden" />
+        <button id="btn-sf2-use-cdn" class="hw-btn px-3 py-1.5 text-[11.5px]">Use Built-in CDN Bank</button>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="micro-label">Loaded Local Banks</span>
+        <div id="sf2-banks-list" class="flex flex-col gap-1.5 text-[11.5px] text-[#A6A196]"></div>
+      </div>
+
+      <div class="flex flex-col gap-2 pt-2.5 border-t border-[#2C2F35]">
+        <div>
+          <span class="micro-label">Per-Instrument Override</span>
+          <p class="text-[10.5px] text-[#8A857A] mt-0.5">Assign a specific .sf2 preset to one instrument (e.g., Nice Steinway for Grand Piano).</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <select id="sf2-ov-inst" class="hw-select w-full text-[11px]" data-cs-search="true"
+            data-cs-search-placeholder="Instrument…"></select>
+          <select id="sf2-ov-bank" class="hw-select w-full text-[11px]"></select>
+          <select id="sf2-ov-preset" class="hw-select w-full text-[11px]" data-cs-search="true"
+            data-cs-search-placeholder="Search preset…"></select>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btn-sf2-ov-apply" class="hw-btn primary-active px-3 py-1 text-[11.5px]">Assign Override</button>
+        </div>
+        <div id="sf2-overrides-list" class="flex flex-col gap-1 text-[11px] text-[#A6A196]"></div>
+      </div>
+    </div>
+  </div>

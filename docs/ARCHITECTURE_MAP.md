@@ -25,7 +25,7 @@ Fast lookup guide for finding where every feature, UI element, audio engine, and
 | **Central state store, undo/redo, chord sync, tracks & serialization** | `src/core/state.ts` | `state`, `createInitialState`, `serializeState`, `applySerializedProject`, `saveSnapshot`, `undo`, `redo`, `syncBarFromChord`, `addCoreTrack`, `removeCoreTrack`, `addExtraTrack`, `removeExtraTrack`, `setTrackInstrument`, `renameTrack`, `moveTrackInOrder`, `getMuteSoloCounts`, `clearAllMutes`, `clearAllSolos`, `getTrackDisplayName`, `getTrackInstrumentLabel`, `getTrackCustomName`, `getTrackSubLabel`, `loadBlueprintIntoState`, `resetToEmptySheet`, `persistToLocalStorage`, `restoreFromLocalStorage` |
 | **All TypeScript domain interfaces & patch/state schemas** | `src/core/types.ts` | `AppState`, `SerializedProject`, `NoteEvent`, `ChordEvent`, `PitchedTrack`, `RhythmTrack`, `SynthPatch`, `ChannelMixer`, `MasterBusSettings`, `InstrumentDef` |
 | **Constants, scales, chord intervals, drum rows & keyboard map** | `src/core/constants.ts` | `PPQ`, `BAR_TICKS`, `MAX_BARS`, `STEP_TICKS`, `SCALES`, `CHORD_INTERVALS`, `DRUM_ROWS`, `DRUM_KITS`, `CHORD_PROGRESSIONS`, `KEYBOARD_NOTE_MAP`, `makeSynthPatch` |
-| **Instrument definitions, MIDI ranges & GM programs** | `src/core/instrumentsData.ts`, `src/core/instruments.ts` | `INSTRUMENTS`, `INSTRUMENT_FAMILIES`, `DEFAULT_INSTRUMENT_IDS`, `getInstrumentById`, `isMidiInRange`, `fitMidiToRange` |
+| **Instrument definitions, MIDI ranges & GM programs** | `src/core/instrumentsData.ts`, `src/core/instruments.ts` | `INSTRUMENTS` (full orchestra + jazz band + synths), `INSTRUMENT_FAMILIES`, `DEFAULT_INSTRUMENT_IDS`, `getInstrumentById`, `isMidiInRange`, `fitMidiToRange` |
 | **Starter templates / blueprints** | `src/core/blueprints.ts` | `BLUEPRINT_DESCRIPTIONS`, `buildBlueprint` |
 | **Compositional mentor linter rules** | `src/core/linter.ts` | `runLinter` |
 | **Piano roll & automation lane** | `src/renderers/pianoRoll.ts`, `src/core/automation.ts` | `renderPianoRoll`, `updatePianoRollPlayhead`, `AUTO_PARAMS`, `evaluateAutomation`, `upsertAutomationPoint` |
@@ -34,6 +34,7 @@ Fast lookup guide for finding where every feature, UI element, audio engine, and
 | **Multi-engine Web Audio synthesizer & reverb impulses** | `src/audio/synthVoices.ts` | `synthesizeSynthVoice`, `buildReverbImpulse`, `getDelaySeconds` |
 | **Physical/acoustic instrument synthesis models** | `src/audio/acousticModels.ts`, `src/audio/acousticConfigs.ts`, `src/audio/acousticWaves.ts` | `isAcousticModelActive`, `isDefaultInstrumentEngine`, `buildAcousticVoice`, `buildRealisticPluckBuffer`, `PLUCK_CONFIGS`, `MODAL_CONFIGS`, `BOWED_CONFIGS`, `BRASS_CONFIGS` |
 | **Sampled SoundFonts (MusyngKite / FluidR3_GM) & RMS loudness normalization** | `src/audio/soundfontStore.ts` | `soundfontStore`, `playSoundfontVoice`, `computeSoundfontMakeupGain`, `INSTRUMENT_SOUNDFONT_MAP` |
+| **Local SoundFont 2 (`.sf2`) parser, lazy sample streaming & per-instrument overrides** | `src/audio/sf2Parser.ts`, `src/audio/sf2Store.ts`, `src/ui/sf2Modal.ts` | `parseSf2ArrayBuffer`, `parseSf2Blob`, `resolveSf2Zones`, `readSf2SampleSlice`, `sf2Store`, `playSf2Voice`, `openSf2Modal`, `renderSf2Modal` (`#sf2-modal`, `#btn-sl-sf2-manager`) |
 | **Drum kit synthesis** | `src/audio/drumVoices.ts` | `getDrumKit`, `synthesizeDrumVoice` |
 | **Channel EQ/drive/bitcrush/compressor rack** | `src/audio/fxRack.ts` | `buildChannelFXRack`, `applyChannelFXSettings`, `computeEqCurvePoints`, `makeDriveCurveByMode` |
 | **Arpeggiator expansion, ping-pong delay & expressive timing** | `src/audio/audioRouting.ts` | `expandArpEvents`, `scheduleExpressiveNote`, `buildPingPongDelay` |
@@ -75,9 +76,10 @@ Fast lookup guide for finding where every feature, UI element, audio engine, and
 
 ### Audio Signal Path & Instrument Loudness
 - `AudioEngine.triggerTrackNote` / `scheduleSlice` → `synthesizeSynthVoice` (`src/audio/synthVoices.ts`):
-  1. If `soundfontStore.shouldUseSoundfont(instrumentId, engine)` is true and a decoded buffer is ready, `playSoundfontVoice` plays the sampled instrument with automatic RMS makeup gain (`computeSoundfontMakeupGain`, target RMS `0.17`, peak guard `0.92`).
-  2. Otherwise, if `isAcousticModelActive(instrumentId, engine)`, `buildAcousticVoice` (`src/audio/acousticModels.ts`) runs the tailored physical/modal/formant model.
-  3. Otherwise, falls back to the synth engine (`analog`, `wavetable`, `fm4`, `fm`, `additive`, `pluck`, `formant`, `pad`, `sampler`).
+  1. If a local `.sf2` bank or per-instrument `.sf2` override matches via `sf2Store.resolveBinding(instrumentId, engine)` and zone buffers are cached, `playSf2Voice` streams the SF2 zones (velocity layers, loop points, tuning, lowpass filter, pan, AHDSR).
+  2. Otherwise, if `soundfontStore.shouldUseSoundfont(instrumentId, engine)` is true and a decoded buffer is ready, `playSoundfontVoice` plays the sampled instrument with automatic RMS makeup gain (`computeSoundfontMakeupGain`, target RMS `0.17`, peak guard `0.92`).
+  3. Otherwise, if `isAcousticModelActive(instrumentId, engine)`, `buildAcousticVoice` (`src/audio/acousticModels.ts`) runs the tailored physical/modal/formant model.
+  4. Otherwise, falls back to the synth engine (`analog`, `wavetable`, `fm4`, `fm`, `additive`, `pluck`, `formant`, `pad`, `sampler`).
 - Each voice feeds its track's `ChannelStrip` (`fxRack` EQ/drive/crush/comp/pan → fader → master bus / sidechain + reverb/delay/chorus sends → master EQ/comp/limiter).
 
 ---
@@ -93,7 +95,8 @@ Fast lookup guide for finding where every feature, UI element, audio engine, and
 ### Test Files (`tests/`)
 - `tests/core.test.ts` — Music theory, state/undo, linter, MIDI/JSON I/O, instruments, arrangement, time/key changes, score ops (delete/duration reflow/fit), engraving stem/curve rules.
 - `tests/acousticModels.test.ts` — Acoustic synth model activation, engine overrides, Karplus-Strong pluck tuning, sitar buzz.
-- `tests/soundfontStore.test.ts` — MIDI.js note parsing, soundfont payload parsing, GM mapping, RMS loudness normalization.
+- `tests/soundfontStore.test.ts` — MIDI.js note parsing, soundfont payload parsing, GM mapping (incl. orchestra & jazz instruments), RMS loudness normalization.
+- `tests/sf2Parser.test.ts` — Binary SF2 RIFF `sfbk` parsing (ArrayBuffer & lazy Blob), global zones, velocity layers, preset relative deltas, loop points, and sample slice decoding.
 - `tests/projectDiff.test.ts` & `tests/falsePositiveChanges.test.ts` — Project snapshot diffing and false-positive guards.
 - `tests/cloudTracks.test.ts` — API track payload validation, tag/note sanitization, ObjectId checks, and client helpers.
 - `tests/customSelect.test.ts` — Searchable custom select substring filtering against the instrument catalog.

@@ -1,6 +1,8 @@
 import { audioEngine } from '../audio/engine';
+import { sf2Store } from '../audio/sf2Store';
 import { soundfontStore, type SoundfontBankId } from '../audio/soundfontStore';
 import { DEFAULT_FM4_OPS } from '../audio/wavetables';
+import { bindSf2Modal, openSf2Modal } from '../ui/sf2Modal';
 import { SCALES, computeMacrosFromPatch } from '../core/constants';
 import { generateRandomSynthPatch } from '../core/grooves';
 import {
@@ -287,14 +289,37 @@ function renderADSR(p: SynthPatch): void {
   svg.innerHTML = `<path d="M 4 32 L ${ax.toFixed(1)} 5 L ${dx.toFixed(1)} ${sy.toFixed(1)} L ${sx.toFixed(1)} ${sy.toFixed(1)} L ${rx.toFixed(1)} 32" fill="rgba(229,155,56,0.16)" stroke="#E59B38" stroke-width="1.5" />`;
 }
 
-function renderSoundfontStatus(): void {
+function syncSoundfontBankOptions(): void {
   const bankSel = document.getElementById('sl-sf-bank') as HTMLSelectElement | null;
-  if (bankSel && bankSel.value !== soundfontStore.getBank()) {
-    bankSel.value = soundfontStore.getBank();
+  if (!bankSel) return;
+  const localBanks = sf2Store.listBanks();
+  const baseHtml = `<option value="MusyngKite">MusyngKite SF</option><option value="FluidR3_GM">FluidR3 SF</option><option value="off">Synth Only</option>`;
+  const localHtml = localBanks.length
+    ? `<optgroup label="Local .sf2">${localBanks
+        .map((b) => `<option value="sf2:${b.id.replace(/"/g, '&quot;')}">${b.fileName.replace(/</g, '&lt;')}</option>`)
+        .join('')}</optgroup>`
+    : '';
+  const nextSig = baseHtml + localHtml;
+  if (bankSel.dataset.sfSig !== nextSig) {
+    bankSel.innerHTML = nextSig;
+    bankSel.dataset.sfSig = nextSig;
   }
+  const activeSf2 = sf2Store.getActiveBankId();
+  const desired = activeSf2 && localBanks.some((b) => b.id === activeSf2) ? `sf2:${activeSf2}` : soundfontStore.getBank();
+  if (bankSel.value !== desired) bankSel.value = desired;
+}
+
+function renderSoundfontStatus(): void {
+  syncSoundfontBankOptions();
   const statusEl = document.getElementById('sl-sf-status');
   if (!statusEl) return;
   const track = getPitchedTrackById(state.soundLabLane);
+  const sf2Status = sf2Store.getStatusLabel(track.instrumentId, track.synth.engine);
+  if (sf2Status) {
+    statusEl.textContent = sf2Status.label;
+    statusEl.className = 'px-1.5 py-0.5 rounded-[2px] bg-[#141517] border font-mono-tech text-[9.5px] uppercase text-[#6FD1AE] border-[#2C5949]';
+    return;
+  }
   const st = soundfontStore.getStatusForInstrument(track.instrumentId, track.synth.engine);
   const meta: Record<typeof st, { text: string; cls: string }> = {
     ready:   { text: 'SF Ready', cls: 'text-[#6FD1AE] border-[#2C5949]' },
@@ -313,8 +338,8 @@ export function syncSoundLabUI(): void {
   state.soundLabLane = key;
   const p = track.synth, m = getTrackMixer(track), arp = getTrackArp(track), inst = getTrackInstrument(key);
 
-  if (soundfontStore.shouldUseSoundfont(track.instrumentId, p.engine)) {
-    audioEngine.preloadInstrumentSoundfont(track.instrumentId);
+  if (sf2Store.resolveBinding(track.instrumentId, p.engine) || soundfontStore.shouldUseSoundfont(track.instrumentId, p.engine)) {
+    audioEngine.preloadInstrumentSoundfont(track.instrumentId, p.engine);
   }
   renderSoundfontStatus();
 
@@ -374,7 +399,7 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
       const key = state.soundLabLane, inst = setTrackInstrument(key, presetSelect.value, true);
       delete laneOctaveOverrides[key];
       audioEngine.syncChannelStrip(key);
-      audioEngine.preloadInstrumentSoundfont(inst.id);
+      audioEngine.preloadInstrumentSoundfont(inst.id, inst.patch.engine);
       onInstrumentChange();
       audioEngine.auditionNote(key, getTestAuditionMidi(key), 0.55, 0.8);
       const custom = getTrackCustomName(getPitchedTrackById(key));
@@ -384,19 +409,36 @@ export function bindSoundLabEvents(callbacks: { onSynthChange: () => void; onIns
 
   const sfBankSelect = document.getElementById('sl-sf-bank') as HTMLSelectElement | null;
   if (sfBankSelect) {
-    sfBankSelect.value = soundfontStore.getBank();
+    syncSoundfontBankOptions();
     sfBankSelect.addEventListener('change', () => {
-      const next = sfBankSelect.value as SoundfontBankId;
-      soundfontStore.setBank(next);
-      if (next !== 'off') {
+      const val = sfBankSelect.value;
+      if (val.startsWith('sf2:')) {
+        const bankId = val.slice(4);
+        sf2Store.setActiveBankId(bankId);
         audioEngine.ensureInit();
         audioEngine.preloadActiveSoundfonts();
+        renderSoundfontStatus();
+        showToast(`Local SoundFont: ${sf2Store.getBank(bankId)?.fileName ?? bankId}`);
+      } else {
+        const next = val as SoundfontBankId;
+        sf2Store.setActiveBankId(null);
+        soundfontStore.setBank(next);
+        if (next !== 'off') {
+          audioEngine.ensureInit();
+          audioEngine.preloadActiveSoundfonts();
+        }
+        renderSoundfontStatus();
+        showToast(next === 'off' ? 'Sound source: Built-in Synth' : `SoundFont bank: ${next}`);
       }
-      renderSoundfontStatus();
-      showToast(next === 'off' ? 'Sound source: Built-in Synth' : `SoundFont bank: ${next}`);
     });
   }
+  bindSf2Modal();
+  document.getElementById('btn-sl-sf2-manager')?.addEventListener('click', () => {
+    void openSf2Modal();
+  });
+  void sf2Store.hydrateFromDb().then(() => renderSoundfontStatus());
   soundfontStore.onChange(() => renderSoundfontStatus());
+  sf2Store.onChange(() => renderSoundfontStatus());
 
   document.getElementById('btn-sl-add-layer')?.addEventListener('click', () => {
     const t = addExtraTrack('fm-dx-ep');

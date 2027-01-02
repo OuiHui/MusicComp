@@ -4,6 +4,7 @@ import { buildAcousticVoice, buildRealisticPluckBuffer, isAcousticModelActive } 
 import { getDrumKit, synthesizeDrumVoice } from './drumVoices';
 import { makeDriveCurveByMode } from './fxRack';
 import { samplerStore } from './samplerStore';
+import { playSf2Voice } from './sf2Store';
 import { playSoundfontVoice, soundfontStore } from './soundfontStore';
 import { encodeWavBytes } from './wavEncode';
 import {
@@ -135,6 +136,23 @@ export interface SynthVoiceOptions {
 export function synthesizeSynthVoice(opts: SynthVoiceOptions): ActiveVoice {
   const { ctx, noiseBuffer, midi, time, durSec, vel, dest, vol, patch, instrumentId, prevMidi, bpm = 108 } = opts;
   const engine = patch.engine ?? 'analog';
+
+  // Prefer local .sf2 bank or per-instrument .sf2 override first (e.g. Nice Steinway for Grand Piano)
+  if (instrumentId) {
+    const sf2Voice = playSf2Voice({
+      ctx,
+      instrumentId,
+      patchEngine: engine,
+      midi,
+      time,
+      durSec,
+      vel,
+      dest,
+      vol,
+      patch,
+    });
+    if (sf2Voice) return sf2Voice;
+  }
 
   // Prefer real sampled SoundFont audio (MusyngKite / FluidR3_GM) when enabled and no custom engine override is set
   if (soundfontStore.shouldUseSoundfont(instrumentId, engine)) {
