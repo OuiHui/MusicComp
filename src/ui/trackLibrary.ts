@@ -36,6 +36,7 @@ import {
 import type { SerializedProject } from '../core/types';
 import {
   bindChangeReviewEvents,
+  hasPendingDiscardableChanges,
   openSaveReviewModal,
   setViewingVersionGetter,
   updateLiveChangesUI,
@@ -60,6 +61,7 @@ import {
   type LibraryTab,
 } from './trackLibraryStore';
 import {
+  doesDraftMatchSidebarQuery,
   loadSidebarVersionsForActive,
   renderSidebarList,
   syncSidebarVersionSelect,
@@ -189,18 +191,50 @@ function updateActiveRowIndicators(): void {
   const dirty = isCloudTrackDirty();
   const isViewingOld = libUi.viewingVersion !== null && !dirty;
 
+  const draftRow = document.querySelector<HTMLElement>('.sb-draft-item');
+  const shouldHaveDraft = !activeId && doesDraftMatchSidebarQuery();
+  if (draftRow && !shouldHaveDraft) {
+    renderSidebarList(sidebarActions, retryRefresh);
+  } else if (!draftRow && shouldHaveDraft && document.getElementById('sidebar-track-list')) {
+    renderSidebarList(sidebarActions, retryRefresh);
+  } else if (draftRow) {
+    draftRow.classList.toggle('border-[#E5A23A]/75', dirty);
+    draftRow.classList.toggle('bg-[#231D12]', dirty);
+    draftRow.classList.toggle('border-[#5A9BD4]/70', !dirty);
+    draftRow.classList.toggle('bg-[#14202C]', !dirty);
+    const titleEl = draftRow.querySelector<HTMLElement>('.sb-draft-title');
+    if (titleEl) titleEl.textContent = (state.metadata.title || '').trim() || 'Untitled Composition';
+    const metaEl = draftRow.querySelector<HTMLElement>('.sb-draft-meta');
+    if (metaEl) metaEl.textContent = `${state.keyMode} · ${state.bpm} · ${state.totalBars}b`;
+    const pillEl = draftRow.querySelector<HTMLElement>('.sb-draft-pill');
+    if (pillEl) {
+      if (dirty) {
+        pillEl.className = 'sb-draft-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-dirty';
+        pillEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
+      } else {
+        pillEl.className = 'sb-draft-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-viewing';
+        pillEl.textContent = 'New';
+      }
+    }
+  }
+
   document.querySelectorAll<HTMLElement>('.sb-track-item').forEach((row) => {
     const isActive = Boolean(activeId && row.dataset.id === activeId);
-    if (!isActive) return;
-    row.classList.toggle('border-[#E5A23A]/75', dirty);
-    row.classList.toggle('bg-[#231D12]', dirty);
-    row.classList.toggle('border-[#5A9BD4]/70', isViewingOld);
-    row.classList.toggle('bg-[#14202C]', isViewingOld);
-    row.classList.toggle('border-[#4FA88B]/70', !dirty && !isViewingOld);
-    row.classList.toggle('bg-[#15221E]', !dirty && !isViewingOld);
+    row.classList.toggle('border-[#E5A23A]/75', isActive && dirty);
+    row.classList.toggle('bg-[#231D12]', isActive && dirty);
+    row.classList.toggle('border-[#5A9BD4]/70', isActive && isViewingOld);
+    row.classList.toggle('bg-[#14202C]', isActive && isViewingOld);
+    row.classList.toggle('border-[#4FA88B]/70', isActive && !dirty && !isViewingOld);
+    row.classList.toggle('bg-[#15221E]', isActive && !dirty && !isViewingOld);
+    row.classList.toggle('border-[#262930]', !isActive);
+    row.classList.toggle('bg-[#141517]', !isActive);
+    row.classList.toggle('hover:border-[#454A55]', !isActive);
+    row.classList.toggle('hover:bg-[#191C21]', !isActive);
     const stateTag = row.querySelector<HTMLElement>('.sb-active-pill');
     if (stateTag) {
-      if (dirty) {
+      if (!isActive) {
+        stateTag.remove();
+      } else if (dirty) {
         stateTag.className = 'sb-active-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-dirty';
         stateTag.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
       } else if (libUi.viewingVersion !== null) {
@@ -215,16 +249,20 @@ function updateActiveRowIndicators(): void {
 
   document.querySelectorAll<HTMLElement>('.lib-track-row').forEach((row) => {
     const isActive = Boolean(activeId && row.dataset.id === activeId);
-    if (!isActive || row.dataset.id === libUi.editingId) return;
-    row.classList.toggle('border-[#E5A23A]/75', dirty);
-    row.classList.toggle('bg-[#211B11]', dirty);
-    row.classList.toggle('border-[#5A9BD4]/65', isViewingOld);
-    row.classList.toggle('bg-[#14202C]', isViewingOld);
-    row.classList.toggle('border-[#4FA88B]/60', !dirty && !isViewingOld);
-    row.classList.toggle('bg-[#151D1A]', !dirty && !isViewingOld);
+    if (row.dataset.id === libUi.editingId) return;
+    row.classList.toggle('border-[#E5A23A]/75', isActive && dirty);
+    row.classList.toggle('bg-[#211B11]', isActive && dirty);
+    row.classList.toggle('border-[#5A9BD4]/65', isActive && isViewingOld);
+    row.classList.toggle('bg-[#14202C]', isActive && isViewingOld);
+    row.classList.toggle('border-[#4FA88B]/60', isActive && !dirty && !isViewingOld);
+    row.classList.toggle('bg-[#151D1A]', isActive && !dirty && !isViewingOld);
+    row.classList.toggle('border-[#2C2F35]', !isActive);
+    row.classList.toggle('bg-[#141517]', !isActive);
     const stateTag = row.querySelector<HTMLElement>('.lib-active-pill');
     if (stateTag) {
-      if (dirty) {
+      if (!isActive) {
+        stateTag.remove();
+      } else if (dirty) {
         stateTag.className = 'lib-active-pill save-state-pill shrink-0 is-dirty';
         stateTag.innerHTML = '<span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved';
       } else if (libUi.viewingVersion !== null) {
@@ -335,14 +373,15 @@ function syncSaveFormFromState(): void {
 
 function syncDiscardButtonUI(): void {
   const active = getActiveCloudTrack();
-  const dirty = isCloudTrackDirty();
-  const canDiscard = dirty && (getCloudBaselineSnapshot() !== null || active !== null);
+  const canDiscard = hasPendingDiscardableChanges();
+  if (!canDiscard) libUi.confirmingDiscard = false;
   const discardBtn = document.getElementById('btn-lib-discard') as HTMLButtonElement | null;
   const confirmWrap = document.getElementById('lib-discard-confirm');
   const yesBtn = document.getElementById('btn-lib-discard-yes') as HTMLButtonElement | null;
   if (discardBtn) {
-    discardBtn.classList.toggle('hidden', libUi.confirmingDiscard);
+    discardBtn.classList.toggle('hidden', !canDiscard || libUi.confirmingDiscard);
     discardBtn.disabled = libUi.isBusy || !canDiscard;
+    discardBtn.setAttribute('aria-disabled', String(libUi.isBusy || !canDiscard));
     discardBtn.classList.toggle('text-[#F2B3A4]', canDiscard);
     discardBtn.classList.toggle('border-[#5C2A21]/80', canDiscard);
     discardBtn.classList.toggle('hover:border-[#E05A3A]/70', canDiscard);
@@ -363,7 +402,7 @@ function syncDiscardButtonUI(): void {
   if (confirmWrap) {
     confirmWrap.classList.toggle('hidden', !canDiscard || !libUi.confirmingDiscard);
   }
-  if (yesBtn) yesBtn.disabled = libUi.isBusy;
+  if (yesBtn) yesBtn.disabled = libUi.isBusy || !canDiscard;
 }
 
 function populateSaveFormFields(): void {
@@ -911,6 +950,11 @@ export function toggleTracksSidebar(): void {
 
 export async function discardUnsavedChanges(): Promise<void> {
   if (libUi.isBusy) return;
+  if (!hasPendingDiscardableChanges()) {
+    libUi.confirmingDiscard = false;
+    syncDiscardButtonUI();
+    return;
+  }
   const active = getActiveCloudTrack();
   const baseline = getCloudBaselineSnapshot();
   libUi.confirmingDiscard = false;
@@ -1046,18 +1090,41 @@ function startNewEmptyTrack(onChange: () => void, closeModal = false): void {
   libUi.viewingVersion = null;
   libUi.sidebarVersions = [];
   libUi.sidebarVersionsTrackId = null;
+  libUi.expandedSidebarHistoryId = null;
+  libUi.sidebarQuery = '';
   const sbNote = document.getElementById('sidebar-save-note') as HTMLInputElement | null;
   if (sbNote) sbNote.value = '';
+  const sbSearch = document.getElementById('sidebar-search') as HTMLInputElement | null;
+  if (sbSearch) sbSearch.value = '';
+  const libTitle = document.getElementById('lib-save-title') as HTMLInputElement | null;
+  if (libTitle) libTitle.value = '';
+  const libTags = document.getElementById('lib-save-tags') as HTMLInputElement | null;
+  if (libTags) libTags.value = '';
+  const libNote = document.getElementById('lib-save-note') as HTMLInputElement | null;
+  if (libNote) libNote.value = '';
   const snap = serializeState(state);
   setActiveCloudTrack(null, snap);
   resetChangeObserver(snap);
   audioEngine.syncAllChannelStrips();
   audioEngine.syncAllLaneReverbs();
   audioEngine.syncMasterFX();
+
+  const sidebar = document.getElementById('tracks-sidebar');
+  const wasClosed = Boolean(sidebar && sidebar.classList.contains('hidden'));
+  if (sidebar && wasClosed) {
+    sidebar.classList.remove('hidden');
+    sidebar.classList.add('flex');
+    saveSidebarPref(true);
+  }
+
   updateLibraryButtonUI();
+  renderTrackList();
+  const listEl = document.getElementById('sidebar-track-list');
+  if (listEl) listEl.scrollTop = 0;
+  if (wasClosed) void refreshTrackList(true);
   if (closeModal) closeTrackLibraryModal();
   onChange();
-  showToast('Created a new empty 4-bar sheet (not yet saved to cloud).');
+  showToast('Created a new empty 4-bar track on the left bar.');
 }
 
 export function bindTrackLibraryEvents(onChange: () => void): void {
@@ -1112,6 +1179,11 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
   document.getElementById('btn-lib-save-new')?.addEventListener('click', () => handleRequestSave('create'));
   document.getElementById('btn-lib-update-current')?.addEventListener('click', () => handleRequestSave('update'));
   document.getElementById('btn-lib-discard')?.addEventListener('click', () => {
+    if (!hasPendingDiscardableChanges()) {
+      libUi.confirmingDiscard = false;
+      syncDiscardButtonUI();
+      return;
+    }
     libUi.confirmingDiscard = true;
     syncDiscardButtonUI();
   });
@@ -1120,6 +1192,11 @@ export function bindTrackLibraryEvents(onChange: () => void): void {
     syncDiscardButtonUI();
   });
   document.getElementById('btn-lib-discard-yes')?.addEventListener('click', () => {
+    if (!hasPendingDiscardableChanges()) {
+      libUi.confirmingDiscard = false;
+      syncDiscardButtonUI();
+      return;
+    }
     void discardUnsavedChanges();
   });
   document.getElementById('lib-save-title')?.addEventListener('input', syncSaveFormFromState);

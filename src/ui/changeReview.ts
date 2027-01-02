@@ -62,6 +62,15 @@ export function isSaveReviewModalOpen(): boolean {
   return Boolean(el && !el.classList.contains('hidden'));
 }
 
+export function hasPendingDiscardableChanges(): boolean {
+  if (!isCloudTrackDirty()) return false;
+  const baseline = getCloudBaselineSnapshot();
+  const active = getActiveCloudTrack();
+  if (baseline === null) return Boolean(active);
+  const diff = computePendingDiff(baseline, serializeState(state));
+  return Boolean(diff && !diff.isEmpty);
+}
+
 export function updateLiveChangesUI(): void {
   const active = getActiveCloudTrack();
   const dirty = isCloudTrackDirty();
@@ -154,13 +163,14 @@ function syncChangesSaveUI(): void {
 }
 
 function syncChangesDiscardUI(): void {
-  const dirty = isCloudTrackDirty();
-  const canDiscard = dirty && (getCloudBaselineSnapshot() !== null || getActiveCloudTrack() !== null);
+  const canDiscard = hasPendingDiscardableChanges();
+  if (!canDiscard) confirmingChangesDiscard = false;
   const btn = document.getElementById('btn-chg-discard') as HTMLButtonElement | null;
   const confirm = document.getElementById('chg-discard-confirm');
   if (btn) {
-    btn.classList.toggle('hidden', confirmingChangesDiscard);
+    btn.classList.toggle('hidden', !canDiscard || confirmingChangesDiscard);
     btn.disabled = !canDiscard;
+    btn.setAttribute('aria-disabled', String(!canDiscard));
     btn.classList.toggle('text-[#F2B3A4]', canDiscard);
     btn.classList.toggle('border-[#5C2A21]/80', canDiscard);
     btn.classList.toggle('hover:border-[#E05A3A]/70', canDiscard);
@@ -478,6 +488,11 @@ export function bindChangeReviewEvents(callbacks: SaveReviewCallbacks): void {
     callbacks.onOpenSaveReview?.();
   });
   document.getElementById('btn-chg-discard')?.addEventListener('click', () => {
+    if (!hasPendingDiscardableChanges()) {
+      confirmingChangesDiscard = false;
+      syncChangesDiscardUI();
+      return;
+    }
     confirmingChangesDiscard = true;
     syncChangesDiscardUI();
   });
@@ -486,8 +501,10 @@ export function bindChangeReviewEvents(callbacks: SaveReviewCallbacks): void {
     syncChangesDiscardUI();
   });
   document.getElementById('btn-chg-discard-yes')?.addEventListener('click', () => {
+    const canDiscard = hasPendingDiscardableChanges();
     confirmingChangesDiscard = false;
     syncChangesDiscardUI();
+    if (!canDiscard) return;
     void callbacks.onDiscardChanges?.().then(() => {
       if (isChangesModalOpen()) renderChangesModalContent();
     });

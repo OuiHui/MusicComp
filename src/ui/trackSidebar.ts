@@ -165,11 +165,56 @@ export function updateSidebarActiveHeader(): void {
   syncSidebarVersionSelect();
 }
 
+function buildDraftRowHtml(dirty: boolean): string {
+  const title = (state.metadata.title || '').trim() || 'Untitled Composition';
+  const meta = `${state.keyMode} · ${state.bpm} · ${state.totalBars}b`;
+  const badge = dirty
+    ? '<span class="sb-draft-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-dirty"><span class="w-1.5 h-1.5 rounded-full unsaved-dot"></span>Unsaved</span>'
+    : '<span class="sb-draft-pill save-state-pill !py-0 !px-1.5 !text-[9px] is-viewing">New</span>';
+  const rowClasses = dirty
+    ? 'border-[#E5A23A]/75 bg-[#231D12]'
+    : 'border-[#5A9BD4]/70 bg-[#14202C]';
+  return `
+    <div class="sb-draft-item p-2 rounded-[3px] border cursor-default transition-colors ${rowClasses}" data-draft="1" title="Unsaved local track — click Save v1 to store it in MongoDB">
+      <div class="flex items-center justify-between gap-1.5 min-w-0">
+        <span class="sb-draft-title text-[12px] font-medium text-[#E8E4DA] truncate">${escapeHtml(title)}</span>
+        <div class="flex items-center gap-1 shrink-0">
+          ${badge}
+          <span class="font-mono-tech text-[9.5px] px-1 py-0.5 rounded bg-[#23262C] text-[#A6A196]">draft</span>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-1 mt-1">
+        <span class="sb-draft-meta font-mono-tech text-[10px] text-[#8C8880] truncate">${escapeHtml(meta)}</span>
+        <span class="text-[9.5px] font-mono-tech text-[#8AC4F7] shrink-0">Not saved</span>
+      </div>
+    </div>
+  `;
+}
+
+export function doesDraftMatchSidebarQuery(): boolean {
+  const q = libUi.sidebarQuery.trim().toLowerCase();
+  if (!q) return true;
+  const draftTitle = ((state.metadata.title || '').trim() || 'Untitled Composition').toLowerCase();
+  const dirty = isCloudTrackDirty();
+  return (
+    draftTitle.includes(q) ||
+    state.keyMode.toLowerCase().includes(q) ||
+    'draft'.includes(q) ||
+    'new'.includes(q) ||
+    (dirty && 'unsaved'.includes(q))
+  );
+}
+
 export function renderSidebarList(actions: TrackSidebarActions, onRetry?: () => void): void {
   const listEl = document.getElementById('sidebar-track-list');
   if (!listEl) return;
 
+  const activeId = getActiveCloudTrack()?.id ?? null;
+  const dirty = isCloudTrackDirty();
+  const isViewingOld = libUi.viewingVersion !== null && !dirty;
   const q = libUi.sidebarQuery.trim().toLowerCase();
+  const showDraft = !activeId && doesDraftMatchSidebarQuery();
+
   const items = q
     ? libUi.cachedTracks.filter(
         (t) =>
@@ -179,17 +224,20 @@ export function renderSidebarList(actions: TrackSidebarActions, onRetry?: () => 
       )
     : libUi.cachedTracks;
 
-  if (!items.length) {
+  if (!items.length && !showDraft) {
     listEl.innerHTML = `<div class="p-3 text-center text-[11px] text-[#8C8880]">${
       q ? 'No matching tracks.' : 'No saved tracks yet.'
     }</div>`;
     return;
   }
 
-  const activeId = getActiveCloudTrack()?.id ?? null;
-  const dirty = isCloudTrackDirty();
-  const isViewingOld = libUi.viewingVersion !== null && !dirty;
-  listEl.innerHTML = items
+  const draftHtml = showDraft ? buildDraftRowHtml(dirty) : '';
+  const emptySavedHint =
+    showDraft && !items.length && !q
+      ? '<div class="px-2 py-2 text-center text-[10.5px] text-[#78746C]">No saved tracks yet.</div>'
+      : '';
+
+  listEl.innerHTML = draftHtml + items
     .map((tr) => {
       const isActive = tr.id === activeId;
       const isExpanded = libUi.expandedSidebarHistoryId === tr.id;
@@ -261,7 +309,7 @@ export function renderSidebarList(actions: TrackSidebarActions, onRetry?: () => 
         </div>
       `;
     })
-    .join('');
+    .join('') + emptySavedHint;
 
   listEl.querySelectorAll<HTMLElement>('.sb-track-item').forEach((row) => {
     const id = row.dataset.id!;
