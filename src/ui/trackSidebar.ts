@@ -224,20 +224,32 @@ export function renderSidebarList(actions: TrackSidebarActions, onRetry?: () => 
       )
     : libUi.cachedTracks;
 
+  const errorHtml = libUi.sidebarError
+    ? `<div class="p-2 rounded-[3px] border border-[#5C2A21] bg-[#261715] text-[10.5px] text-[#F2B3A4] flex flex-col gap-1.5" role="alert">
+        <span class="leading-snug break-words">Could not load saved tracks: ${escapeHtml(libUi.sidebarError)}</span>
+        <button type="button" class="hw-btn !min-h-[22px] !py-0.5 !px-2 text-[10px] self-start" data-sb-retry="1">Retry</button>
+      </div>`
+    : '';
+
   if (!items.length && !showDraft) {
-    listEl.innerHTML = `<div class="p-3 text-center text-[11px] text-[#8C8880]">${
-      q ? 'No matching tracks.' : 'No saved tracks yet.'
-    }</div>`;
+    listEl.innerHTML =
+      errorHtml ||
+      `<div class="p-3 text-center text-[11px] text-[#8C8880]">${
+        q ? 'No matching tracks.' : 'No saved tracks yet.'
+      }</div>`;
+    listEl.querySelector<HTMLButtonElement>('[data-sb-retry]')?.addEventListener('click', () => {
+      onRetry?.();
+    });
     return;
   }
 
   const draftHtml = showDraft ? buildDraftRowHtml(dirty) : '';
   const emptySavedHint =
-    showDraft && !items.length && !q
+    showDraft && !items.length && !q && !libUi.sidebarError
       ? '<div class="px-2 py-2 text-center text-[10.5px] text-[#78746C]">No saved tracks yet.</div>'
       : '';
 
-  listEl.innerHTML = draftHtml + items
+  listEl.innerHTML = errorHtml + draftHtml + items
     .map((tr) => {
       const isActive = tr.id === activeId;
       const isExpanded = libUi.expandedSidebarHistoryId === tr.id;
@@ -310,6 +322,10 @@ export function renderSidebarList(actions: TrackSidebarActions, onRetry?: () => 
       `;
     })
     .join('') + emptySavedHint;
+
+  listEl.querySelector<HTMLButtonElement>('[data-sb-retry]')?.addEventListener('click', () => {
+    onRetry?.();
+  });
 
   listEl.querySelectorAll<HTMLElement>('.sb-track-item').forEach((row) => {
     const id = row.dataset.id!;

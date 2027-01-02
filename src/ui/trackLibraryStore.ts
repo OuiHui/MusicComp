@@ -31,6 +31,7 @@ export const libUi = {
   activeTab: 'tracks' as LibraryTab,
   currentQuery: '',
   sidebarQuery: '',
+  sidebarError: null as string | null,
   currentSort: 'updated' as TrackSortOrder,
   editingId: null as string | null,
   confirmingDeleteId: null as string | null,

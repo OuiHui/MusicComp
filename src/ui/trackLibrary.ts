@@ -646,6 +646,7 @@ export async function refreshTrackList(silent = false): Promise<void> {
   if (!silent) setStatusBanner('loading', 'Connecting to MongoDB…', retryRefresh);
   try {
     libUi.cachedTracks = await listCloudTracks(libUi.currentQuery, libUi.currentSort);
+    libUi.sidebarError = null;
     if (!silent) {
       setStatusBanner(
         'ok',
@@ -655,9 +656,9 @@ export async function refreshTrackList(silent = false): Promise<void> {
     renderTrackList();
     updateLibraryButtonUI();
   } catch (err) {
+    libUi.sidebarError = err instanceof Error ? err.message : 'Could not load tracks.';
+    renderTrackList();
     if (!silent) {
-      libUi.cachedTracks = [];
-      renderTrackList();
       if (err instanceof CloudApiError && (err.code === 'MONGO_NOT_CONFIGURED' || err.code === 'API_NOT_FOUND' || err.code === 'NETWORK_ERROR')) {
         setStatusBanner('unconfigured', err.message, retryRefresh);
       } else {
